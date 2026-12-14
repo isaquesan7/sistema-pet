@@ -35,6 +35,9 @@ import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 import UnifiedPdvPreviewPage from "./UnifiedPdvPreviewPage.jsx";
+import UnifiedCommandCheckoutModal from "../components/UnifiedCommandCheckoutModal.jsx";
+import {commandReviewMatches} from "../lib/unifiedModalCheckout.js";
+import {getSelectedCompanyId} from "../lib/storage.js";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../pdv.css";
 import PdvOrdersHome from "../components/PdvOrdersHome.jsx";
@@ -251,6 +254,10 @@ export default function PdvPage() {
   const [commandItemId, setCommandItemId] = useState("");
   const [commandCatalogSearch,setCommandCatalogSearch]=useState("");
   const [catalogPickerOpen,setCatalogPickerOpen]=useState(false);
+  const [reviewedCommand,setReviewedCommand]=useState(null);
+  const [modalCheckout,setModalCheckout]=useState(null);
+  const [checkoutNotice,setCheckoutNotice]=useState("");
+  const reviewLock=useRef(false);
   const [pickedCatalogItem,setPickedCatalogItem]=useState(null);
   const [commandQuantity,setCommandQuantity]=useState(1);
   const [unifiedDraftToOpen,setUnifiedDraftToOpen]=useState(null);
@@ -274,6 +281,7 @@ export default function PdvPage() {
     const keepOrder=Boolean(nextOrganizationId)&&previousOrganizationIdRef.current===nextOrganizationId
       &&Boolean(selectedCompany?.id)&&hasPermission("pdv.acessar");
     previousOrganizationIdRef.current=nextOrganizationId;
+    setReviewedCommand(null);setModalCheckout(null);setCheckoutNotice("");reviewLock.current=false;
     setCart([]);setClientId("");setClientSearch("");setSaleDiscount(0);setSaleAddition(0);
     setPayments([{forma:"PIX",valor:0,parcelas:1}]);setSaleError("");setIndividualFallback(false);
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
@@ -560,21 +568,45 @@ export default function PdvPage() {
   });
 
   const convertCommandMutation=useMutation({
-    mutationFn:async()=>(await api.post(`/pdv/comandas/${commandDetailId}/continuar-unificado`)).data.dados,
-    onSuccess:async result=>{
-      setCommandCloseError("");
-      setCommandDetailId(null);
-      setUnifiedDraftToOpen(result.id);
-      setUnifiedInitialClient(null);
-      setUnifiedInitialPet(null);
-      setIndividualFallback(false);
-      await queryClient.invalidateQueries({queryKey:["unified-drafts"]});
-      invalidatePdv();
-      setTab("VENDA");
+    retry:false,
+    mutationFn:async()=>{
+      const review=reviewedCommand,companyId=selectedCompany?.id;
+      if(!review||review.id!==commandDetailId||!jointCommandEligible)throw Error("Atualize a comanda antes de continuar.");
+      const assertScope=()=>{if(getSelectedCompanyId()!==companyId)throw Error("Empresa alterada. Confira a central.");};
+      assertScope();
+      const result=(await api.post(`/pdv/comandas/${commandDetailId}/continuar-unificado`)).data.dados;
+      const base=`/pdv-unificado/rascunhos/${result.id}`,params={versao:result.versao};
+      assertScope();
+      const saved=(await api.get("/pdv-unificado/rascunhos")).data.dados?.find(d=>d.id===result.id);
+      if(!commandReviewMatches(review,saved)||saved.versaoRascunho!==result.versao)throw Error("A comanda mudou após a revisão. Confira a central antes de continuar.");
+      assertScope();
+      const pre=(await api.get(`${base}/pre-fechamento`,{params})).data.dados;
+      if(!Array.isArray(pre?.pendencias)||pre.pendencias.length)throw Error("A comanda possui pendências. Confira a central.");
+      assertScope();
+      const plan=(await api.get(`${base}/plano-fechamento`,{params})).data.dados;
+      if(!plan?.operacoes?.length)throw Error("Não foi possível planejar o fechamento.");
+      assertScope();
+      const reservation=(await api.post(`${base}/reservar`,params)).data.dados;
+      if(reservation?.status!=="RESERVADA"||!reservation.operacoes?.length||reservation.operacoes.some(op=>op.status!=="RESERVADA"||op.vendaId))throw Error("Reserva indisponível. Consulte o histórico.");
+      assertScope();
+      const sessions=(await api.get(`${base}/caixas-disponiveis`,{params})).data.dados||[];
+      assertScope();
+      return {draft:result,reservation,sessions,companyId};
+    },
+    onSuccess:result=>{
+      setReviewedCommand(null);setCommandCloseError("");setCommandDetailId(null);
+      setModalCheckout(result);setIndividualFallback(false);invalidatePdv();
       window.scrollTo({top:0,behavior:"auto"});
     },
-    onError:error=>setCommandCloseError(getApiErrorMessage(error)),
+    onError:error=>{
+      setReviewedCommand(null);setCommandDetailId(null);setCheckoutNotice(getApiErrorMessage(error)+" Confira a central e os rascunhos antes de tentar novamente.");invalidatePdv();
+    },
+    onSettled:()=>{reviewLock.current=false;},
   });
+  function continueReviewedCommand(){
+    if(reviewLock.current||convertCommandMutation.isPending||!reviewedCommand)return;
+    reviewLock.current=true;convertCommandMutation.mutate();
+  }
 
   const cancelSaleMutation = useMutation({
     mutationFn: async () => (await api.post(`/pdv/vendas/${cancelSale.id}/cancelar`, { motivo: cancelReason })).data,
@@ -792,6 +824,7 @@ export default function PdvPage() {
         />
       ) : null}
 
+      {checkoutNotice&&<InlineNotice tone="error">{checkoutNotice}</InlineNotice>}
       {tab === "COMANDAS" && !commandDetailId ? <PdvOrdersHome
         commands={commands} drafts={intelligentPreference?(unifiedDraftListQuery.data||[]):[]}
         sales={sales} quotes={quotesQuery.data||[]} clients={clients} intelligent={showIntelligentSale}
@@ -993,7 +1026,7 @@ export default function PdvPage() {
                <div className="pdv-command-unified-total"><span>Total dos CNPJs</span>
                 <strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
                <button className="primary-button pdv-command-unified-action" type="button"
-                 disabled={convertCommandMutation.isPending} onClick={()=>convertCommandMutation.mutate()}>
+                 disabled={convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
                 {convertCommandMutation.isPending?"Preparando fechamento...":
                  "Revisar e finalizar comanda inteira · "+formatCurrency(commandCompanyVisibleTotal)}
                </button>
@@ -1031,6 +1064,22 @@ export default function PdvPage() {
       </section>:null}
 
 
+
+      <Modal open={Boolean(reviewedCommand)&&tab==="COMANDAS"} title="Revisar comanda" size="lg" subtitle={reviewedCommand?`Comanda #${reviewedCommand.numero} · ${reviewedCommand.cliente?.nome||"Consumidor não identificado"}`:""}
+       onClose={()=>{if(!reviewLock.current)setReviewedCommand(null);}}
+       footer={<><button className="ghost-button" type="button" disabled={convertCommandMutation.isPending} onClick={()=>setReviewedCommand(null)}><ArrowLeft size={16}/> Voltar e editar</button>
+        <button className="primary-button" type="button" disabled={convertCommandMutation.isPending||!jointCommandEligible} onClick={continueReviewedCommand}><WalletCards size={18}/>{convertCommandMutation.isPending?"Preparando pagamento...":"Ir para pagamento"}</button></>}>
+       {reviewedCommand&&<div className="pdv-modal-review"><p className="pdv-modal-intro"><ClipboardList size={20}/> Confira os itens. Para alterar, volte à comanda antes de continuar.</p>
+        {(reviewedCommand.itens||[]).filter(i=>i.status==="ATIVO").map(item=><div key={item.id} className="pdv-modal-review-row">
+          <span className={`pdv-command-line__type ${item.itemCatalogo?.tipo==="SERVICO"?"is-service":""}`}>{item.itemCatalogo?.tipo==="SERVICO"?<Stethoscope size={18}/>:<Package size={18}/>}</span>
+          <div><strong>{item.descricao}</strong><small>{item.empresa?.nomeFantasia||"Empresa"}{item.pet?.nome?` · ${item.pet.nome}`:""} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
+          <b>{formatCurrency(item.valorTotal)}</b></div>)}
+        <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round((reviewedCommand.itens||[]).filter(i=>i.status==="ATIVO").reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
+       </div>}
+      </Modal>
+      {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}
+       onFinished={()=>{invalidatePdv();queryClient.invalidateQueries({queryKey:["pdv-unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-completed"]});}}
+       onReturn={()=>{setModalCheckout(null);invalidatePdv();}}/>}
 
       <Modal open={catalogPickerOpen&&Boolean(commandDetailId)&&tab==="COMANDAS"} title="Buscar produto ou serviço"
        subtitle={intelligentPreference?"Catálogo dos CNPJs autorizados":"Catálogo da empresa selecionada"} size="lg"
