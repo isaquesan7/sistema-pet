@@ -99,3 +99,17 @@ test("troca de CNPJ da mesma organizacao preserva comanda e descarta valores tem
  assert.match(page,/queryKey: \["pdv-command-detail", selectedOrganization\?\.id, selectedCompany\?\.id, commandDetailId\]/);
  assert.match(page,/queryKey: \["pdv-commands", selectedOrganization\?\.id, selectedCompany\?\.id\]/);
 });
+
+test("busca modal começa vazia e consulta catálogo escopado conforme digitação",()=>{
+ assert.match(page,/const commandPickerQuery=useQuery/);
+ assert.match(page,/queryKey:\["pdv-command-picker",selectedOrganization\?\.id,selectedCompany\?\.id,intelligentPreference,commandCatalogSearch\.trim\(\)\]/);
+ assert.match(page,/enabled:Boolean\(catalogPickerOpen&&commandDetailId&&selectedOrganization\?\.id&&selectedCompany\?\.id&&commandCatalogSearch\.trim\(\)\)/);
+ assert.match(page,/aria-label="Pesquisar produtos e serviços"/);
+ assert.match(page,/title="Buscar produto ou serviço"/);
+ assert.match(page,/!commandCatalogSearch\.trim\(\)\?/);
+ assert.match(page,/setPickedCatalogItem\(item\);setCommandItemId\(item.id\)/);
+ assert.match(page,/pickedCatalogItem&&!baseCommandCatalog\.some/);
+ assert.doesNotMatch(page,/aria-label="Buscar no catálogo de todos os CNPJs"/);
+ assert.match(css,/\.pdv-delete-action:not\(:disabled\):hover/);
+ assert.match(css,/\.pdv-command-section-title strong/);
+});
