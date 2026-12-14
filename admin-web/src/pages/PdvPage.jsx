@@ -8,6 +8,7 @@ import {
   UserRound,
   PawPrint,
   Stethoscope,
+  Scissors,
   Package,
   CreditCard as DocumentIcon,
   ArrowUpCircle,
@@ -39,11 +40,18 @@ import InlineNotice from "../components/InlineNotice.jsx";
 import UnifiedPdvPreviewPage from "./UnifiedPdvPreviewPage.jsx";
 import UnifiedCommandCheckoutModal from "../components/UnifiedCommandCheckoutModal.jsx";
 import {commandReviewMatches} from "../lib/unifiedModalCheckout.js";
+import {pdvItemIconKind} from "../lib/pdvServiceIcon.js";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../pdv.css";
 import PdvOrdersHome from "../components/PdvOrdersHome.jsx";
 import {sanitizePdvQuantity,stepPdvQuantity,serviceNeedsTutorAndPet} from "../lib/pdvQuantity.js";
+
+function CommandItemIcon({item,company,size=18}){
+ const kind=pdvItemIconKind(item,company);
+ const Icon=kind==="GROOMING"?Scissors:kind==="CLINICAL"?Stethoscope:kind==="PRODUCT"?Package:ClipboardList;
+ return <span className={`pdv-command-line__type ${kind==="PRODUCT"?"":kind==="GROOMING"?"is-service is-grooming":"is-service"}`} aria-hidden="true"><Icon size={size}/></span>;
+}
 
 const paymentLabels = {
   DINHEIRO: "Dinheiro",
@@ -940,10 +948,10 @@ export default function PdvPage() {
 
       {tab==="COMANDAS"&&commandDetailId?<section className="pdv-order-workspace">
         <div className="pdv-order-workspace__top">
-          <button className="ghost-button" type="button" onClick={()=>{setCommandDetailId(null);setCommandPetId("");invalidatePdv();}}>← Voltar às comandas</button>
-          <div className="pdv-command-heading"><small><ClipboardList size={14}/> COMANDA / ATENDIMENTO</small><h2>{commandDetail?`Comanda #${commandDetail.numero}`:"Carregando comanda..."}</h2>
+          <div className="pdv-command-heading"><small><ClipboardList size={14}/> COMANDA / ATENDIMENTO</small><div className="pdv-command-title-row"><h2>{commandDetail?`Comanda #${commandDetail.numero}`:"Carregando comanda..."}</h2>
+          {commandDetail&&<span className={`pdv-order-status pdv-command-status--${commandDetail.status.toLowerCase()}`}>{commandStatusLabel(commandDetail.status)}</span>}</div>
           <p><UserRound size={14}/> {commandDetail?.cliente?.nome||"Consumidor não identificado"} <span>·</span> <Store size={14}/> {selectedCompany?.nomeFantasia||"Empresa atual"}</p></div>
-          {commandDetail&&<span className={`pdv-order-status pdv-command-status--${commandDetail.status.toLowerCase()}`}>{commandStatusLabel(commandDetail.status)}</span>}
+          <button className="ghost-button pdv-command-back" type="button" onClick={()=>{setCommandDetailId(null);setCommandPetId("");invalidatePdv();}}><ArrowLeft size={17}/> Voltar às comandas</button>
         </div>
         {commandDetailQuery.isLoading?<div className="loading-state">Carregando comanda...</div>:
          commandDetailQuery.isError?<InlineNotice tone="error">Não foi possível consultar a comanda. Verifique seu acesso e tente voltar à central.</InlineNotice>:
@@ -978,7 +986,7 @@ export default function PdvPage() {
            <InlineNotice tone="error">{centralCatalogQuery.isError&&intelligentPreference?"Não foi possível consultar o catálogo conjunto.":commandCloseError}</InlineNotice>
            <div className="pdv-command-line-list">
             {activeCommandItems.length?activeCommandItems.map(item=><div className={`pdv-command-line ${item.status!=="ATIVO"?"is-processed":""}`} key={item.id}>
-             <span className={`pdv-command-line__type ${item.itemCatalogo?.tipo==="SERVICO"?"is-service":""}`} aria-hidden="true">{item.itemCatalogo?.tipo==="SERVICO"?<Stethoscope size={17}/>:<Package size={17}/>}</span>
+             <CommandItemIcon item={item} size={17}/>
              <div className="pdv-command-line__name">
               <strong>{item.descricao}</strong><small>{item.empresa?.nomeFantasia||"Empresa"}{item.pet?.nome?` · ${item.pet.nome}`:""} · {item.status==="ATIVO"?"Pendente":item.status==="FATURADO"?"Faturado":item.status}</small>
              </div>
@@ -1022,21 +1030,20 @@ export default function PdvPage() {
              </div>}
              {jointCommandEligible&&<div className="pdv-command-unified-checkout" role="region"
                aria-label="Fechamento conjunto da comanda">
-               <strong>Fechamento conjunto da comanda</strong>
-               <p>Uma operação para os CNPJs participantes, com vendas, estoque, caixa e relatórios separados por empresa.</p>
+               <strong><WalletCards size={19}/> Fechamento conjunto</strong>
+               <p>Recebimentos e registros separados por empresa.</p>
                <div className="pdv-command-unified-companies">
                 {jointCommandParticipants.map(company=><div key={company.id}>
-                 <span>{company.nome}</span><strong>{formatCurrency(company.total)}</strong>
+                 <span><Store size={14}/> {company.nome}</span><strong>{formatCurrency(company.total)}</strong>
                 </div>)}
                </div>
                <div className="pdv-command-unified-total"><span>Total dos CNPJs</span>
                 <strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
                <button className="primary-button pdv-command-unified-action" type="button"
                  disabled={convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
-                {convertCommandMutation.isPending?"Preparando fechamento...":
-                 "Revisar e finalizar comanda inteira · "+formatCurrency(commandCompanyVisibleTotal)}
+                <ListChecks size={18}/> {convertCommandMutation.isPending?"Preparando...":"Revisar e finalizar"}
                </button>
-               <small>O PointVet não cobra Pix ou cartão. Na próxima etapa, confira os recebimentos reais separados por CNPJ.</small>
+               <small><ShieldCheck size={14}/> Recebimentos informados manualmente.</small>
              </div>}
              {jointModeExpected&&!jointCommandEligible&&jointCommandParticipants.length>0&&
               <div className="pdv-command-unified-blockers" role="alert">
@@ -1082,7 +1089,7 @@ export default function PdvPage() {
         </section>
         <div className="pdv-review-section-heading"><ClipboardList size={18}/><h3>Itens da comanda</h3><small>Somente leitura</small></div>
         <div className="pdv-review-items">{reviewItems.map(item=><div key={item.id} className="pdv-modal-review-row">
-          <span className={`pdv-command-line__type ${item.itemCatalogo?.tipo==="SERVICO"?"is-service":""}`}>{item.itemCatalogo?.tipo==="SERVICO"?<Stethoscope size={20}/>:<Package size={20}/>}</span>
+          <CommandItemIcon item={item} size={20}/>
           <div className="pdv-review-item-copy"><strong>{item.descricao}</strong><div className="pdv-review-item-tags"><small><Store size={12}/>{item.empresa?.nomeFantasia||"Empresa"}</small>{item.pet?.nome&&<small><PawPrint size={12}/>{item.pet.nome}</small>}</div><small>{money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
           <div className="pdv-review-item-price"><small>Total do item</small><b>{formatCurrency(item.valorTotal)}</b></div></div>)}</div>
         <section className="pdv-review-totals"><h3><ReceiptText size={19}/> Resumo por empresa</h3>{[...reviewCompanyTotals.entries()].map(([id,group])=><div key={id} className="pdv-review-company-total"><span>{group.nome}</span><strong>{formatCurrency(group.total)}</strong></div>)}
@@ -1108,7 +1115,7 @@ export default function PdvPage() {
           !(commandPickerQuery.data||[]).length?<p className="pdv-command-search-empty">Nenhum item encontrado.</p>:
           (commandPickerQuery.data||[]).map(item=><button key={item.id} type="button" className="pdv-command-search-result"
            onClick={()=>{setPickedCatalogItem(item);setCommandItemId(item.id);setCommandQuantity(1);setCatalogPickerOpen(false);setCommandCatalogSearch("");}}>
-           <span className={`pdv-command-line__type ${item.tipo==="SERVICO"?"is-service":""}`}>{item.tipo==="SERVICO"?<Stethoscope size={18}/>:<Package size={18}/>}</span>
+           <CommandItemIcon item={item} company={selectedCompany} size={18}/>
            <span><strong>{item.nome}</strong><small>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia} · {item.tipo==="SERVICO"?"Serviço":"Produto"}</small></span>
            <strong>{formatCurrency(item.precoVenda)}</strong><Plus size={16}/>
           </button>)}
