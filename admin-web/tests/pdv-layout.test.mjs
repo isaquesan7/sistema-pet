@@ -30,7 +30,7 @@ test("continua usando os mesmos fluxos de venda, comandas, caixa e cancelamento"
   'if (!openSession) return setSaleError','if(missingPet)return setSaleError',
   'hasPermission("pdv.aplicar_desconto")','hasPermission("pdv.cancelar_venda")',
   'onClick={finalizeSale}','<PaymentEditor payments={payments} total={total} onChange={setPayments}/>',
-  '<UnifiedPdvPreviewPage openDraftId={unifiedDraftToOpen} initialClientId={unifiedInitialClient} initialPetId={unifiedInitialPet} />'
+  '<UnifiedPdvPreviewPage openDraftId={unifiedDraftToOpen} initialClientId={unifiedInitialClient} initialPetId={unifiedInitialPet} onReturn='
  ])assert.ok(page.includes(marker),`Fluxo ausente: ${marker}`);
 });
 
@@ -42,4 +42,8 @@ test("layout padroniza tamanho de fonte e preserva parcelas no mobile",()=>{
  assert.match(style,/@media\(max-width:560px\)/);
  assert.match(style,/\.pdv-page \.pdv-payment-row>:nth-child\(3\)\{display:block\}/);
  assert.match(style,/@media\(prefers-reduced-motion:reduce\)/);
+});
+
+test("retorno do checkout restaura central e invalida dados do PDV",()=>{
+ assert.match(page,/onReturn=\{\(\)=>\{setTab\("COMANDAS"\);setUnifiedDraftToOpen\(null\);setUnifiedInitialClient\(null\);setUnifiedInitialPet\(null\);invalidatePdv\(\);\}\}/);
 });
