@@ -54,7 +54,7 @@ test("na comanda aberta e elegivel o unico pagamento principal e o conjunto dos 
  assert.match(page,/!\(commandDetail\?\.vendas\|\|\[\]\)\.length/);
  assert.match(page,/jointCommandParticipants\.length>0/);
  assert.match(page,/jointCommandEligible&&<div className="pdv-command-unified-checkout"/);
- assert.match(page,/Revisar e finalizar comanda inteira/);
+ assert.match(page,/"Revisar e finalizar"/);
  assert.match(page,/jointCommandParticipants\.map\(company=/);
  assert.match(page,/individualCommandCheckoutAllowed&&\(currentCompanyCommandItems\.length\?<>/,
   "Pagamento individual nao pode concorrer com o fechamento conjunto");
@@ -168,4 +168,28 @@ test("sucesso apresenta alocações e ações de navegação somente após respo
  assert.match(page,/getElementById\("pdv-new-order-tutor"\)/);
  assert.match(home,/id="pdv-new-order-tutor"/);
  assert.doesNotMatch(page.match(/onNewSale=\{[^\n]+/)[0],/api\.post|createCommandMutation/);
+});
+
+import {pdvItemIconKind} from "../src/lib/pdvServiceIcon.js";
+test("ícones de serviço distinguem grooming e clínica pelo CNPJ real",()=>{
+ assert.equal(pdvItemIconKind({itemCatalogo:{tipo:"SERVICO"},empresa:{tipo:"BANHO_TOSA"},descricao:"Serviço"}),"GROOMING");
+ assert.equal(pdvItemIconKind({tipo:"SERVICO",empresa:{tipo:"LOJA_CONSULTORIO"},nome:"Consulta"}),"CLINICAL");
+ assert.equal(pdvItemIconKind({tipo:"PRODUTO",empresa:{tipo:"BANHO_TOSA"}}),"PRODUCT");
+ assert.equal(pdvItemIconKind({tipo:"SERVICO",nome:"Banho para Pequeno Porte"}),"GROOMING");
+ assert.equal(pdvItemIconKind({tipo:"SERVICO",nome:"Outro"}),"SERVICE");
+ assert.match(page,/kind==="GROOMING"\?Scissors/);
+});
+test("cabeçalho e CTA compactos; modais retêm scroll/foco e ações destrutivas têm estilo global",()=>{
+ const header=page.slice(page.indexOf('<div className="pdv-order-workspace__top">'),page.indexOf('<div className="pdv-order-workspace__top">')+1800);
+ assert.ok(header.indexOf("pdv-command-title-row")<header.indexOf("pdv-command-back"));
+ assert.match(header,/pdv-command-status--/);
+ assert.match(page,/<ListChecks size=\{18\}\/> \{convertCommandMutation.isPending\?"Preparando...":"Revisar e finalizar"\}/);
+ const shared=read("../src/index.css"),modal=read("../src/components/Modal.jsx");
+ assert.match(shared,/html:has\(\.modal-layer\),body:has\(\.modal-layer\)\{overflow:hidden/);
+ assert.match(shared,/\.modal-card__body\{overscroll-behavior:contain/);
+ assert.match(shared,/svg.lucide-trash-2/);
+ assert.match(shared,/data-action="delete"/);
+ assert.match(modal,/openDialogs\.push\(card\)/);
+ assert.match(modal,/document\.removeEventListener\("focusin"/);
+ assert.match(modal,/event.key!=="Tab"/);
 });
