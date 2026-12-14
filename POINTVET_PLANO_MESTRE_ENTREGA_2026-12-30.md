@@ -29,7 +29,7 @@
 5. **Liberar somente depois de provas reais**: CI/isolamento + smoke Railway + execução pelo operador + aceite no GitHub. A falta de habilitação de checkout conjunto na Pet King permanece bloqueio de aceite, embora código e CI já estejam verdes.
 6. **Cadência diária**: cada interação de trabalho deve registrar na [Issue #39](https://github.com/isaquesan7/sistema-pet/issues/39) o que mudou, próximo P0/P1, dono/operador do aceite e risco em dias. Nenhuma suposição de trabalho em segundo plano.
 
-**Linha-base no início desta atualização:** API e Admin Railway online em `0118a7d4554b2d7387048ee11fda74f5460bf45a`; alteração de frontend `5aedbc14dd9dfbe47cfd40804c6c762dbeb63662` do atalho "Verificar piloto do PDV" foi autorizada em 14/12 e está **em implantação**, ainda não considerar concluída até `SUCCESS`. A API não tem variáveis de checkout conjunto habilitadas, e nenhum recebimento conjunto de produção foi validado. Atualizar a evidência após o deploy.
+**Linha-base verificada em 14/12/2026:** Railway API **online**, commit `0118a7d4554b2d7387048ee11fda74f5460bf45a`; Admin **PUBLICADO SUCCESS**, commit `5aedbc14dd9dfbe47cfd40804c6c762dbeb63662`, deployment `b04e3938-c243-4628-afec-e252370b1b76`, com healthcheck aprovado e botão **Verificar piloto do PDV** na central. Postgres e portal online, zero alertas críticos e zero deploys pendentes. Nenhuma variável de checkout conjunto manual habilitada na API; **venda conjunta real ainda não homologada**. Documentos/roadmap de novembro são históricos e não validam automaticamente os fluxos clínicos ou de banho e tosa.
 
 ---
 
