@@ -400,3 +400,59 @@
 .pdv-page .pdv-modal-success>strong{font-size:26px}
 .pdv-page .pdv-modal-success>div{display:flex;justify-content:space-between;width:100%;color:#334155}
 .pdv-page .pdv-modal-success p{color:#475569}
+
+/* Issue #41 — refinamento visual das modais de revisão e conclusão */
+.pdv-page .pdv-polish-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;flex-wrap:wrap}
+.pdv-page .pdv-polish-footer button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 17px}
+.pdv-page .pdv-polish-footer--success{justify-content:flex-end}
+.pdv-page .pdv-review-polish,.pdv-page .pdv-sale-success-polish{display:grid;gap:16px;color:#25334c}
+.pdv-page .pdv-review-hero{border:1px solid #ded9f6;background:linear-gradient(125deg,#f1edff,#faf9ff);border-radius:14px;padding:17px}
+.pdv-page .pdv-review-hero__title{display:flex;align-items:center;gap:11px;margin-bottom:15px}
+.pdv-page .pdv-review-hero__title>div{flex:1;min-width:0}
+.pdv-page .pdv-review-hero__title small,.pdv-page .pdv-success-kicker{font-size:10px;letter-spacing:.1em;font-weight:800;color:#5341a8}
+.pdv-page .pdv-review-hero__title h3{margin:4px 0 0;font-size:21px;color:#242b49}
+.pdv-page .pdv-review-icon,.pdv-page .pdv-success-company-icon{width:46px;height:46px;flex:none;border-radius:12px;background:#e6dfff;color:#5140ac;display:grid;place-items:center}
+.pdv-page .pdv-review-status{padding:5px 10px;border-radius:999px;background:#dcfce7;color:#17603b;font-size:12px;font-weight:750}
+.pdv-page .pdv-review-metrics,.pdv-page .pdv-success-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pdv-page .pdv-review-metrics>div,.pdv-page .pdv-success-metrics>div{display:flex;align-items:flex-start;gap:9px;padding:12px;background:#fff;border:1px solid #e2e3f0;border-radius:10px;min-width:0}
+.pdv-page .pdv-review-metrics svg,.pdv-page .pdv-success-metrics svg{flex:none;color:#5946bb;margin-top:2px}
+.pdv-page .pdv-review-metrics span,.pdv-page .pdv-success-metrics span{display:grid;gap:4px;color:#475569;font-size:12px;min-width:0}
+.pdv-page .pdv-review-metrics strong,.pdv-page .pdv-success-metrics strong{font-size:14px;color:#25334c;overflow-wrap:anywhere}
+.pdv-page .pdv-review-section-heading{display:flex;align-items:center;gap:8px;color:#5946bb}
+.pdv-page .pdv-review-section-heading h3,.pdv-page .pdv-review-totals h3,.pdv-page .pdv-success-breakdown h3{font-size:15px;margin:0;color:#25334c}
+.pdv-page .pdv-review-section-heading small{margin-left:auto;color:#64748b}
+.pdv-page .pdv-review-items{display:grid;gap:9px}
+.pdv-page .pdv-review-polish .pdv-modal-review-row{grid-template-columns:42px minmax(0,1fr) auto;padding:13px 14px;background:#fff;gap:12px}
+.pdv-page .pdv-review-polish .pdv-command-line__type{width:40px;height:40px;border-radius:11px}
+.pdv-page .pdv-review-item-copy>strong{font-size:14px;overflow-wrap:anywhere}
+.pdv-page .pdv-review-item-tags{display:flex;flex-wrap:wrap;gap:5px 9px}
+.pdv-page .pdv-review-item-tags small{display:inline-flex;align-items:center;gap:4px;color:#475569}
+.pdv-page .pdv-review-item-price{display:grid;gap:5px;text-align:right}
+.pdv-page .pdv-review-item-price b{font-size:15px;color:#342a83;white-space:nowrap}
+.pdv-page .pdv-review-totals{display:grid;gap:9px;border:1px solid #e2dff3;border-radius:12px;background:#faf9ff;padding:15px}
+.pdv-page .pdv-review-totals h3,.pdv-page .pdv-success-breakdown h3{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.pdv-page .pdv-review-company-total{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;color:#475569}
+.pdv-page .pdv-review-company-total strong{color:#26324e;white-space:nowrap}
+.pdv-page .pdv-review-totals .pdv-modal-total{margin-top:3px;background:#5b4bc6;color:#fff}
+.pdv-page .pdv-review-totals .pdv-modal-total strong{color:#fff}
+.pdv-page .pdv-review-note,.pdv-page .pdv-success-note{display:flex;align-items:flex-start;gap:8px;color:#475569;font-size:12px;line-height:1.5;margin:0}
+.pdv-page .pdv-review-note svg,.pdv-page .pdv-success-note svg{flex:none;color:#5946bb}
+.pdv-page .pdv-success-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:13px;padding:20px;border:1px solid #bce3ca;border-radius:15px;background:linear-gradient(135deg,#e8f8ed,#f8fcf9)}
+.pdv-page .pdv-success-icon{width:64px;height:64px;display:grid;place-items:center;border-radius:50%;background:#d0efda;color:#166534}
+.pdv-page .pdv-success-kicker{color:#166534}
+.pdv-page .pdv-success-hero h3{margin:4px 0;font-size:21px;color:#14532d}
+.pdv-page .pdv-success-hero p{margin:0;font-size:13px;color:#3d6850}
+.pdv-page .pdv-success-amount{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid #c2e5cc;color:#166534;font-size:14px;font-weight:750}
+.pdv-page .pdv-success-amount strong{font-size:30px;line-height:1.2;white-space:nowrap}
+.pdv-page .pdv-success-metrics strong{font-size:19px}
+.pdv-page .pdv-success-breakdown{display:grid;gap:10px}
+.pdv-page .pdv-success-company{display:grid;gap:11px;border:1px solid #e1e5ee;border-radius:12px;background:#fff;padding:14px}
+.pdv-page .pdv-success-company header{display:flex;align-items:center;gap:10px}
+.pdv-page .pdv-success-company header>div{display:grid;gap:4px;flex:1;min-width:0}
+.pdv-page .pdv-success-company header small{font-size:12px;color:#475569}
+.pdv-page .pdv-success-company header b{font-size:16px;color:#166534;white-space:nowrap}
+.pdv-page .pdv-success-company-icon{width:40px;height:40px;background:#f1edff}
+.pdv-page .pdv-success-payment-tags,.pdv-page .pdv-success-checks{display:flex;flex-wrap:wrap;gap:8px}
+.pdv-page .pdv-success-payment-tags>span,.pdv-page .pdv-success-checks>span{display:inline-flex;align-items:center;gap:6px;border-radius:7px;padding:7px 9px;font-size:12px;background:#f3f1ff;color:#4435a1}
+.pdv-page .pdv-success-checks>span{background:#eaf8ee;color:#166534}
+@media(max-width:620px){.pdv-page .pdv-review-metrics,.pdv-page .pdv-success-metrics{grid-template-columns:1fr}.pdv-page .pdv-review-polish .pdv-modal-review-row{grid-template-columns:36px minmax(0,1fr)}.pdv-page .pdv-review-item-price{grid-column:2;display:flex;justify-content:space-between;align-items:center}.pdv-page .pdv-polish-footer button{flex:1 1 100%}.pdv-page .pdv-success-hero{padding:14px}.pdv-page .pdv-success-hero h3{font-size:17px}.pdv-page .pdv-success-icon{width:48px;height:48px}.pdv-page .pdv-success-amount strong{font-size:24px}}

@@ -15,6 +15,8 @@ import {
   Boxes,
   CircleDollarSign,
   ClipboardList,
+  ListChecks,
+  ShieldCheck,
   CreditCard,
   Eye,
   Minus,
@@ -677,6 +679,10 @@ export default function PdvPage() {
 
   const selectedCommandItem = commandCatalog.find((item) => item.id === commandItemId);
   const commandClient = commandDetail?.cliente;
+  const reviewItems=(reviewedCommand?.itens||[]).filter(i=>i.status==="ATIVO");
+  const reviewPets=[...new Set(reviewItems.map(i=>i.pet?.nome).filter(Boolean))];
+  const reviewCompanyTotals=reviewItems.reduce((groups,item)=>{const key=item.empresaId;const current=groups.get(key)||{nome:item.empresa?.nomeFantasia||"Empresa",total:0};groups.set(key,{...current,total:round(current.total+money(item.valorTotal))});return groups;},new Map());
+  const reviewTotal=round(reviewItems.reduce((sum,item)=>sum+money(item.valorTotal),0));
 
   return (
     <div className="page-stack pdv-page">
@@ -1067,19 +1073,28 @@ export default function PdvPage() {
 
       <Modal open={Boolean(reviewedCommand)&&tab==="COMANDAS"} title="Revisar comanda" size="lg" subtitle={reviewedCommand?`Comanda #${reviewedCommand.numero} · ${reviewedCommand.cliente?.nome||"Consumidor não identificado"}`:""}
        onClose={()=>{if(!reviewLock.current)setReviewedCommand(null);}}
-       footer={<><button className="ghost-button" type="button" disabled={convertCommandMutation.isPending} onClick={()=>setReviewedCommand(null)}><ArrowLeft size={16}/> Voltar e editar</button>
-        <button className="primary-button" type="button" disabled={convertCommandMutation.isPending||!jointCommandEligible} onClick={continueReviewedCommand}><WalletCards size={18}/>{convertCommandMutation.isPending?"Preparando pagamento...":"Ir para pagamento"}</button></>}>
-       {reviewedCommand&&<div className="pdv-modal-review"><p className="pdv-modal-intro"><ClipboardList size={20}/> Confira os itens. Para alterar, volte à comanda antes de continuar.</p>
-        {(reviewedCommand.itens||[]).filter(i=>i.status==="ATIVO").map(item=><div key={item.id} className="pdv-modal-review-row">
-          <span className={`pdv-command-line__type ${item.itemCatalogo?.tipo==="SERVICO"?"is-service":""}`}>{item.itemCatalogo?.tipo==="SERVICO"?<Stethoscope size={18}/>:<Package size={18}/>}</span>
-          <div><strong>{item.descricao}</strong><small>{item.empresa?.nomeFantasia||"Empresa"}{item.pet?.nome?` · ${item.pet.nome}`:""} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
-          <b>{formatCurrency(item.valorTotal)}</b></div>)}
-        <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round((reviewedCommand.itens||[]).filter(i=>i.status==="ATIVO").reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
+       footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={convertCommandMutation.isPending} onClick={()=>setReviewedCommand(null)}><ArrowLeft size={16}/> Voltar e editar</button>
+        <button className="primary-button" type="button" disabled={convertCommandMutation.isPending||!jointCommandEligible} onClick={continueReviewedCommand}><WalletCards size={18}/>{convertCommandMutation.isPending?"Preparando pagamento...":"Ir para pagamento"}</button></div>}>
+       {reviewedCommand&&<div className="pdv-modal-review pdv-review-polish">
+        <section className="pdv-review-hero">
+         <div className="pdv-review-hero__title"><span className="pdv-review-icon"><ListChecks size={25}/></span><div><small>CONFERÊNCIA · ETAPA 1 DE 2</small><h3>Comanda #{reviewedCommand.numero}</h3></div><span className="pdv-review-status">{commandStatusLabel(reviewedCommand.status)}</span></div>
+         <div className="pdv-review-metrics"><div><UserRound size={18}/><span>Tutor<strong>{reviewedCommand.cliente?.nome||"Consumidor não identificado"}</strong></span></div><div><PawPrint size={18}/><span>Paciente(s)<strong>{reviewPets.join(", ")||"Não informado"}</strong></span></div><div><Store size={18}/><span>Empresa atual<strong>{selectedCompany?.nomeFantasia||"CNPJ selecionado"}</strong></span></div><div><Boxes size={18}/><span>Itens lançados<strong>{reviewItems.length} {reviewItems.length===1?"item":"itens"}</strong></span></div></div>
+        </section>
+        <div className="pdv-review-section-heading"><ClipboardList size={18}/><h3>Itens da comanda</h3><small>Somente leitura</small></div>
+        <div className="pdv-review-items">{reviewItems.map(item=><div key={item.id} className="pdv-modal-review-row">
+          <span className={`pdv-command-line__type ${item.itemCatalogo?.tipo==="SERVICO"?"is-service":""}`}>{item.itemCatalogo?.tipo==="SERVICO"?<Stethoscope size={20}/>:<Package size={20}/>}</span>
+          <div className="pdv-review-item-copy"><strong>{item.descricao}</strong><div className="pdv-review-item-tags"><small><Store size={12}/>{item.empresa?.nomeFantasia||"Empresa"}</small>{item.pet?.nome&&<small><PawPrint size={12}/>{item.pet.nome}</small>}</div><small>{money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
+          <div className="pdv-review-item-price"><small>Total do item</small><b>{formatCurrency(item.valorTotal)}</b></div></div>)}</div>
+        <section className="pdv-review-totals"><h3><ReceiptText size={19}/> Resumo por empresa</h3>{[...reviewCompanyTotals.entries()].map(([id,group])=><div key={id} className="pdv-review-company-total"><span>{group.nome}</span><strong>{formatCurrency(group.total)}</strong></div>)}
+         <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(reviewTotal)}</strong></div></section>
+        <p className="pdv-review-note"><ShieldCheck size={17}/> Confira os itens e valores. Para alterar, volte à comanda antes de continuar.</p>
        </div>}
       </Modal>
       {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}
        onFinished={()=>{invalidatePdv();queryClient.invalidateQueries({queryKey:["pdv-unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-completed"]});}}
-       onReturn={()=>{setModalCheckout(null);invalidatePdv();}}/>}
+       onReturn={()=>{setModalCheckout(null);invalidatePdv();}}
+       onHistory={()=>{setModalCheckout(null);setTab("HISTORICO");invalidatePdv();}}
+       onNewSale={()=>{setModalCheckout(null);setTab("COMANDAS");setCommandDetailId(null);invalidatePdv();requestAnimationFrame(()=>{const field=document.getElementById("pdv-new-order-tutor");field?.scrollIntoView({block:"center",behavior:"smooth"});field?.focus({preventScroll:true});});}}/>}
 
       <Modal open={catalogPickerOpen&&Boolean(commandDetailId)&&tab==="COMANDAS"} title="Buscar produto ou serviço"
        subtitle={intelligentPreference?"Catálogo dos CNPJs autorizados":"Catálogo da empresa selecionada"} size="lg"

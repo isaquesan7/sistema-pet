@@ -115,7 +115,7 @@ export default function PdvOrdersHome({
    <section className="panel pdv-orders-create"><div className="pdv-orders-side-head"><Plus size={17}/><strong>Abrir ordem</strong></div>
     <div className="pdv-orders-side-body">
      <label className="form-field"><span>Tutor (opcional para produtos)</span>
-      <select className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}>
+      <select id="pdv-new-order-tutor" className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}>
        <option value="">Consumidor não identificado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}
       </select></label>
      <label className="form-field"><span>Pet (obrigatório apenas para serviços)</span>
