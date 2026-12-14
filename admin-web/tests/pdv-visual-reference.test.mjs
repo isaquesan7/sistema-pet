@@ -67,6 +67,21 @@ test("na comanda aberta e elegivel o unico pagamento principal e o conjunto dos 
  assert.match(css,/\.pdv-command-unified-action/);
 });
 
+test("se checkout conjunto nao for possivel, mostrar motivo e impedir pagamento parcial enganoso",()=>{
+ assert.match(page,/jointAlreadyBilledSales=/);
+ assert.match(page,/jointAlreadyBilledTotal=/);
+ assert.match(page,/jointPendingTotal=/);
+ assert.match(page,/Fechamento conjunto não disponível para esta comanda/);
+ assert.match(page,/Situação da comanda:/);
+ assert.match(page,/não cobrar de novo valores já faturados/);
+ assert.match(page,/O servidor não autorizou o checkout conjunto/);
+ assert.match(page,/const individualCommandCheckoutAllowed=!jointModeExpected/);
+ assert.match(page,/individualCommandCheckoutAllowed&&\(currentCompanyCommandItems\.length\?<>/);
+ assert.match(page,/Atualizar situação e autorização da comanda/);
+ assert.match(css,/\.pdv-command-unified-blockers/);
+ assert.match(css,/\.pdv-command-unified-balances/);
+});
+
 test("o design usa a identidade PointVet e layouts compactos/responsivos",()=>{
  assert.match(page,/pdv-hero--order-mode/);
  assert.match(page,/tab!=="COMANDAS"&&<section className="pdv-summary-grid">/);
