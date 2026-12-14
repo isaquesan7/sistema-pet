@@ -32,6 +32,8 @@ function mapError(error, res, next) {
   }
 
   const mapa = {
+    COMANDA_VINCULO_SEM_ACESSO: [403, "Comanda indisponível para este tutor ou operador."],
+    COMANDA_VINCULO_INDISPONIVEL: [409, "Selecione uma comanda aberta e sem histórico financeiro."],
     ATENDIMENTO_NAO_ENCONTRADO: [404, "Atendimento clínico não encontrado."],
     CLIENTE_NAO_ENCONTRADO: [404, "Cliente não encontrado nesta organização."],
     PET_NAO_ENCONTRADO: [404, "Pet não encontrado ou não pertence ao tutor selecionado."],
@@ -156,7 +158,7 @@ export async function vermifugar(req, res, next) {
 export async function solicitarExame(req, res, next) {
   try {
     const dados = parse(exameSchema, req.body, res); if (!dados) return;
-    const exame = await service.solicitarExame({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, atendimentoId: req.params.id, dados });
+    const exame = await service.solicitarExame({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, atendimentoId: req.params.id, dados });
     await auditar(req, "SOLICITAR_EXAME", "ExameClinico", exame.id);
     res.status(201).json({ success: true, exame });
   } catch (error) { mapError(error, res, next); }
@@ -174,7 +176,7 @@ export async function atualizarExame(req, res, next) {
 export async function procedimento(req, res, next) {
   try {
     const dados = parse(procedimentoSchema, req.body, res); if (!dados) return;
-    const procedimento = await service.adicionarProcedimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, atendimentoId: req.params.id, dados });
+    const procedimento = await service.adicionarProcedimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, atendimentoId: req.params.id, dados });
     await auditar(req, "ADICIONAR_PROCEDIMENTO", "ProcedimentoClinico", procedimento.id);
     res.status(201).json({ success: true, procedimento });
   } catch (error) { mapError(error, res, next); }

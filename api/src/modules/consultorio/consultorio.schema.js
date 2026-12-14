@@ -6,6 +6,7 @@ const data = z.string().optional().nullable();
 const numeroPositivo = z.coerce.number().positive();
 
 export const atendimentoSchema = z.object({
+  comandaId: z.string().trim().min(1).optional().nullable(),
   clienteId: z.string().min(1, "Cliente é obrigatório."),
   petId: z.string().min(1, "Pet é obrigatório."),
   queixaPrincipal: texto,

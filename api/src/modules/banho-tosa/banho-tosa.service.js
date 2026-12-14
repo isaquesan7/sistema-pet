@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 
 const ordemInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
@@ -125,11 +126,7 @@ async function validarConflito(tx, { empresaId, profissionalId, inicio, fim, ign
 }
 
 async function obterOuCriarComanda(tx, clienteId, empresaId) {
-  const aberta = await tx.comanda.findFirst({
-    where: { clienteId, status: { in: ["ABERTA", "PARCIALMENTE_FECHADA"] }, OR: [{empresaOrigemId:empresaId},{itens:{some:{empresaId}}}] },
-    orderBy: { createdAt: "desc" },
-  });
-  if (aberta) return aberta;
+  // Sem escolha explícita, cada visita recebe sua própria comanda.
   const tutor=await tx.cliente.findUnique({where:{id:clienteId},select:{organizacaoId:true}});
   if(!tutor)throw new Error("CLIENTE_NAO_ENCONTRADO");
   return tx.comanda.create({ data: { organizacaoId:tutor.organizacaoId,empresaOrigemId:empresaId,clienteId, observacoes: "Comanda aberta pelo Banho e Tosa" } });
@@ -188,7 +185,7 @@ async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, cl
 
 async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId, clienteId, petId, itens }) {
   const preparados = await validarItensServico(tx, { empresaId, organizacaoId, itens });
-  let comanda = ordem.comandaId ? await tx.comanda.findUnique({ where: { id: ordem.comandaId } }) : null;
+  let comanda = ordem.comandaId ? await validarComandaServico(tx, { comandaId: ordem.comandaId, organizacaoId, clienteId, empresaId, usuarioId }) : null;
 
   for (const linha of preparados) {
     const viaPacote = Boolean(linha.pacoteClienteItemId);
@@ -388,10 +385,13 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
   await validarClientePet(tx, { organizacaoId, clienteId: dados.clienteId, petId: dados.petId });
   await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: dados.profissionalId });
 
+  if (dados.comandaId) await validarComandaServico(tx, { comandaId: dados.comandaId, organizacaoId, clienteId: dados.clienteId, empresaId, usuarioId });
+
   const ordem = await tx.ordemServicoBanhoTosa.create({
     data: {
       empresaId,
       agendamentoId: agendamento?.id || null,
+      comandaId: dados.comandaId || null,
       clienteId: dados.clienteId,
       petId: dados.petId,
       profissionalId: dados.profissionalId || null,
@@ -437,6 +437,7 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
       agendamento,
       dados: {
         clienteId: agendamento.clienteId,
+        comandaId: dados.comandaId || null,
         petId: agendamento.petId,
         profissionalId: dados.profissionalId || agendamento.profissionalId,
         previsaoSaida: dados.previsaoSaida,

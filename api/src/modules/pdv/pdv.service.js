@@ -987,6 +987,7 @@ export async function cancelarItemComanda({ empresaId, organizacaoId, usuarioId,
 
 export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId, comandaId, dados }) {
   const venda = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const comanda = await tx.comanda.findFirst({
       where: { id: comandaId, organizacaoId, AND: [escopoComandaEmpresa(empresaId)] },
       include: {

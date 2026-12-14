@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 
 function n(value) {
@@ -55,10 +56,9 @@ async function validarItem(tx, { empresaId, organizacaoId, itemCatalogoId }) {
   return item;
 }
 
-async function garantirComanda(tx, atendimento) {
+async function garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) {
   if (atendimento.comandaId) {
-    const existente = await tx.comanda.findUnique({ where: { id: atendimento.comandaId } });
-    if (existente && !["FECHADA", "CANCELADA"].includes(existente.status)) return existente;
+    return validarComandaServico(tx, { comandaId: atendimento.comandaId, organizacaoId, clienteId: atendimento.clienteId, empresaId: atendimento.empresaId, usuarioId, exigirPdv: false });
   }
 
   const tutor=await tx.cliente.findUnique({where:{id:atendimento.clienteId},select:{organizacaoId:true}});
@@ -76,7 +76,7 @@ async function garantirComanda(tx, atendimento) {
   return comanda;
 }
 
-async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, itemCatalogoId, quantidade = 1, observacoes, lancarComanda = true }) {
+async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId, quantidade = 1, observacoes, lancarComanda = true }) {
   const item = await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId });
   const qtd = n(quantidade);
   if (qtd <= 0) throw new Error("QUANTIDADE_INVALIDA");
@@ -93,7 +93,7 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
 
   if (!lancarComanda) return procedimento;
 
-  const comanda = await garantirComanda(tx, atendimento);
+  const comanda = await garantirComanda(tx, atendimento, { organizacaoId, usuarioId });
   const valorTotal = Math.round((n(item.precoVenda) * qtd + Number.EPSILON) * 100) / 100;
   const comandaItem = await tx.comandaItem.create({
     data: {
@@ -254,10 +254,13 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
     async (tx) => {
       await validarClientePet(tx, { organizacaoId, clienteId: dados.clienteId, petId: dados.petId });
 
+      if (dados.comandaId) await validarComandaServico(tx, { comandaId: dados.comandaId, organizacaoId, clienteId: dados.clienteId, empresaId, usuarioId });
+
       const atendimento = await tx.atendimentoClinico.create({
         data: {
           empresaId,
           clienteId: dados.clienteId,
+          comandaId: dados.comandaId || null,
           petId: dados.petId,
           queixaPrincipal: dados.queixaPrincipal || null,
           agendadoPara: dados.agendadoPara ? new Date(dados.agendadoPara) : null,
@@ -288,6 +291,7 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
           atendimento,
           empresaId,
           organizacaoId,
+          usuarioId,
           itemCatalogoId: dados.itemConsultaId,
           quantidade: 1,
           observacoes: "Consulta veterinária",
@@ -466,14 +470,14 @@ export async function aplicarVermifugo({ empresaId, organizacaoId, usuarioId, at
   });
 }
 
-export async function solicitarExame({ empresaId, organizacaoId, atendimentoId, dados }) {
+export async function solicitarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
     const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
     const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
     if (item && item.tipo !== "SERVICO") throw new Error("ITEM_DEVE_SER_SERVICO");
     const exame = await tx.exameClinico.create({ data: { atendimentoId, itemCatalogoId: item?.id || null, nome: dados.nome, observacoes: dados.observacoes || null } });
     if (item && dados.lancarComanda !== false) {
-      await criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, itemCatalogoId: item.id, quantidade: 1, observacoes: `Exame solicitado: ${dados.nome}`, lancarComanda: true });
+      await criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId: item.id, quantidade: 1, observacoes: `Exame solicitado: ${dados.nome}`, lancarComanda: true });
     }
     return exame;
   });
@@ -491,10 +495,10 @@ export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, 
   });
 }
 
-export async function adicionarProcedimento({ empresaId, organizacaoId, atendimentoId, dados }) {
+export async function adicionarProcedimento({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
     const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
-    return criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, ...dados });
+    return criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, ...dados });
   });
 }
 
