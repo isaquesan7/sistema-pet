@@ -261,6 +261,8 @@
 .pdv-page .pdv-command-summary-breakdown>small{font-size:11px;color:#6d7890}
 .pdv-page .pdv-command-summary-line--total{padding:12px 0;border-top:1px solid #e4e7ef;font-size:13px;font-weight:850}
 .pdv-page .pdv-command-summary-line--total>strong{font-size:17px;color:#2a3153}
+.pdv-page .pdv-command-unified-warning{display:grid;gap:9px}
+.pdv-page .pdv-command-unified-warning .ghost-button{justify-content:center;min-height:37px}
 .pdv-page .pdv-command-unified-checkout{display:grid;gap:12px;padding:16px;border:1px solid #a8a0ec;border-radius:13px;background:linear-gradient(145deg,#f0edff 0%,#faf9ff 100%);}
 .pdv-page .pdv-command-unified-checkout>strong{color:#4438a5;font-size:16px;line-height:1.3}
 .pdv-page .pdv-command-unified-checkout>p{font-size:12px;color:#4e5275;line-height:1.5;margin:0}
