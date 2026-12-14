@@ -470,6 +470,7 @@ export default function PdvPage() {
   const createCommandMutation = useMutation({
     mutationFn: async (payload) => (await api.post("/pdv/comandas", { clienteId: payload?.clienteId || null })).data.comanda,
     onSuccess: (comanda,variables) => {
+      void unifiedStatus.refetch();
       if(variables?.petId)setCommandPetId(variables.petId);
       setCommandError("");
       setCommandDetailId(comanda.id);setTab("COMANDAS");
@@ -763,7 +764,7 @@ export default function PdvPage() {
         isLoading={commandsQuery.isLoading||salesQuery.isLoading||(intelligentPreference&&unifiedDraftListQuery.isLoading)}
         creating={createCommandMutation.isPending} error={commandError}
         quotesError={!hasPermission("financeiro.visualizar")?"O acesso aos orçamentos exige permissão financeiro.visualizar.":quotesQuery.isError?getApiErrorMessage(quotesQuery.error):""}
-        onOpenCommand={order=>{setCommandDetailId(order.id);setCommandAttachClientId("");setCommandPetId("");setCommandCloseError("");}}
+        onOpenCommand={order=>{void unifiedStatus.refetch();setCommandDetailId(order.id);setCommandAttachClientId("");setCommandPetId("");setCommandCloseError("");}}
         onOpenDraft={draft=>{setUnifiedDraftToOpen(draft.id);setUnifiedInitialClient(null);setUnifiedInitialPet(null);setTab("VENDA");}}
         onOpenSale={sale=>setSaleDetailId(sale.id)}
         onOpenQuote={quote=>navigate(`/clientes/${quote.cliente?.id}`)}
@@ -959,9 +960,13 @@ export default function PdvPage() {
                <small>O PointVet não cobra Pix ou cartão. Na próxima etapa, confira os recebimentos reais separados por CNPJ.</small>
              </div>}
              {intelligentPreference&&!intelligentCheckoutEnabled&&jointCommandParticipants.length>0&&
-               <InlineNotice tone="warning">
-                 O fechamento conjunto está bloqueado no servidor. O pagamento de um CNPJ não representa a comanda toda.
-               </InlineNotice>}
+               <div className="pdv-command-unified-warning">
+                <InlineNotice tone="warning">
+                 O fechamento conjunto ainda não foi confirmado nesta sessão. O pagamento de um CNPJ não representa a comanda toda.
+                </InlineNotice>
+                <button type="button" className="ghost-button" disabled={unifiedStatus.isFetching}
+                 onClick={()=>unifiedStatus.refetch()}>Atualizar autorização do checkout conjunto</button>
+               </div>}
              {intelligentPreference&&intelligentCheckoutEnabled&&jointCommandParticipants.length>0&&!jointCommandEligible&&
                <InlineNotice tone="warning">
                 {commandDetail.status!=="ABERTA"||commandDetail.vendas?.length?
