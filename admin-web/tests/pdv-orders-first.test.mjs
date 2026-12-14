@@ -127,5 +127,8 @@ test("diagnóstico do piloto disponível na central, sem abrir comanda ou entrar
  assert.match(page,/api\.get\("\/pdv-unificado\/prontidao-piloto"\)/);
  assert.match(page,/pilotReadinessOpen&&Boolean\(selectedOrganization\?\.id&&selectedCompany\?\.id\)/);
  assert.match(page,/CHECKOUT_MANUAL_DESATIVADO/);
+ assert.match(page,/Copiar IDs dos dois CNPJs para autorização/);
+ assert.match(page,/pilotReadinessQuery\.data\.totalEmpresasAtivas===2/);
+ assert.match(page,/navigator\.clipboard\.writeText\(texto\)/);
  assert.match(page,/Esta consulta não efetua vendas ou alterações/);
 });
