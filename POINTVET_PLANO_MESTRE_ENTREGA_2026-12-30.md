@@ -3,6 +3,36 @@
 
 > **PRAZO MÁXIMO INEGOCIÁVEL: 30/12/2026. META INTERNA DE ENTRADA EM OPERAÇÃO: 23/12/2026.** De 24 a 29/12 são reservados para contingências e correções; 30/12 não é data para começar a desenvolver. O prazo é uma meta obrigatória de gestão, **não uma promessa de sucesso técnico sem aceite**. Risco de atraso deve ser reportado imediatamente, com redução explícita de escopo não essencial.
 
+
+## ATUALIZAÇÃO URGENTE — 14/12/2026 — PLANO DE RECUPERAÇÃO (PREVALECE SOBRE DATAS DE NOVEMBRO)
+
+**Situação real em 14/12:** somente **16 dias corridos** até 30/12. Os marcos de novembro e de 06–13/12 abaixo **já venceram e NÃO podem ser considerados concluídos por decorrência do tempo**. O congelamento de funcionalidades planejado para 14/12 começa **agora**. Esta atualização substitui o cronograma de execução histórico; os critérios de integridade, segurança e aceite continuam em vigor. Os SHAs comerciais observados são os últimos confirmados no Railway, não prova de todos os fluxos homologados.
+
+**Meta de go-live assistido:** 23/12 **somente se os fluxos P0/P1 estiverem aceitos**; caso não estejam, executar decisão de escopo e plano de contingência antes de 23/12, sem declarar uma entrega falsa. Prazo máximo obrigatório de gestão: 30/12. Não sacrificar segurança do banco, tributação legal ou segregação financeira para simular conformidade com a data.
+
+### Nova sequência operacional (prazo de corte)
+| Datas | Entrega verificável, não apenas código |
+| --- | --- |
+| **14–15/12** | Publicar atalho de diagnóstico read-only do piloto no painel; obter relatório de caixas/permissões dos dois CNPJs; inventariar P0/P1 reais por módulo e tratar apenas falhas bloqueantes. Fixar release de API/admin e registrar ambiente/backup atual, sem repetir drills já aprovados sem justificativa. |
+| **16–18/12** | **PDV e estoque:** operador + supervisor testam comanda mista, remoção, checkout manual declarativo com *allowlist só Pet King*, caixa separado, venda e estorno controlados; conferem estoque e relatórios de cada CNPJ. Sem caixa/supervisor/aceite, manter checkout conjunto desligado e documentar solução manual temporária. |
+| **19–21/12** | **Consultório + Banho e Tosa + agenda:** executar fluxo real cadastro/tutor/pet → consulta/serviço → comanda → caixa; agendamento → OS/banho e tosa → comanda → caixa. Corrigir somente P0/P1. Testar credenciais/permissões de atendente/veterinário/tosador. |
+| **22–23/12** | **Financeiro, relatórios e release candidata:** reconciliar uma amostra de vendas, cancelamentos, saldo e estoque por empresa; testar login/portal básico e isolamento de organização. Decidir go-live assistido com aceite escrito de cada operação-chave. |
+| **24–26/12** | **Janela curta de recuperação:** exclusivamente P0/P1 e regressões; sem funções novas. Fiscal e procedimentos operacionais externos claramente documentados. |
+| **27–29/12** | **Contingência final:** estabilidade, backups/alertas, checklist de suporte e aceites pendentes, correção de incidentes, rollback e documentação do que foi excluído da primeira operação. |
+| **30/12** | **Prazo máximo:** registro do que está efetivamente operacional e aceite do proprietário/operadores; eventuais itens não bloqueantes explicitamente movidos para backlog 2027. |
+
+### Sequenciamento e regra de corte
+1. **P0 inegociáveis:** integridade, duplicação ou perda de venda, mistura entre CNPJs/tenants, estoque incorreto, pagamento repetido, acesso indevido, banco/backup comprometido. Bloquear fluxo defeituoso até correção.
+2. **P1 obrigatórios para operação mínima da Pet King:** clientes/pets, consultório, banho e tosa, agenda essencial, comanda, PDV, estoque, recebimento manual, caixa, relatório mínimo por CNPJ, login e perfis de equipe.
+3. **Adiar P2 de forma explícita:** automações comerciais, motor fiscal próprio, onboarding comercial self-service, dashboards sofisticados, banco/PSP/maquininha, melhorias cosméticas; seguir regras fiscais externas vigentes. O portal tutor e onboarding de outro tenant passam por verificação básica de isolamento, não impedem a operação clínica se o fluxo de balcão tiver alternativa segura.
+4. **Não criar novos motores**: reaproveitar o checkout homologado, a agenda e as OS existentes. Um bug repetido deve gerar correção e teste de regressão, não outra fase documental.
+5. **Liberar somente depois de provas reais**: CI/isolamento + smoke Railway + execução pelo operador + aceite no GitHub. A falta de habilitação de checkout conjunto na Pet King permanece bloqueio de aceite, embora código e CI já estejam verdes.
+6. **Cadência diária**: cada interação de trabalho deve registrar na [Issue #39](https://github.com/isaquesan7/sistema-pet/issues/39) o que mudou, próximo P0/P1, dono/operador do aceite e risco em dias. Nenhuma suposição de trabalho em segundo plano.
+
+**Linha-base no início desta atualização:** API e Admin Railway online em `0118a7d4554b2d7387048ee11fda74f5460bf45a`; alteração de frontend `5aedbc14dd9dfbe47cfd40804c6c762dbeb63662` do atalho "Verificar piloto do PDV" foi autorizada em 14/12 e está **em implantação**, ainda não considerar concluída até `SUCCESS`. A API não tem variáveis de checkout conjunto habilitadas, e nenhum recebimento conjunto de produção foi validado. Atualizar a evidência após o deploy.
+
+---
+
 ## 1. Entrega que conta como "operacional"
 O PointVet deverá estar em operação diária na **Pet King**, com dois CNPJs segregados financeiramente, cobrindo:
 1. **Cadastros e acesso:** login, organizações, CNPJs, usuários, cargos/permissões, clientes, pets e catálogo.
