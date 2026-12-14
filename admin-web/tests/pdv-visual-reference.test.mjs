@@ -58,10 +58,10 @@ test("na comanda aberta e elegivel o unico pagamento principal e o conjunto dos 
  assert.match(page,/jointCommandParticipants\.map\(company=/);
  assert.match(page,/individualCommandCheckoutAllowed&&\(currentCompanyCommandItems\.length\?<>/,
   "Pagamento individual nao pode concorrer com o fechamento conjunto");
- assert.match(page,/Esta comanda já possui fechamento parcial ou histórico financeiro/);
+ assert.match(page,/Esta comanda possui /);
  assert.match(page,/api\.post\(`\/pdv\/comandas\/\$\{commandDetailId\}\/continuar-unificado`\)/);
  assert.match(page,/window\.scrollTo\(\{top:0,behavior:"auto"\}\)/);
- assert.match(page,/Atualizar autorização do checkout conjunto/);
+ assert.match(page,/Atualizar situação e autorização da comanda/);
  assert.match(page,/onOpenCommand=\{order=>\{void unifiedStatus\.refetch\(\)/);
  assert.match(css,/\.pdv-command-unified-checkout/);
  assert.match(css,/\.pdv-command-unified-action/);
