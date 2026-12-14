@@ -1001,6 +1001,23 @@ export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId
     });
     if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
     if (comanda.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
+    // Quando a organizacao autorizou checkout manual unificado, uma comanda
+    // ABERTA com itens pendentes de dois CNPJs nao pode sofrer fechamento
+    // INDIVIDUAL: isso cria historico parcial e impede a conversao atomica.
+    // Nao alterar nem reprocessar comandas que ja possuem pagamentos historicos.
+    if(comanda.status==="ABERTA"){
+      const org=await tx.organizacao.findUnique({
+        where:{id:organizacaoId},
+        select:{id:true,configuracao:{select:{pdvUnificadoHabilitado:true}}}
+      });
+      if(checkoutManualHabilitado(org,empresaId)){
+        const outroCnpjPendente=await tx.comandaItem.findFirst({
+          where:{comandaId:comanda.id,status:"ATIVO",empresaId:{not:empresaId}},
+          select:{id:true}
+        });
+        if(outroCnpjPendente)throw new Error("COMANDA_EXIGE_FECHAMENTO_UNIFICADO");
+      }
+    }
     if (!comanda.itens.length) throw new Error("COMANDA_SEM_ITENS_EMPRESA");
 
     // Valide também linhas antigas antes da conversão transacional em venda.
