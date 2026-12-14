@@ -968,7 +968,7 @@ export default function PdvPage() {
                  "Esta comanda já possui fechamento parcial ou histórico financeiro. Não é possível reuni-lo automaticamente no checkout conjunto. Confira as vendas registradas para evitar cobrança duplicada.":
                  "O fechamento conjunto está indisponível. Revise a comanda antes de registrar qualquer pagamento."}
                </InlineNotice>}
-             {!jointCommandEligible&&             {currentCompanyCommandItems.length?<>
+             {!jointCommandEligible&&(currentCompanyCommandItems.length?<>
                <div className="pdv-command-company-receipt"><span>Itens pendentes deste CNPJ</span><strong>{formatCurrency(currentCompanyCommandTotal)}</strong>
                 <small>A confirmação abaixo registra somente o recebimento da empresa selecionada, não de todos os CNPJs.</small></div>
                {openSession?<><PaymentEditor payments={commandPayments} total={currentCompanyCommandTotal} onChange={setCommandPayments}/>
@@ -978,8 +978,7 @@ export default function PdvPage() {
                  onClick={()=>closeCommandMutation.mutate()}>{closeCommandMutation.isPending?"Registrando...":`Registrar pagamento e fechar este CNPJ · ${formatCurrency(currentCompanyCommandTotal)}`}</button>
                 {!commandReadyToClose&&<small>Informe valores positivos que somem exatamente o total pendente deste CNPJ.</small>}
                </>:<InlineNotice>Abra o caixa deste CNPJ antes de fechar seus itens da comanda.</InlineNotice>}
-             </>:<small>Não há itens pendentes para o CNPJ selecionado.</small>}
-             }
+             </>:<small>Não há itens pendentes para o CNPJ selecionado.</small>)}
             </div>
            </section>
           </aside>
