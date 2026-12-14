@@ -56,6 +56,7 @@ function mapError(error, res, next) {
     EMPRESA_SEM_ACESSO: [403, "Você não tem permissão no CNPJ deste item."],
     PDV_UNIFICADO_DESATIVADO: [403, "Ative o PDV unificado da organização para gerenciar itens de outros CNPJs."],
     COMANDA_SEM_ITENS_EMPRESA: [409, "A comanda não possui itens pendentes do CNPJ selecionado."],
+    COMANDA_EXIGE_FECHAMENTO_UNIFICADO: [409, "Esta comanda possui itens de mais de um CNPJ. Para evitar fechamento parcial, use Revisar e finalizar comanda inteira."],
     CHECKOUT_MANUAL_DESATIVADO: [403, "Fechamento conjunto ainda não está habilitado para esta organização e empresa."],
     COMANDA_COM_HISTORICO_FINANCEIRO: [409, "Esta comanda já possui fechamento ou venda e não pode ser convertida automaticamente."],
     COMANDA_CONVERSAO_INVALIDA: [409, "A comanda não possui itens pendentes aptos a converter."],
