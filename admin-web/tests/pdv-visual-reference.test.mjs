@@ -47,6 +47,24 @@ test("workspace tem painel de itens e identificacao com resumo por CNPJ",()=>{
  assert.match(page,/api\.post\(`\/pdv\/comandas\/\$\{commandDetailId\}\/fechar`/);
  assert.doesNotMatch(page,/FECHAR E BAIXAR/);
 });
+test("na comanda aberta e elegivel o unico pagamento principal e o conjunto dos CNPJs",()=>{
+ assert.match(page,/const jointCommandParticipants = useMemo/);
+ assert.match(page,/const jointCommandEligible=Boolean\(/);
+ assert.match(page,/intelligentPreference&&intelligentCheckoutEnabled&&commandDetail\?\.status==="ABERTA"/);
+ assert.match(page,/!\(commandDetail\?\.vendas\|\|\[\]\)\.length/);
+ assert.match(page,/jointCommandParticipants\.length>0/);
+ assert.match(page,/jointCommandEligible&&<div className="pdv-command-unified-checkout"/);
+ assert.match(page,/Revisar e finalizar comanda inteira/);
+ assert.match(page,/jointCommandParticipants\.map\(company=/);
+ assert.match(page,/!jointCommandEligible&&\(currentCompanyCommandItems\.length\?<>/,
+  "Pagamento individual nao pode concorrer com o fechamento conjunto");
+ assert.match(page,/Esta comanda já possui fechamento parcial ou histórico financeiro/);
+ assert.match(page,/api\.post\(`\/pdv\/comandas\/\$\{commandDetailId\}\/continuar-unificado`\)/);
+ assert.match(page,/window\.scrollTo\(\{top:0,behavior:"auto"\}\)/);
+ assert.match(css,/\.pdv-command-unified-checkout/);
+ assert.match(css,/\.pdv-command-unified-action/);
+});
+
 test("o design usa a identidade PointVet e layouts compactos/responsivos",()=>{
  assert.match(page,/pdv-hero--order-mode/);
  assert.match(page,/tab!=="COMANDAS"&&<section className="pdv-summary-grid">/);
