@@ -374,3 +374,29 @@
 .pdv-page .pdv-delete-action:not(:disabled):hover,.pdv-page .pdv-delete-action:not(:disabled):focus-visible,.pdv-page .pdv-danger:not(:disabled):hover{background:#fee2e2!important;border-color:#ef4444!important;color:#b91c1c!important}
 .pdv-page .pdv-delete-action:not(:disabled):focus-visible{outline:2px solid #dc2626;outline-offset:2px}
 @media(max-width:620px){.pdv-page .pdv-command-picker-control{flex:1 1 100%}.pdv-page .pdv-command-search-result{grid-template-columns:34px minmax(0,1fr) auto;gap:8px}.pdv-page .pdv-command-search-result>svg:last-child{display:none}.pdv-page .pdv-command-heading h2{font-size:20px}}
+
+/* Issue #41 — revisão somente leitura e recebimento em modal */
+.pdv-page .pdv-modal-review{display:grid;gap:12px}
+.pdv-page .pdv-modal-intro{display:flex;align-items:center;gap:10px;color:#475569;line-height:1.5;margin:0 0 12px}
+.pdv-page .pdv-modal-intro svg{flex:none;color:#5946bb}
+.pdv-page .pdv-modal-review-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px;border:1px solid #e2e6f0;border-radius:11px}
+.pdv-page .pdv-modal-review-row>div{display:grid;gap:4px;min-width:0}
+.pdv-page .pdv-modal-review-row small,.pdv-page .pdv-modal-company small{font-size:12px;color:#475569}
+.pdv-page .pdv-modal-total{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f3f0ff;color:#4435a1;padding:16px;border-radius:11px;font-weight:700;margin-top:12px}
+.pdv-page .pdv-modal-total strong{font-size:22px}
+.pdv-page .pdv-modal-company{display:grid;gap:12px;border:1px solid #dddff0;border-radius:12px;padding:16px;margin:12px 0;background:#fafaff}
+.pdv-page .pdv-modal-company header{display:flex;align-items:center;gap:10px;color:#4435a1}
+.pdv-page .pdv-modal-company header>div{display:grid;gap:4px;flex:1}
+.pdv-page .pdv-modal-company header>b{font-size:17px;white-space:nowrap}
+.pdv-page .pdv-modal-company label{display:grid;gap:5px;color:#334155;font-size:12px;font-weight:600;min-width:0}
+.pdv-page .pdv-modal-company label>span{display:flex;align-items:center;gap:5px}
+.pdv-page .pdv-modal-payment-row{display:flex;flex-wrap:wrap;align-items:end;gap:10px;padding:12px;background:white;border:1px solid #e2e6f0;border-radius:10px}
+.pdv-page .pdv-modal-payment-row>label{flex:1 1 130px}
+.pdv-page .pdv-modal-payment-row>.pdv-modal-reference{flex:1 1 100%}
+.pdv-page .pdv-modal-confirm{display:flex;align-items:flex-start;gap:9px;color:#334155;padding:14px 0}
+.pdv-page .pdv-modal-confirm>span{display:flex;align-items:center;gap:8px}
+.pdv-page .pdv-modal-confirm svg{flex:none;color:#5946bb}
+.pdv-page .pdv-modal-success{display:grid;gap:12px;text-align:center;justify-items:center;color:#166534}
+.pdv-page .pdv-modal-success>strong{font-size:26px}
+.pdv-page .pdv-modal-success>div{display:flex;justify-content:space-between;width:100%;color:#334155}
+.pdv-page .pdv-modal-success p{color:#475569}
