@@ -212,7 +212,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
       </select>
      </label>}
      <strong className="pdv-line-total">{formatCurrency(isBulkWeightProduct(row)?bulkTotalCents(row)/100:Number(row.preco)*Number(row.quantidade))}</strong>
-     <button type="button" className="icon-button table-action" title="Remover" aria-label={`Remover ${row.nome} da comanda`}
+     <button type="button" className="icon-button table-action pdv-delete-action" title="Remover" aria-label={`Remover ${row.nome} da comanda`}
       disabled={isReserved} onClick={()=>{setLines(ls=>removeUnifiedLine(ls,row.lineKey));setLocalChanges(true);preview.reset();}}>
       <Trash2 size={15}/>
      </button>
@@ -408,7 +408,7 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
       {manualPaymentForms.map(forma=><option key={forma} value={forma}>{({DINHEIRO:"Dinheiro",PIX:"Pix",CARTAO_DEBITO:"Débito",CARTAO_CREDITO:"Crédito",TRANSFERENCIA:"Transferência"})[forma]}</option>)}
      </select></label>
      <label>Valor (R$)<input className="form-control" type="text" inputMode="decimal" placeholder="Ex.: 5,00" disabled={prepare.isPending} value={p.valor} onChange={e=>changePayment(op,p.id,{valor:e.target.value})}/></label>
-     <button type="button" className="ghost-button" disabled={prepare.isPending||rows.length===1} onClick={()=>removePayment(op,p.id)}>Remover forma</button>
+     <button type="button" className="ghost-button pdv-delete-action" disabled={prepare.isPending||rows.length===1} onClick={()=>removePayment(op,p.id)}>Remover forma</button>
     </div>)}
     <button className="ghost-button" type="button" disabled={prepare.isPending||rows.length>=10} onClick={()=>addPayment(op)}><Plus size={16}/> Adicionar forma</button>
    </div>;
