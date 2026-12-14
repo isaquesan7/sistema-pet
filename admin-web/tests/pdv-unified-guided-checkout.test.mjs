@@ -62,3 +62,14 @@ test("estorno integral recebe autorização no fechamento imediato e ao reabrir 
  assert.match(page,/\/estornar-manual/);
  assert.match(page,/Estorno integral desta comanda/);
 });
+
+ test("checkout simplificado preserva conferência e preparação antes da venda",()=>{
+ assert.match(page,/const review=\(await api.post\(\x60\$\{base\}\/conferencia-alocacao/);
+ assert.match(page,/if\(!review\?\.preConferenciaAprovada\)/);
+ assert.match(page,/return \(await api.post\(\x60\$\{base\}\/preparacao-execucao/);
+ assert.match(page,/!prepared&&!finished/);
+ assert.match(page,/!checkoutEnabled&&<button[^>]*disabled=\{!resultado.pronto\}/);
+ assert.match(page,/Venda registrada com sucesso/);
+ assert.match(page,/Voltar às comandas/);
+ assert.doesNotMatch(page,/Alocações consistentes — execução ainda desativada/);
+ });
