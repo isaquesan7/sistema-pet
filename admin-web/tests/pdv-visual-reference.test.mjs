@@ -99,3 +99,56 @@ test("troca de CNPJ da mesma organizacao preserva comanda e descarta valores tem
  assert.match(page,/queryKey: \["pdv-command-detail", selectedOrganization\?\.id, selectedCompany\?\.id, commandDetailId\]/);
  assert.match(page,/queryKey: \["pdv-commands", selectedOrganization\?\.id, selectedCompany\?\.id\]/);
 });
+
+test("busca modal começa vazia e consulta catálogo escopado conforme digitação",()=>{
+ assert.match(page,/const commandPickerQuery=useQuery/);
+ assert.match(page,/queryKey:\["pdv-command-picker",selectedOrganization\?\.id,selectedCompany\?\.id,intelligentPreference,commandCatalogSearch\.trim\(\)\]/);
+ assert.match(page,/enabled:Boolean\(catalogPickerOpen&&commandDetailId&&selectedOrganization\?\.id&&selectedCompany\?\.id&&commandCatalogSearch\.trim\(\)\)/);
+ assert.match(page,/aria-label="Pesquisar produtos e serviços"/);
+ assert.match(page,/title="Buscar produto ou serviço"/);
+ assert.match(page,/!commandCatalogSearch\.trim\(\)\?/);
+ assert.match(page,/setPickedCatalogItem\(item\);setCommandItemId\(item.id\)/);
+ assert.match(page,/pickedCatalogItem&&!baseCommandCatalog\.some/);
+ assert.doesNotMatch(page,/aria-label="Buscar no catálogo de todos os CNPJs"/);
+ assert.match(css,/\.pdv-delete-action:not\(:disabled\):hover/);
+ assert.match(css,/\.pdv-command-section-title strong/);
+});
+
+test("revisão antecede conversão e pagamento abre modal sem catálogo",()=>{
+ assert.match(page,/setReviewedCommand\(commandDetail\)/);
+ assert.match(page,/title="Revisar comanda"/);
+ assert.match(page,/Voltar e editar/);
+ assert.match(page,/onClick=\{continueReviewedCommand\}/);
+ assert.match(page,/commandReviewMatches\(review,saved\)/);
+ assert.match(page,/<UnifiedCommandCheckoutModal/);
+ const modal=read("../src/components/UnifiedCommandCheckoutModal.jsx");
+ assert.doesNotMatch(modal,/PdvSaleLayout|PdvProductCard/);
+ assert.match(modal,/Confirmo que todos os valores acima foram efetivamente recebidos/);
+ assert.match(modal,/receiptFromConfirmedAllocation\(prep,draft.versao,allocation,forms,confirmed\)/);
+ assert.match(modal,/\/fechar-manual/);
+ assert.match(modal,/lock.current=true;finish.mutate\(\)/);
+ assert.match(modal,/Não repita o recebimento/);
+});
+
+import {commandReviewMatches,receiptFromConfirmedAllocation,validModalPaymentMetadata} from "../src/lib/unifiedModalCheckout.js";
+test("revisão rejeita itens, tutor e valores alterados",()=>{
+ const item={id:"i",empresaId:"a",itemCatalogoId:"p",petId:null,quantidade:1,valorUnitario:10,valorTotal:10,status:"ATIVO"};
+ const review={id:"c",status:"ABERTA",cliente:{id:"t"},itens:[item]};
+ assert.equal(commandReviewMatches(review,structuredClone(review)),true);
+ assert.equal(commandReviewMatches(review,{...review,itens:[{...item,valorTotal:11}]}),false);
+ assert.equal(commandReviewMatches(review,{...review,cliente:{id:"u"}}),false);
+ assert.equal(commandReviewMatches(review,{...review,itens:[{...item,petId:"other"}]}),false);
+});
+test("finalização exige confirmação explícita e confere snapshot ordenado",()=>{
+ const allocation={pronto:true,alocacoes:[{empresaId:"a",sessaoCaixaId:"cx",pagamentos:[{forma:"PIX",valorCentavos:3000},{forma:"CARTAO_CREDITO",valorCentavos:5000}]}]};
+ const prep={status:"PREPARADA",versao:1,operacoes:[{empresaId:"a",sessaoCaixaId:"cx",total:"80.00",pagamentos:[{forma:"CARTAO_CREDITO",valorCentavos:5000},{forma:"PIX",valorCentavos:3000}]}]};
+ const forms={a:{pagamentos:[{forma:"PIX",valor:"30",referencia:"pix"},{forma:"CARTAO_CREDITO",valor:"50",parcelas:"3"}]}};
+ assert.throws(()=>receiptFromConfirmedAllocation(prep,1,allocation,forms,false));
+ const out=receiptFromConfirmedAllocation(prep,1,allocation,forms,true);
+ assert.equal(out.alocacoes[0].pagamentos[0].parcelas,3);
+ assert.equal(out.alocacoes[0].pagamentos[1].referencia,"pix");
+ assert.throws(()=>receiptFromConfirmedAllocation({...prep,versao:2},1,allocation,forms,true));
+ assert.throws(()=>receiptFromConfirmedAllocation({...prep,operacoes:[{...prep.operacoes[0],sessaoCaixaId:"outro"}]},1,allocation,forms,true));
+ assert.equal(validModalPaymentMetadata(forms),true);
+ assert.equal(validModalPaymentMetadata({a:{pagamentos:[{forma:"CARTAO_CREDITO",valor:"50",parcelas:"25"}]}}),false);
+});
