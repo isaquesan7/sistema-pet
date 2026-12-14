@@ -737,14 +737,13 @@ export default function PdvPage() {
         }}
         onStartQuote={customerId=>navigate(`/clientes/${customerId}`)}
         onCreate={({clienteId:customerId,petId})=>{
+          // Nova comanda é persistida imediatamente mesmo no PDV Inteligente.
+          // O CNPJ selecionado identifica a origem, não limita os itens que
+          // outros CNPJs autorizados podem incluir no atendimento conjunto.
+          // O checkout do(s) CNPJ(s) participante(s) só ocorre ao finalizar.
           setCommandError("");
           setCommandPetId(petId||"");
-          if(showIntelligentSale){
-            setUnifiedDraftToOpen(null);setUnifiedInitialClient(customerId||"");setUnifiedInitialPet(petId||null);
-            setTab("VENDA");
-          }else{
-            createCommandMutation.mutate({clienteId:customerId||null,petId:petId||null});
-          }
+          createCommandMutation.mutate({clienteId:customerId||null,petId:petId||null});
         }}
       /> : null}
 
