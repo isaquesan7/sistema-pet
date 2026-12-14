@@ -261,6 +261,17 @@
 .pdv-page .pdv-command-summary-breakdown>small{font-size:11px;color:#6d7890}
 .pdv-page .pdv-command-summary-line--total{padding:12px 0;border-top:1px solid #e4e7ef;font-size:13px;font-weight:850}
 .pdv-page .pdv-command-summary-line--total>strong{font-size:17px;color:#2a3153}
+.pdv-page .pdv-command-unified-checkout{display:grid;gap:12px;padding:16px;border:1px solid #a8a0ec;border-radius:13px;background:linear-gradient(145deg,#f0edff 0%,#faf9ff 100%);}
+.pdv-page .pdv-command-unified-checkout>strong{color:#4438a5;font-size:16px;line-height:1.3}
+.pdv-page .pdv-command-unified-checkout>p{font-size:12px;color:#4e5275;line-height:1.5;margin:0}
+.pdv-page .pdv-command-unified-checkout>small{font-size:11px;line-height:1.55;color:#4e5275}
+.pdv-page .pdv-command-unified-companies{display:grid;gap:7px}
+.pdv-page .pdv-command-unified-companies>div,.pdv-page .pdv-command-unified-total{display:flex;justify-content:space-between;align-items:baseline;gap:9px;font-size:12px}
+.pdv-page .pdv-command-unified-companies>div>span{color:#535b78}
+.pdv-page .pdv-command-unified-companies>div>strong{color:#292a55;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pdv-page .pdv-command-unified-total{border-top:1px solid #d9d5f3;padding-top:10px;font-weight:800;color:#30267c}
+.pdv-page .pdv-command-unified-total>strong{font-size:19px;color:#30267c;white-space:nowrap}
+.pdv-page .pdv-command-unified-action{display:flex;width:100%;min-height:52px;justify-content:center;align-items:center;text-align:center;white-space:normal;line-height:1.35;font-weight:800}
 .pdv-page .pdv-command-company-receipt{display:grid;gap:7px;background:#f7f6fc;border-radius:9px;border:1px solid #e7e3f8;padding:12px}
 .pdv-page .pdv-command-company-receipt>span{font-size:11px;font-weight:750;color:#6255a4}
 .pdv-page .pdv-command-company-receipt>strong{font-size:19px;color:#252e53}
