@@ -217,6 +217,7 @@ export default function PdvPage() {
   const [tab, setTab] = useState("COMANDAS");
   // Diagnóstico de S1 fica acessível da central, sem abrir venda/rascunho.
   const [pilotReadinessOpen,setPilotReadinessOpen]=useState(false);
+  const [pilotScopeCopyStatus,setPilotScopeCopyStatus]=useState("");
   const pilotReadinessQuery=useQuery({
     queryKey:["pdv-pilot-readiness",selectedOrganization?.id,selectedCompany?.id],
     enabled:pilotReadinessOpen&&Boolean(selectedOrganization?.id&&selectedCompany?.id),
@@ -662,6 +663,25 @@ export default function PdvPage() {
               ALLOWLIST_EMPRESA_INCOMPLETA:"Autorização das empresas ainda incompleta no servidor.",
               CHECKOUT_MANUAL_DESATIVADO:"Fechamento conjunto ainda bloqueado no servidor.",
             })[p]||p}</li>)}</ul>
+           </div>}
+          {pilotReadinessQuery.data.empresasAcessiveis===2&&
+           pilotReadinessQuery.data.totalEmpresasAtivas===2&&
+           <div className="pdv-pilot-scope">
+            <button type="button" className="ghost-button" onClick={()=>{
+             const dados=pilotReadinessQuery.data;
+             const texto=JSON.stringify({
+              organizacaoId:dados.organizacaoId,
+              empresas:dados.empresas.map(e=>({id:e.id,nome:e.nomeFantasia}))
+             },null,2);
+             if(!navigator.clipboard?.writeText){
+              setPilotScopeCopyStatus("O navegador não permitiu a cópia. Consulte o administrador da organização.");
+              return;
+             }
+             navigator.clipboard.writeText(texto)
+              .then(()=>setPilotScopeCopyStatus("Identificadores copiados. Envie somente os IDs ao responsável pela configuração do piloto."))
+              .catch(()=>setPilotScopeCopyStatus("Não foi possível copiar. Confira a permissão de área de transferência."));
+            }}>Copiar IDs dos dois CNPJs para autorização</button>
+            {pilotScopeCopyStatus&&<small role="status">{pilotScopeCopyStatus}</small>}
            </div>}
           <small>Esta consulta não efetua vendas ou alterações. A autorização será revalidada no fechamento.</small>
         </>}
