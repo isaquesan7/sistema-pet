@@ -1,0 +1,6 @@
+# PDV — refinamento do checkout após piloto (14/12/2026)
+Operador confirmou venda conjunta de R$260 (R$230 + R$30) e estorno bem-sucedido. Conferência independente de estoque/caixa/financeiro não foi registrada pelo operador; não declarar aceite integral automaticamente.
+Este patch exclusivamente de UI encadeia conferência e preparação em um botão, mantém confirmação explícita por forma ou em conjunto, elimina clique redundante de prévia na operação autorizada, preserva parcelas/referência, nomes de empresas e caixas, resumo final e retorno à central. Não altera rotas, flags, contratos de pagamento, estorno ou banco. Nenhum pagamento é inferido pelo sistema. Estorno continua explícito e restrito.
+CI e homologação visual pendentes. Branch de desenvolvimento também contém #42 backend ainda não publicado: não publicar essa branch na API sem completar #42. Publicar apenas painel pinado após validação e revisão do diff frente ao SHA live. 
+
+Continuidade: primeiro CI 2/3 aprovado (PostgreSQL isolado e upgrade legado); etapa Admin build interrompida por três asserções textuais antigas de props, 53/56 testes do painel aprovados. Atualizadas as asserções para exigir onReturn e verificar a limpeza do contexto/invalidação do PDV, preservadas as verificações de isolamento. Novo CI necessário. Release isolada baseada em 17139852, sem backend #42.

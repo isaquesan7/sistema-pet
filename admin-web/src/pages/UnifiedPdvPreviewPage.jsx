@@ -11,11 +11,11 @@ import {manualPaymentForms,defaultManualPayment,previewManualAllocation,previewM
 import {useAuth} from "../context/AuthContext.jsx";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../clients.css";
-export default function UnifiedPdvPreviewPage({openDraftId=null,initialClientId=null,initialPetId=null}){
+export default function UnifiedPdvPreviewPage({openDraftId=null,initialClientId=null,initialPetId=null,onReturn}){
  const {selectedOrganization}=useAuth();
- return <UnifiedPdvWorkspace key={selectedOrganization?.id||"sem-organizacao"} openDraftId={openDraftId} initialClientId={initialClientId} initialPetId={initialPetId}/>;
+ return <UnifiedPdvWorkspace key={selectedOrganization?.id||"sem-organizacao"} openDraftId={openDraftId} initialClientId={initialClientId} initialPetId={initialPetId} onReturn={onReturn}/>;
 }
-function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
+function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}){
  const {selectedOrganization,selectedCompany,hasPermission}=useAuth();
  const scopedKey=(name,...details)=>unifiedScopedQueryKey(name,selectedOrganization?.id,selectedCompany?.id,...details);
  const [motivoCancelar,setMotivoCancelar]=useState("Revisão da comanda");
@@ -24,6 +24,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
  const restoredId=useRef(null);
  const paymentSectionRef=useRef(null);
  const [savedNotice,setSavedNotice]=useState("");
+ const [saleDone,setSaleDone]=useState(false);
  const [pilotScopeNotice,setPilotScopeNotice]=useState("");
  const [localChanges,setLocalChanges]=useState(false);
  const [clientSearch,setClientSearch]=useState(""),[clientId,setClientId]=useState("");
@@ -77,7 +78,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
  const invalidService=lines.some(row=>row.tipo==="SERVICO"&&(!clientId||!row.petId));
  const needsSave=!draft||localChanges;
  const canReserve=Boolean(draft&&!localChanges&&closingPlan.data&&!reservation.data&&!isReserved);
- const canContinue=lines.length>0&&hasValidEstimate&&!invalidService&&!save.isPending&&!reserveMutation.isPending&&
+ const canContinue=!saleDone&&lines.length>0&&hasValidEstimate&&!invalidService&&!save.isPending&&!reserveMutation.isPending&&
    (isReserved||needsSave||canReserve);
  const checkoutStage=needsSave?"SALVAR":isReserved?"RECEBIMENTOS":canReserve?"RESERVAR":"VALIDAR";
  const checkoutActionLabel=checkoutStage==="SALVAR"?"Salvar e continuar para fechamento":
@@ -108,7 +109,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
  }
  const preview=useMutation({mutationFn:async()=>(await api.post("/pdv-unificado/simulacao",buildUnifiedDraftPayload(clientId,lines))).data.dados});
  function reopen(saved){
-   setLocalChanges(false);setClientId(saved.cliente?.id||"");setSelectedClient(saved.cliente||null);setClientSearch(saved.cliente?.nome||"");setDraft({id:saved.id,versao:saved.versaoRascunho,status:saved.status});setSavedNotice("");
+   setSaleDone(saved.status==="FECHADA");setLocalChanges(false);setClientId(saved.cliente?.id||"");setSelectedClient(saved.cliente||null);setClientSearch(saved.cliente?.nome||"");setDraft({id:saved.id,versao:saved.versaoRascunho,status:saved.status});setSavedNotice("");
    setLines(rehydrateUnifiedDraft(saved));preview.reset();save.reset();
  }
  useEffect(()=>{
@@ -137,7 +138,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
   setLocalChanges(true);preview.reset();
  }
  function startNewDraft(){
-  setDraft(null);setClientId("");setSelectedClient(null);setClientSearch("");setLines([]);
+  setSaleDone(false);setDraft(null);setClientId("");setSelectedClient(null);setClientSearch("");setLines([]);
   setLocalChanges(false);setSavedNotice("");preview.reset();save.reset();
  }
  return <div className="pv-unified-preview pv-unified-standard">
@@ -226,6 +227,8 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
       ?<UnifiedAllocationConference
         draft={draft} reservation={reservation.data} dirty={localChanges}
         checkoutEnabled={manualCheckoutEnabled} reversalEnabled={manualReversalEnabled}
+        onFinished={()=>{setSaleDone(true);setSavedNotice("");}}
+        onReturn={onReturn||startNewDraft}
         onEstorno={()=>setSavedNotice("Estorno integral registrado; estoque e lote recompostos. A devolução externa foi apenas declarada, não processada pelo PointVet.")}/>
       :<div className="pdv-payment-pending"><p className="pdv-payment-pending__notice">Para registrar os recebimentos, salve a comanda e reserve as operações por CNPJ. Nenhum valor é movimentado antes da confirmação manual e autorizada.</p></div>}
     </PdvPaymentSection></div>}
@@ -234,7 +237,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
      {savedNotice&&<p className="alert alert--success">{savedNotice}</p>}
      {preview.isError&&<p className="alert alert--error">{getApiErrorMessage(preview.error)}</p>}
     </>}
-    actionsContent={<div className="pdv-unified-actions">
+    actionsContent={!saleDone&&<div className="pdv-unified-actions">
      <PdvCheckoutButton total={!lines.length?0:hasValidEstimate?estimatedCents/100:null} formatMoney={formatCurrency}
       label={checkoutActionLabel}
       disabled={!canContinue} pending={save.isPending||reserveMutation.isPending} onClick={continueCheckout}
@@ -253,7 +256,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId}){
       <Plus size={16}/> Nova comanda
      </button>
     </div>}
-    afterCartContent={<details className="pv-unified-advanced"><summary>Detalhes avançados de planejamento e auditoria</summary><div className="pdv-unified-review">
+    afterCartContent={!saleDone&&<details className="pv-unified-advanced"><summary>Detalhes avançados de planejamento e auditoria</summary><div className="pdv-unified-review">
      {readiness.data&&<div className="pv-unified-pilot-config" aria-label="Diagnóstico técnico do piloto do PDV unificado">
       <strong>Pré-requisitos do piloto — somente consulta</strong>
       <p>{readiness.data.condicoesTecnicasAtendidas?
@@ -331,10 +334,12 @@ function UnifiedBulkScaleCheck({row}){
 
 
 /** Pure payment-allocation conference; absolutely no charges or finance writes. */
-function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,reversalEnabled,onEstorno}){
+function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,reversalEnabled,onEstorno,onFinished,onReturn}){
  const {selectedOrganization,selectedCompany}=useAuth();
  const scopedKey=(name,...details)=>unifiedScopedQueryKey(name,selectedOrganization?.id,selectedCompany?.id,...details);
  const [forms,setForms]=useState({});
+ const [finished,setFinished]=useState(false);
+ const [allocationIssues,setAllocationIssues]=useState([]);
  const nextPaymentId=useRef(0);
  const completed=reservation.operacoes.length>0&&reservation.operacoes.every(op=>op.status==="CONCLUIDA"&&op.vendaId);
  const sessions=useQuery({
@@ -349,19 +354,32 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
  });
  const localCheck=previewManualAllocation(reservation.operacoes,sessions.data||[],forms);
  const payload=()=>({versao:draft.versao,alocacoes:localCheck.alocacoes});
- const conference=useMutation({
-  mutationFn:async()=>(await api.post(`/pdv-unificado/rascunhos/${draft.id}/conferencia-alocacao`,payload())).data.dados
- });
  const preparation=useQuery({
   queryKey:scopedKey("unified-preparation",draft?.id,draft?.versao),
   enabled:Boolean(draft?.id)&&reservation?.status==="RESERVADA",
   queryFn:async()=>(await api.get(`/pdv-unificado/rascunhos/${draft.id}/preparacao-execucao`,{params:{versao:draft.versao}})).data.dados
  });
  const prepare=useMutation({
-  mutationFn:async()=>(await api.post(`/pdv-unificado/rascunhos/${draft.id}/preparacao-execucao`,payload())).data.dados,
-  onSuccess:async()=>{await preparation.refetch();}
+  mutationFn:async()=>{
+   const dados=payload();
+   const base=`/pdv-unificado/rascunhos/${draft.id}`;
+   const review=(await api.post(`${base}/conferencia-alocacao`,dados)).data.dados;
+   if(!review?.preConferenciaAprovada){
+    setAllocationIssues(review?.pendencias||[]);
+    throw new Error("A distribuição não foi aprovada pelo servidor. Revise os valores e caixas.");
+   }
+   return (await api.post(`${base}/preparacao-execucao`,dados)).data.dados;
+  },
+  onSettled:async()=>{await preparation.refetch();}
  });
- function set(companyId,patch){setForms(current=>({...current,[companyId]:{...current[companyId],...patch}}));conference.reset();prepare.reset();}
+ const prepared=preparation.data?.status==="PREPARADA";
+ const canPrepare=!dirty&&localCheck.pronto&&!sessions.isLoading&&!sessions.isError&&
+  !preparation.isLoading&&!preparation.isFetching&&!preparation.isError&&!diagnosis.isLoading&&!diagnosis.isError&&
+  diagnosis.data?.exigeRevisaoManual===false&&!prepared&&!finished&&!prepare.isPending;
+ function set(companyId,patch){
+  if(prepare.isPending||prepared||finished)return;
+  setForms(current=>({...current,[companyId]:{...current[companyId],...patch}}));setAllocationIssues([]);prepare.reset();
+ }
  function paymentRows(op){return forms[op.empresaId]?.pagamentos??[defaultManualPayment(op)];}
  function changePayment(op,id,patch){set(op.empresaId,{pagamentos:paymentRows(op).map(p=>p.id===id?{...p,...patch}:p)});}
  function addPayment(op){set(op.empresaId,{pagamentos:[...paymentRows(op),{id:`novo:${++nextPaymentId.current}`,forma:"PIX",valor:""}]});}
@@ -370,10 +388,10 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
   <p>Venda recuperada do histórico da organização. Nenhuma venda-filha poderá ser estornada isoladamente.</p>
   {preparation.isLoading&&<p>Recuperando preparação de recebimentos...</p>}
   {preparation.isError&&<p className="alert alert--error">{getApiErrorMessage(preparation.error)}</p>}
-  {preparation.data?.status==="PREPARADA"&&<UnifiedManualReceiptPreview key={preparation.data.id} preparacao={preparation.data} versao={draft.versao} comandaId={draft.id} checkoutEnabled={checkoutEnabled} reversalEnabled={reversalEnabled} onEstorno={onEstorno} operacoesFechadas={reservation.operacoes}/>}
+  {preparation.data?.status==="PREPARADA"&&<UnifiedManualReceiptPreview key={preparation.data.id} preparacao={preparation.data} versao={draft.versao} comandaId={draft.id} checkoutEnabled={checkoutEnabled} reversalEnabled={reversalEnabled} onEstorno={onEstorno} onFinished={onFinished} onReturn={onReturn} empresas={reservation.operacoes} caixas={sessions.data||[]} operacoesFechadas={reservation.operacoes}/>}
  </section>;
- return <section className="panel pv-detail-panel"><h2>Conferência de pagamentos por empresa</h2>
-  <p>Informe a distribuição MANUAL por empresa: dinheiro, Pix, cartões ou transferência, inclusive pagamentos mistos. A soma deve bater exatamente com a comanda. Esta tela apenas confere: não registra recebimento, parcela, caixa, estoque ou nota fiscal.</p>
+ return <section className="panel pv-detail-panel"><h2>{finished?"Venda concluída":prepared?"Confirme o recebimento":"Pagamentos por empresa"}</h2>
+  {!prepared&&!finished&&<><p>Informe a distribuição MANUAL por empresa: dinheiro, Pix, cartões ou transferência, inclusive pagamentos mistos. A soma deve bater exatamente com a comanda. Esta tela apenas confere: não registra recebimento, parcela, caixa, estoque ou nota fiscal.</p>
   {sessions.isError&&<p className="alert alert--error">{getApiErrorMessage(sessions.error)}</p>}
   {reservation.operacoes.map(op=>{
    const opts=(sessions.data||[]).filter(x=>x.empresaId===op.empresaId);
@@ -381,45 +399,33 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
    const rows=paymentRows(op);
    return <div key={op.empresaId} className="pv-unified-manual-company">
     <div className="pv-detail-section-actions"><strong>{op.nome} — {formatCurrency(Number(op.valor))}</strong><small>CNPJ: {op.cnpj}</small></div>
-    <label>Caixa aberto desta empresa<select className="form-control" value={current.sessaoCaixaId||opts[0]?.sessaoCaixaId||""} onChange={e=>set(op.empresaId,{sessaoCaixaId:e.target.value})}>
+    <label>Caixa aberto desta empresa<select className="form-control" disabled={prepare.isPending} value={current.sessaoCaixaId||opts[0]?.sessaoCaixaId||""} onChange={e=>set(op.empresaId,{sessaoCaixaId:e.target.value})}>
       {!opts.length&&<option value="">Nenhum caixa aberto</option>}
       {opts.map(x=><option key={x.sessaoCaixaId} value={x.sessaoCaixaId}>{x.caixa}</option>)}
      </select></label>
     {rows.map((p,index)=><div className="pv-unified-manual-payment" key={p.id}>
-     <label>Forma {index+1}<select className="form-control" value={p.forma} onChange={e=>changePayment(op,p.id,{forma:e.target.value})}>
+     <label>Forma {index+1}<select className="form-control" disabled={prepare.isPending} value={p.forma} onChange={e=>changePayment(op,p.id,{forma:e.target.value})}>
       {manualPaymentForms.map(forma=><option key={forma} value={forma}>{({DINHEIRO:"Dinheiro",PIX:"Pix",CARTAO_DEBITO:"Débito",CARTAO_CREDITO:"Crédito",TRANSFERENCIA:"Transferência"})[forma]}</option>)}
      </select></label>
-     <label>Valor (R$)<input className="form-control" type="text" inputMode="decimal" placeholder="Ex.: 5,00" value={p.valor} onChange={e=>changePayment(op,p.id,{valor:e.target.value})}/></label>
-     <button type="button" className="ghost-button" disabled={rows.length===1} onClick={()=>removePayment(op,p.id)}>Remover forma</button>
+     <label>Valor (R$)<input className="form-control" type="text" inputMode="decimal" placeholder="Ex.: 5,00" disabled={prepare.isPending} value={p.valor} onChange={e=>changePayment(op,p.id,{valor:e.target.value})}/></label>
+     <button type="button" className="ghost-button" disabled={prepare.isPending||rows.length===1} onClick={()=>removePayment(op,p.id)}>Remover forma</button>
     </div>)}
-    <button className="ghost-button" type="button" disabled={rows.length>=10} onClick={()=>addPayment(op)}><Plus size={16}/> Adicionar forma</button>
+    <button className="ghost-button" type="button" disabled={prepare.isPending||rows.length>=10} onClick={()=>addPayment(op)}><Plus size={16}/> Adicionar forma</button>
    </div>;
   })}
   {!sessions.isLoading&&localCheck.pendencias.length>0&&<div className="alert alert--error" role="alert"><strong>Revise a divisão antes de conferir:</strong>
    {localCheck.pendencias.map((p,i)=><p key={`${p.empresaId}-${p.codigo}-${i}`}>{reservation.operacoes.find(op=>op.empresaId===p.empresaId)?.nome||"Comanda"}: {({CAIXA_INDISPONIVEL:"Selecione um caixa aberto desta empresa",TOTAL_INVALIDO:"Total da empresa inválido",PAGAMENTO_INVALIDO:"Forma ou valor inválido",SOMA_DIVERGENTE:"A soma dos pagamentos não corresponde ao total",QUANTIDADE_PAGAMENTOS_INVALIDA:"Informe de 1 a 10 formas de pagamento",EMPRESA_DUPLICADA:"Empresa repetida",SEM_OPERACOES:"Não há empresas para conferir"})[p.codigo]||p.codigo}{p.indice?` (forma ${p.indice})`:""}</p>)}
   </div>}
-  <button className="ghost-button" type="button" disabled={dirty||!localCheck.pronto||sessions.isLoading||conference.isPending} onClick={()=>conference.mutate()}>{conference.isPending?"Conferindo...":"Conferir alocação (sem cobrar)"}</button>
-  {dirty&&<p>Salve as alterações locais antes de conferir a alocação.</p>}
-  {conference.isError&&<p className="alert alert--error">{getApiErrorMessage(conference.error)}</p>}
-  {conference.data?.preConferenciaAprovada&&!preparation.data&&<div className="pv-unified-total">
-   <strong>Próximo estágio: preparação imutável</strong>
-   <p>Grava a distribuição validada por empresa para recuperação segura. Continua sem vendas, pagamentos, baixa de estoque ou notas.</p>
-   <button className="ghost-button" type="button" disabled={dirty||!localCheck.pronto||prepare.isPending} onClick={()=>prepare.mutate()}>{prepare.isPending?"Preparando...":"Salvar preparação (sem vender)"}</button>
-  </div>}
-  {prepare.isError&&<p className="alert alert--error">{getApiErrorMessage(prepare.error)}</p>}
+  <button className="primary-button" type="button" disabled={dirty||!localCheck.pronto||sessions.isLoading||!canPrepare}
+   onClick={()=>prepare.mutate()}>{prepare.isPending?"Conferindo e preparando...":"Revisar pagamentos e continuar"}</button>
+  {dirty&&<p>Salve as alterações locais antes de conferir os pagamentos.</p>}
+  {prepare.isError&&<p className="alert alert--error" role="alert">{getApiErrorMessage(prepare.error)} Confira a situação antes de tentar novamente.</p>}
+  {allocationIssues.map((issue,i)=><p key={i} role="alert">{reservation.operacoes.find(op=>op.empresaId===issue.empresaId)?.nome||"Comanda"}: {issue.codigo}</p>)}
+  </>}
   {preparation.isError&&<p className="alert alert--error">{getApiErrorMessage(preparation.error)}</p>}
-  {preparation.data&&<div className="pv-unified-total">
-   <strong>Preparação {preparation.data.status==="PREPARADA"?"registrada":"invalidada"} — {preparation.data.id.slice(0,8)}</strong>
-   <p>Snapshot auditável de {preparation.data.operacoes.length} operação(ões). Nenhum pagamento ou venda executado.</p>
-   {preparation.data.operacoes.map(op=><div key={op.empresaId}><span>{op.cnpj}</span><strong>{formatCurrency(Number(op.total))}</strong></div>)}
-  </div>}
-  {preparation.data?.status==="PREPARADA"&&!dirty&&!diagnosis.data?.exigeRevisaoManual&&
-   <UnifiedManualReceiptPreview key={preparation.data.id} preparacao={preparation.data} versao={draft.versao} comandaId={draft.id} checkoutEnabled={checkoutEnabled} reversalEnabled={reversalEnabled} onEstorno={onEstorno} operacoesFechadas={reservation.operacoes.filter(op=>op.status==="CONCLUIDA"&&op.vendaId)}/>}
-  {conference.data&&<div className="pv-unified-total">
-   <strong>{conference.data.preConferenciaAprovada?"Alocações consistentes — execução ainda desativada":"Alocações com pendências"}</strong>
-   {conference.data.pendencias.map((e,i)=><p key={i}>{e.codigo} — empresa {e.empresaId}</p>)}
-   <p>Nenhuma venda ou pagamento foi registrado.</p>
-  </div>}
+  {diagnosis.isError&&!finished&&<p className="alert alert--error">Não foi possível verificar a recuperação. Atualize a comanda antes de seguir.</p>}
+  {preparation.data?.status==="PREPARADA"&&!dirty&&(finished||diagnosis.data?.exigeRevisaoManual===false)&&
+   <UnifiedManualReceiptPreview key={preparation.data.id} preparacao={preparation.data} versao={draft.versao} comandaId={draft.id} checkoutEnabled={checkoutEnabled} reversalEnabled={reversalEnabled} onEstorno={onEstorno} onFinished={()=>{setFinished(true);onFinished?.();}} onReturn={onReturn} empresas={reservation.operacoes} caixas={sessions.data||[]} operacoesFechadas={reservation.operacoes.filter(op=>op.status==="CONCLUIDA"&&op.vendaId)}/>}
   {diagnosis.data?.exigeRevisaoManual&&<p className="alert alert--error">Diagnóstico de recuperação identificou divergência de estado. Não efetue cobranças; encaminhe para revisão.</p>}
  </section>;
 }
@@ -427,7 +433,7 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
 /** A confirmação parte somente de linhas imutáveis do servidor; apenas o endpoint
  * autenticado/permitido pode registrar a venda ou consumir estoque.
  */
-function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnabled,reversalEnabled,onEstorno,operacoesFechadas=[]}){
+function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnabled,reversalEnabled,onEstorno,onFinished,onReturn,empresas=[],caixas=[],operacoesFechadas=[]}){
  const {hasPermission}=useAuth();
  const [conferencias,setConferencias]=useState({});
  const [mostrarResumo,setMostrarResumo]=useState(false);
@@ -438,7 +444,7 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
  const queryClient=useQueryClient();
  const fechar=useMutation({
   mutationFn:async()=>(await api.post(`/pdv-unificado/rascunhos/${comandaId}/fechar-manual`,resultado.dados)).data.dados,
-  onSuccess:async()=>{await queryClient.invalidateQueries({queryKey:["unified-drafts"]});}
+  onSuccess:async()=>{onFinished?.();await Promise.all([queryClient.invalidateQueries({queryKey:["unified-drafts"]}),queryClient.invalidateQueries({queryKey:["unified-completed"]})]);}
  });
  const vendaRegistrada=fechar.isSuccess||operacoesFechadas.length===preparacao.operacoes.length;
  const estornar=useMutation({
@@ -455,7 +461,7 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
   ]);}
  });
  function alterar(empresaId,indice,patch){
-  if(vendaRegistrada)return;
+  if(vendaRegistrada||fechar.isPending)return;
   setConferencias(current=>({
    ...current,[empresaId]:{...current[empresaId],
     [indice]:{...current[empresaId]?.[indice],...patch}}
@@ -465,35 +471,36 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
  const nomes={DINHEIRO:"Dinheiro",PIX:"Pix",CARTAO_DEBITO:"Cartão de débito",
   CARTAO_CREDITO:"Cartão de crédito",TRANSFERENCIA:"Transferência"};
  return <div className="pv-unified-total pv-unified-manual-receipt-preview">
-  <h3>Declaração manual de recebimento</h3>
+  <h3>{estornar.isSuccess?"Comanda estornada":vendaRegistrada?"Venda concluída":"Confirmação do recebimento"}</h3>
   {!vendaRegistrada&&<>
   <p>Confira o recebimento <strong>fora do PointVet</strong> e marque cada forma individualmente. Os valores e caixas abaixo vêm da preparação salva no servidor e não podem ser alterados aqui. {checkoutEnabled?"Ao finalizar, serão registradas vendas e baixas de estoque, sem emissão fiscal pelo PointVet.":"A confirmação é somente prévia local: não grava declaração nem venda."}</p>
   {preparacao.operacoes.map(op=><div key={op.empresaId} className="pv-unified-manual-company">
-   <strong>CNPJ {op.cnpj} · Total {formatCurrency(Number(op.total))}</strong>
-   <small>Caixa da preparação: {op.sessaoCaixaId}</small>
+   <strong>{empresas.find(e=>e.empresaId===op.empresaId)?.nome||`CNPJ ${op.cnpj}`} · {formatCurrency(Number(op.total))}</strong>
+   <small>Caixa: {caixas.find(c=>c.empresaId===op.empresaId&&c.sessaoCaixaId===op.sessaoCaixaId)?.caixa||"Caixa selecionado na preparação"}</small>
    {op.pagamentos.map((pagamento,indice)=>{
     const atual=conferencias[op.empresaId]?.[indice]||{};
     return <div key={`${op.empresaId}:${indice}`} className="pv-unified-manual-payment">
      <div><strong>{nomes[pagamento.forma]||pagamento.forma}</strong><span>{formatCurrency(pagamento.valorCentavos/100)}</span></div>
      {pagamento.forma==="CARTAO_CREDITO"&&<label>Parcelas declaradas (1 a 24)
-      <input className="form-control" type="text" inputMode="numeric" maxLength={2} disabled={fechar.isSuccess} value={atual.parcelas??"1"}
+      <input className="form-control" type="text" inputMode="numeric" maxLength={2} disabled={fechar.isPending||fechar.isSuccess} value={atual.parcelas??"1"}
        onChange={e=>alterar(op.empresaId,indice,{parcelas:e.target.value})}/>
      </label>}
      <label>Referência externa (opcional, até 120 caracteres)
-      <input className="form-control" type="text" maxLength={120} disabled={fechar.isSuccess} placeholder="Anotação do atendente" value={atual.referencia??""}
+      <input className="form-control" type="text" maxLength={120} disabled={fechar.isPending||fechar.isSuccess} placeholder="Anotação do atendente" value={atual.referencia??""}
        onChange={e=>alterar(op.empresaId,indice,{referencia:e.target.value})}/>
      </label>
-     <label><input type="checkbox" disabled={fechar.isSuccess} checked={atual.confirmadoPeloAtendente===true}
+     <label><input type="checkbox" disabled={fechar.isPending||fechar.isSuccess} checked={atual.confirmadoPeloAtendente===true}
       onChange={e=>alterar(op.empresaId,indice,{confirmadoPeloAtendente:e.target.checked})}/>
       Conferi manualmente este recebimento externo{checkoutEnabled?"":" (simulação, sem registro)"}
      </label>
     </div>;
    })}
   </div>)}
+  {checkoutEnabled&&<label className="pv-unified-manual-company"><input type="checkbox" disabled={fechar.isPending} checked={preparacao.operacoes.every(op=>op.pagamentos.every((_,i)=>conferencias[op.empresaId]?.[i]?.confirmadoPeloAtendente===true))} onChange={e=>{const checked=e.target.checked;setConferencias(current=>Object.fromEntries(preparacao.operacoes.map(op=>[op.empresaId,Object.fromEntries(op.pagamentos.map((_,i)=>[i,{...current[op.empresaId]?.[i],confirmadoPeloAtendente:checked}]))])));setMostrarResumo(false);}}/> Conferi todos os recebimentos acima, de todas as empresas, fora do PointVet.</label>}
   {resultado.pendencias.length>0&&<div className="alert" role="status">
    <strong>Prévia ainda incompleta:</strong>
    {resultado.pendencias.map((p,i)=><p key={`${p.empresaId}-${p.indice}-${p.codigo}-${i}`}>
-    {p.empresaId||"Preparação"}{p.indice?` · forma ${p.indice}`:""}: {({
+    {empresas.find(e=>e.empresaId===p.empresaId)?.nome||"Preparação"}{p.indice?` · forma ${p.indice}`:""}: {({
      PREPARACAO_INDISPONIVEL:"Preparação ou versão indisponível",OPERACAO_INVALIDA:"Empresa ou caixa inválido",
      PREPARACAO_INVALIDA:"Pagamento salvo inválido",SOMA_DIVERGENTE:"Total divergente",
      RECEBIMENTO_NAO_CONFIRMADO:"Falta conferência do atendente",REFERENCIA_INVALIDA:"Referência inválida",
@@ -501,29 +508,31 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
     })[p.codigo]||p.codigo}
    </p>)}
   </div>}
-  <button className="ghost-button" type="button" disabled={!resultado.pronto} onClick={()=>setMostrarResumo(true)}>
+  {!checkoutEnabled&&<button className="ghost-button" type="button" disabled={!resultado.pronto} onClick={()=>setMostrarResumo(true)}>
    Verificar declaração (sem registrar)
-  </button>
-  {mostrarResumo&&resultado.pronto&&<p className="alert alert--success" role="status">
+  </button>}
+  {!checkoutEnabled&&mostrarResumo&&resultado.pronto&&<p className="alert alert--success" role="status">
    Prévia local consistente: {resultado.dados.alocacoes.reduce((total,op)=>total+op.pagamentos.length,0)} forma(s) conferida(s). <strong>Nada foi enviado ou registrado por esta conferência.</strong>
   </p>}
   </>}
   {checkoutEnabled&&<>
    {!vendaRegistrada&&<><p><strong>Antes de concluir:</strong> confirme que os valores foram efetivamente recebidos fora do sistema. A emissão fiscal, quando exigida, deverá ocorrer no processo externo aplicável.</p>
    <button type="button" className="primary-button" disabled={!resultado.pronto||fechar.isPending||vendaRegistrada} onClick={()=>fechar.mutate()}>
-    {fechar.isPending?"Registrando venda...":"Confirmar recebimentos e registrar venda"}
+    {fechar.isPending?"Registrando venda...":"Finalizar venda"}
    </button></>}
    {fechar.isError&&<p className="alert alert--error" role="alert">{getApiErrorMessage(fechar.error)} Verifique a situação da comanda antes de tentar novamente.</p>}
   </>}
-   {vendaRegistrada&&<div className="alert alert--success" role="status">
-    <strong>Venda registrada com sucesso.</strong> Estoque e caixa atualizados por empresa. Sem emissão fiscal pelo PointVet.
-    {(fechar.data?.vendas||operacoesFechadas.map(op=>({vendaId:op.vendaId,empresaId:op.empresaId}))).map(v=><p key={v.vendaId}>Empresa {v.empresaId} · Venda {v.vendaId}</p>)}
-    <p>Não é possível cancelar vendas-filhas isoladas. O cancelamento deve ser integral, com permissão em todos os CNPJs.</p>
+   {vendaRegistrada&&!estornar.isSuccess&&<div className="alert alert--success" role="status">
+    <strong>Venda registrada com sucesso.</strong> Estoque e caixa atualizados por empresa.
+    {preparacao.operacoes.map(op=><div key={op.empresaId}><span>{empresas.find(e=>e.empresaId===op.empresaId)?.nome||`CNPJ ${op.cnpj}`}</span><strong>{formatCurrency(Number(op.total))}</strong></div>)}
+    <div><strong>Total registrado</strong><strong>{formatCurrency(preparacao.operacoes.reduce((sum,op)=>sum+Number(op.total),0))}</strong></div>
+    <p>Sem emissão fiscal pelo PointVet. Consulte as vendas no histórico.</p>
+    <button type="button" className="primary-button" onClick={onReturn}>Voltar às comandas</button>
    </div>}
    {vendaRegistrada&&!reversalEnabled&&<p className="alert" role="status">Estorno indisponível para o CNPJ atual. Confira a autorização do piloto com o administrador.</p>}
    {vendaRegistrada&&reversalEnabled&&!hasPermission("pdv.cancelar_venda")&&<p className="alert" role="status">O operador não possui permissão para estornar no CNPJ selecionado. Confira também a autorização nos demais CNPJs da comanda.</p>}
-   {vendaRegistrada&&reversalEnabled&&hasPermission("pdv.cancelar_venda")&&<section className="pv-unified-manual-company">
-    <h4>Estorno integral desta comanda</h4>
+   {vendaRegistrada&&reversalEnabled&&hasPermission("pdv.cancelar_venda")&&<details className="pv-unified-manual-company">
+    <summary>Estorno integral desta comanda</summary>
     {!checkoutEnabled&&<p className="alert" role="status">Contingência: novas vendas continuam bloqueadas. Apenas o estorno integral desta venda já concluída está autorizado.</p>}
     <p>Use somente após devolver ou acertar efetivamente os valores <strong>fora do PointVet</strong>. O sistema registra a declaração, estorna pagamentos e vendas e repõe o estoque por lote; não transfere dinheiro nem cancela documentos fiscais.</p>
     {!estornar.isSuccess?<>
@@ -543,7 +552,7 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
       onClick={()=>estornar.mutate()}>{estornar.isPending?"Estornando...":"Registrar estorno integral"}</button>
      {estornar.isError&&<p className="alert alert--error" role="alert">{getApiErrorMessage(estornar.error)} Nenhum estorno parcial foi confirmado. Solicite revisão se necessário.</p>}
     </>:<p className="alert alert--success" role="status"><strong>Estorno integral registrado.</strong> Estoque recomposto conforme os movimentos originais. A devolução externa foi declarada, não realizada pelo PointVet. Auditoria #{estornar.data.id}.</p>}
-   </section>}
+   </details>}
   <small>Sem comunicação com balança, maquininha, PSP, banco ou provedor fiscal. A referência digitada {checkoutEnabled?"será armazenada como declaração do atendente, sem comprovar liquidação bancária.":"não é armazenada nem comprova pagamento."}</small>
  </div>;
 }
