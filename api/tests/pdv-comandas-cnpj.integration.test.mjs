@@ -4,7 +4,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/prisma.js";
-import {criarComanda,listarComandas,buscarComanda,listarComandasCentral,buscarComandaCentral,listarCatalogoCentral,adicionarItemComanda,cancelarItemComanda,converterComandaParaUnificada} from "../src/modules/pdv/pdv.service.js";
+import {criarComanda,listarComandas,buscarComanda,listarComandasCentral,buscarComandaCentral,listarCatalogoCentral,adicionarItemComanda,cancelarItemComanda,converterComandaParaUnificada,fecharComandaEmpresa} from "../src/modules/pdv/pdv.service.js";
 
 test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao",async()=>{
  const suffix=Date.now().toString(36);
@@ -160,6 +160,23 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
   process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ORG_IDS=org;
   process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_COMPANY_IDS=co1+","+co2;
+  await prisma.configuracaoOrganizacao.create({
+   data:{organizacaoId:org,pdvUnificadoHabilitado:true}
+  });
+  // Comanda limpa e mista NÃO pode virar venda parcial por requisição legada
+  // mesmo que um cliente use versão anterior do painel.
+  const dadosPagamento={
+   sessaoCaixaId:"sessao-inexistente",pagamentos:[{forma:"PIX",valor:10}],
+   desconto:0,acrescimo:0
+  };
+  for(const cnpj of [co1,co2]){
+   await assert.rejects(()=>fecharComandaEmpresa({
+    empresaId:cnpj,organizacaoId:org,usuarioId,comandaId:a.id,dados:dadosPagamento
+   }),/COMANDA_EXIGE_FECHAMENTO_UNIFICADO/);
+  }
+  assert.equal((await prisma.comanda.findUnique({where:{id:a.id}})).status,"ABERTA");
+  assert.equal(await prisma.venda.count({where:{comandaId:a.id}}),0,
+   "Bloquear individual nao pode criar nenhuma venda");
   const convertida=await converterComandaParaUnificada(scope);
   assert.equal(convertida.id,a.id);
   assert.equal((await prisma.comanda.findUnique({where:{id:a.id}})).rascunhoUnificado,true);
