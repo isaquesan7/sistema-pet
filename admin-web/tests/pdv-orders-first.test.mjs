@@ -29,7 +29,7 @@ test("pet escolhido ao abrir comanda permanece apenas em serviços do mesmo tuto
  assert.equal(initialPetForUnifiedService({tipo:"SERVICO"},{...source,pets:[{id:"pet-2"}]}),"");
  assert.equal(initialPetForUnifiedService({tipo:"SERVICO"},{...source,pets:[{id:"pet-1",ativo:false}]}),"");
  assert.match(page,/initialPetId=\{unifiedInitialPet\}/);
- assert.match(page,/setUnifiedInitialPet\(petId\|\|null\)/);
+ assert.match(page,/setCommandPetId\(petId\|\|""\)/);
  assert.match(unified,/initialPetForUnifiedService\(item/);
 });
 
@@ -45,6 +45,17 @@ test("entrada do PDV é a central de comandas com abertura lateral e categorias"
  assert.match(page,/pdv-order-workspace/);
  assert.match(page,/Voltar às comandas/);
 });
+test("abrir uma nova comanda persiste imediatamente na central, inclusive no modo inteligente",()=>{
+ const action=page.slice(page.indexOf('onCreate={({clienteId:customerId,petId})=>'),page.indexOf('      /> : null}',page.indexOf('onCreate={({clienteId:customerId,petId})=>')));
+ assert.match(action,/createCommandMutation\.mutate\(\{clienteId:customerId\|\|null,petId:petId\|\|null\}\)/);
+ assert.doesNotMatch(action,/setTab\("VENDA"\)/,"A abertura não deve forçar a aba de venda");
+ assert.doesNotMatch(action,/if\(showIntelligentSale\)/,"A abertura não depende do gate financeiro de checkout");
+ assert.match(page,/api\.post\("\/pdv\/comandas", \{ clienteId: payload\?\.clienteId \|\| null \}\)/);
+ assert.match(page,/setCommandDetailId\(comanda\.id\);setTab\("COMANDAS"\)/);
+ assert.match(page,/api\.get\("\/pdv\/comandas\/central"\)/);
+ assert.match(page,/api\.get\("\/pdv\/comandas\/central\/catalogo"/);
+});
+
 test("comanda lançada exige tutor e pet para serviço e quantidade configurável",()=>{
  assert.match(page,/serviceNeedsTutorAndPet\(selectedCommandItem\)/);
  assert.match(page,/Quantidade a lançar na comanda/);
