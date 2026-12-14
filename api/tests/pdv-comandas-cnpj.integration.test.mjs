@@ -105,6 +105,24 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   await prisma.usuarioEmpresa.update({
    where:{usuarioId_empresaId:{usuarioId,empresaId:co2}},data:{ativo:true}
   });
+  // S1: a segunda empresa também abre comanda ANTES de lançar qualquer
+  // item e inclui produto da primeira, sem trocar CNPJ nem exigir tutor.
+  // A central de ambos deve exibir a mesma comanda a partir da abertura.
+  assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:b.id})).status,"ABERTA");
+  assert.ok((await listarComandasCentral({organizacaoId:org,usuarioId})).some(c=>c.id===b.id));
+  const abertoPelaEstetica=await adicionarItemComanda({
+   empresaId:co2,organizacaoId:org,usuarioId,pdvUnificadoHabilitado:true,
+   comandaId:b.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}
+  });
+  assert.equal(abertoPelaEstetica.empresaId,co1,"Origem do produto define CNPJ do lançamento");
+  assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:b.id})).itens[0].empresaId,co1);
+  await cancelarItemComanda({
+   empresaId:co2,organizacaoId:org,usuarioId,pdvUnificadoHabilitado:true,
+   comandaId:b.id,itemId:abertoPelaEstetica.id
+  });
+  assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:b.id})).itens.length,0);
+  assert.equal((await prisma.comandaItem.findUnique({where:{id:abertoPelaEstetica.id}})).status,"CANCELADO");
+
   // M.5.72: fixture sintetica da comanda mista encontrada no preflight
   // comercial: duas empresas da mesma organizacao, itens de ambas,
   // vinculos clinicos/esteticos e nenhuma venda registrada.
