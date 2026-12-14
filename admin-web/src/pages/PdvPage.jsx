@@ -375,6 +375,24 @@ export default function PdvPage() {
     [commandDetail, selectedCompany]
   );
   const currentCompanyCommandTotal = round(currentCompanyCommandItems.reduce((sum, item) => sum + money(item.valorTotal), 0));
+  // A receita pertence ao CNPJ de cada item, sem exigir troca de empresa.
+  // Evitar pagamento parcial acidental quando o checkout conjunto é possível.
+  const jointCommandParticipants = useMemo(()=>{
+    const totals=new Map();
+    for(const item of (commandDetail?.itens||[]).filter(i=>i.status==="ATIVO")){
+      const company=totals.get(item.empresaId)||{
+        id:item.empresaId,nome:item.empresa?.nomeFantasia||"CNPJ autorizado",total:0
+      };
+      company.total=round(company.total+money(item.valorTotal));
+      totals.set(item.empresaId,company);
+    }
+    return [...totals.values()];
+  },[commandDetail]);
+  const jointCommandEligible=Boolean(
+    intelligentPreference&&intelligentCheckoutEnabled&&commandDetail?.status==="ABERTA"&&
+    !(commandDetail?.vendas||[]).length&&jointCommandParticipants.length>0
+  );
+
   // A central traz apenas itens de CNPJs autorizados ao usuario.
   // A cobranca continua SOMENTE dos itens do CNPJ atual.
   const commandCompanyVisibleTotal=round((commandDetail?.itens||[]).filter(item=>item.status!=="CANCELADO")
@@ -517,6 +535,7 @@ export default function PdvPage() {
       await queryClient.invalidateQueries({queryKey:["unified-drafts"]});
       invalidatePdv();
       setTab("VENDA");
+      window.scrollTo({top:0,behavior:"auto"});
     },
     onError:error=>setCommandCloseError(getApiErrorMessage(error)),
   });
@@ -921,20 +940,35 @@ export default function PdvPage() {
              <div className="pdv-command-summary-line"><span>Empresa atual</span><strong>{selectedCompany?.nomeFantasia||"CNPJ selecionado"}</strong></div>
              <div className="pdv-command-summary-line pdv-command-summary-line--total"><span>Total da comanda · CNPJs autorizados</span><strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
              <small>Itens visíveis apenas dos CNPJs autorizados. Pagamento, estoque e caixa seguem separados pela empresa atual.</small>
-             {intelligentPreference&&activeCommandItems.some(i=>i.status==="ATIVO")&&commandDetail.status==="ABERTA"&&
-               <div className="pdv-command-company-receipt">
-                 <strong>Fechamento conjunto · todos os CNPJs</strong>
-                 {intelligentCheckoutEnabled?
-                   <>
-                    <small>Revisar a comanda no fluxo unificado: uma operação, vendas e caixa separados por CNPJ. Não processa Pix ou cartão automaticamente.</small>
-                    <button className="primary-button" type="button" disabled={convertCommandMutation.isPending}
-                     onClick={()=>convertCommandMutation.mutate()}>
-                     {convertCommandMutation.isPending?"Conferindo...":"Continuar no fechamento unificado"}
-                    </button>
-                   </>:
-                   <small>O catálogo conjunto e a gestão de itens estão disponíveis. A finalização conjunta depende da autorização operacional independente no servidor.</small>}
-               </div>}
-             {currentCompanyCommandItems.length?<>
+             {jointCommandEligible&&<div className="pdv-command-unified-checkout" role="region"
+               aria-label="Fechamento conjunto da comanda">
+               <strong>Fechamento conjunto da comanda</strong>
+               <p>Uma operação para os CNPJs participantes, com vendas, estoque, caixa e relatórios separados por empresa.</p>
+               <div className="pdv-command-unified-companies">
+                {jointCommandParticipants.map(company=><div key={company.id}>
+                 <span>{company.nome}</span><strong>{formatCurrency(company.total)}</strong>
+                </div>)}
+               </div>
+               <div className="pdv-command-unified-total"><span>Total dos CNPJs</span>
+                <strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
+               <button className="primary-button pdv-command-unified-action" type="button"
+                 disabled={convertCommandMutation.isPending} onClick={()=>convertCommandMutation.mutate()}>
+                {convertCommandMutation.isPending?"Preparando fechamento...":
+                 "Revisar e finalizar comanda inteira · "+formatCurrency(commandCompanyVisibleTotal)}
+               </button>
+               <small>O PointVet não cobra Pix ou cartão. Na próxima etapa, confira os recebimentos reais separados por CNPJ.</small>
+             </div>}
+             {intelligentPreference&&!intelligentCheckoutEnabled&&jointCommandParticipants.length>0&&
+               <InlineNotice tone="warning">
+                 O fechamento conjunto está bloqueado no servidor. O pagamento de um CNPJ não representa a comanda toda.
+               </InlineNotice>}
+             {intelligentPreference&&intelligentCheckoutEnabled&&jointCommandParticipants.length>0&&!jointCommandEligible&&
+               <InlineNotice tone="warning">
+                {commandDetail.status!=="ABERTA"||commandDetail.vendas?.length?
+                 "Esta comanda já possui fechamento parcial ou histórico financeiro. Não é possível reuni-lo automaticamente no checkout conjunto. Confira as vendas registradas para evitar cobrança duplicada.":
+                 "O fechamento conjunto está indisponível. Revise a comanda antes de registrar qualquer pagamento."}
+               </InlineNotice>}
+             {!jointCommandEligible&&             {currentCompanyCommandItems.length?<>
                <div className="pdv-command-company-receipt"><span>Itens pendentes deste CNPJ</span><strong>{formatCurrency(currentCompanyCommandTotal)}</strong>
                 <small>A confirmação abaixo registra somente o recebimento da empresa selecionada, não de todos os CNPJs.</small></div>
                {openSession?<><PaymentEditor payments={commandPayments} total={currentCompanyCommandTotal} onChange={setCommandPayments}/>
@@ -945,6 +979,7 @@ export default function PdvPage() {
                 {!commandReadyToClose&&<small>Informe valores positivos que somem exatamente o total pendente deste CNPJ.</small>}
                </>:<InlineNotice>Abra o caixa deste CNPJ antes de fechar seus itens da comanda.</InlineNotice>}
              </>:<small>Não há itens pendentes para o CNPJ selecionado.</small>}
+             }
             </div>
            </section>
           </aside>
