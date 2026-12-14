@@ -1155,3 +1155,14 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,#root::-webkit-scrollbar,
 .platform-sidebar::-webkit-scrollbar,.platform-main::-webkit-scrollbar,
 .modal-card__body::-webkit-scrollbar,.pv-drawer .modal-card__body::-webkit-scrollbar,
 .pv-detail-tabs::-webkit-scrollbar{width:0;height:0;display:none}
+
+/* PointVet shared interaction standard: scroll belongs to the open dialog. */
+html:has(.modal-layer),body:has(.modal-layer){overflow:hidden!important;overscroll-behavior:none}
+body:has(.modal-layer) .app-main,body:has(.modal-layer) .page-container{overflow:hidden!important;overscroll-behavior:none}
+.modal-layer{overscroll-behavior:contain;touch-action:pan-y}
+.modal-card__body{overscroll-behavior:contain;min-height:0}
+.modal-card:focus{outline:none}
+/* Destructive actions: reusable explicit marker + existing trash icon buttons.
+   Do not apply to ordinary close/back/cancel-navigation controls. */
+button:is([data-action="delete"],[data-action="remove"],.pdv-delete-action,.danger-button,.finance-danger-button,:has(svg.lucide-trash),:has(svg.lucide-trash-2),[aria-label="Excluir"],[aria-label^="Excluir "],[aria-label="Remover"],[aria-label^="Remover "],[title="Excluir"],[title^="Excluir "],[title="Remover"],[title^="Remover "]):not(:disabled):is(:hover,:focus-visible){background:#fee2e2!important;border-color:#ef4444!important;color:#b91c1c!important}
+button:is([data-action="delete"],[data-action="remove"],.pdv-delete-action,:has(svg.lucide-trash),:has(svg.lucide-trash-2),[aria-label^="Excluir"],[aria-label^="Remover"]):not(:disabled):focus-visible{outline:2px solid #dc2626;outline-offset:2px}

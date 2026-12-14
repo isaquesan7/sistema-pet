@@ -13,3 +13,15 @@ Fluxo normal de comanda existente: revisão somente leitura antes de converter; 
 
 ## Patch 3 — acabamento visual das modais (14/12)
 Operador aprovou o novo fluxo e confirmou conclusão de venda de R$50 na interface. Solicitou refinamento da revisão e conclusão. Revisão: cabeçalho com comanda/status, cards tutor/pet/empresa/contagem, identificação de cada item, resumo por empresa e total destacado. Conclusão: destaque de sucesso, valor, empresas, pagamentos declarados e caixas, indicadores de estoque/caixa, retorno, histórico e nova venda. Nova venda retorna e foca o seletor de tutor da central sem criar comanda automaticamente. Dados exibidos derivam da revisão e alocação já conferidas; somente após sucesso do endpoint. Sem alteração das rotas financeiras, confirmação, estorno, API, flags ou banco. CI e aceite visual pendentes.
+
+## Pacote de refinamento estrutural aprovado pelo operador — 14/12
+1. Cabeçalho com comanda/status à esquerda e retorno destacado à direita.
+2. Ícones por tipo real de empresa: BANHO_TOSA tesoura; LOJA_CONSULTORIO estetoscópio; produtos caixa; serviço sem classificação ícone neutro.
+3. Fechamento conjunto compacto, CTA Revisar e finalizar sem duplicar o valor.
+4. Regra global: Modal bloqueia rolagem de fundo, mantém scroll interno e foco no diálogo superior, restaura foco ao fechar.
+5. Regra global permanente: ações destrutivas Excluir/Remover usam data-action="delete"/"remove" ou ícone de lixeira/label explícito; hover e foco visível vermelhos, sem aplicar ao botão Fechar/Voltar. Revisar telas legadas em cada entrega.
+6. Patch 5: substituir retomada de comanda em pagamento por resumo somente leitura + pagamento modal; preservar reserva/preparação e recuperação de falhas, sem catálogo de edição.
+7. Patch 5: modal de venda/comanda concluída com todas as empresas/itens/pagamentos autorizados e estorno integral por confirmação na modal, mantendo ACL, motivo, confirmação de devolução externa e idempotência.
+8. Patch 6: histórico único, sem bloco paralelo de vendas unificadas; ação abre mesma modal, sem perder acesso ao estorno conjunto.
+9. Patch 6: redesign caixa e central, destacar suprimento/sangria/fechamento; retirar histórico separado de estornos da interface, nunca apagar registros de auditoria, vendas estornadas ou proteções do backend.
+Patch 4 implementa pontos 1–5, apenas frontend. CI e teste visual pendentes. Os pontos 6–9 exigem revisão dos contratos de recuperação e acesso a vendas por CNPJ; não declarar concluídos nem remover caminho operacional de estorno antes de substituí-lo.
