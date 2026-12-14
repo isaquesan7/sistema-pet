@@ -152,3 +152,20 @@ test("finalização exige confirmação explícita e confere snapshot ordenado",
  assert.equal(validModalPaymentMetadata(forms),true);
  assert.equal(validModalPaymentMetadata({a:{pagamentos:[{forma:"CARTAO_CREDITO",valor:"50",parcelas:"25"}]}}),false);
 });
+
+test("refinamento visual da revisão exibe tutor, pets, empresas e itens sem ações de edição",()=>{
+ const review=page.slice(page.indexOf('<Modal open={Boolean(reviewedCommand)'),page.indexOf('{modalCheckout&&<UnifiedCommandCheckoutModal'));
+ for(const marker of ["pdv-review-hero","pdv-review-metrics","reviewPets.join","reviewItems.map","reviewCompanyTotals.entries","formatCurrency(reviewTotal)","Voltar e editar","Ir para pagamento"])assert.ok(review.includes(marker),marker);
+ assert.doesNotMatch(review,/<input|<select|addCommandItemMutation|removeCommandItemMutation/);
+ assert.match(css,/\.pdv-review-totals \.pdv-modal-total/);
+});
+test("sucesso apresenta alocações e ações de navegação somente após resposta da venda",()=>{
+ const modal=read("../src/components/UnifiedCommandCheckoutModal.jsx");
+ for(const marker of ["done?<div className=\"pdv-sale-success-polish\"","allocation.alocacoes.find","payment.valorCentavos/100","Estoque atualizado","Caixa atualizado por empresa","Nova venda","Ver histórico","Voltar às comandas"])assert.ok(modal.includes(marker),marker);
+ assert.match(modal,/done=finish.isSuccess/);
+ assert.match(modal,/footer=\{done\?/);
+ assert.match(page,/onHistory=\{\(\)=>\{setModalCheckout\(null\);setTab\("HISTORICO"\)/);
+ assert.match(page,/getElementById\("pdv-new-order-tutor"\)/);
+ assert.match(home,/id="pdv-new-order-tutor"/);
+ assert.doesNotMatch(page.match(/onNewSale=\{[^\n]+/)[0],/api\.post|createCommandMutation/);
+});

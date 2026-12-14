@@ -1,6 +1,6 @@
 import {useRef,useState} from "react";
 import {useMutation} from "@tanstack/react-query";
-import {WalletCards,Store,CreditCard,Plus,Trash2,CheckCircle2,ShieldCheck} from "lucide-react";
+import {WalletCards,Store,CreditCard,Plus,Trash2,CheckCircle2,ShieldCheck,ReceiptText,ClipboardList,History,PackageCheck,Banknote,ArrowLeft,Building2} from "lucide-react";
 import Modal from "./Modal.jsx";
 import api,{getApiErrorMessage} from "../lib/api.js";
 import {getSelectedCompanyId} from "../lib/storage.js";
@@ -9,7 +9,7 @@ import {manualPaymentForms,defaultManualPayment,previewManualAllocation} from ".
 import {receiptFromConfirmedAllocation,validModalPaymentMetadata} from "../lib/unifiedModalCheckout.js";
 
 const names={PIX:"Pix",DINHEIRO:"Dinheiro",CARTAO_DEBITO:"Débito",CARTAO_CREDITO:"Crédito",TRANSFERENCIA:"Transferência"};
-export default function UnifiedCommandCheckoutModal({checkout,onReturn,onFinished}){
+export default function UnifiedCommandCheckoutModal({checkout,onReturn,onFinished,onHistory,onNewSale}){
  const {draft,reservation,sessions,companyId}=checkout;
  const [forms,setForms]=useState({});
  const [confirmed,setConfirmed]=useState(false);
@@ -38,12 +38,19 @@ export default function UnifiedCommandCheckoutModal({checkout,onReturn,onFinishe
   return (await api.post(`${base}/fechar-manual`,receipt)).data.dados;
  },onSuccess:()=>onFinished?.()});
  const pending=finish.isPending,failed=finish.isError,done=finish.isSuccess;
+ const paymentCount=allocation.alocacoes.reduce((count,a)=>count+a.pagamentos.length,0);
  function finalize(){if(!ready||lock.current||failed||done)return;lock.current=true;finish.mutate();}
  return <Modal open title={done?"Venda concluída":"Pagamentos por empresa"} size="lg"
   onClose={()=>{if(!lock.current||failed||done)onReturn();}}
-  footer={<><button className="ghost-button" type="button" disabled={pending} onClick={onReturn}>{done?"Voltar às comandas":failed?"Consultar central e histórico":"Sair e retomar depois"}</button>
-  {!done&&!failed&&<button className="primary-button" type="button" disabled={!ready||pending} onClick={finalize}><CheckCircle2 size={18}/>{pending?"Registrando venda...":"Finalizar venda · "+formatCurrency(Number(reservation.total))}</button>}</>}>
-  {done?<div className="pdv-modal-success" role="status"><CheckCircle2 size={42}/><h3>Venda registrada com sucesso</h3><strong>{formatCurrency(Number(reservation.total))}</strong>{reservation.operacoes.map(op=><div key={op.empresaId}><span>{op.nome}</span><b>{formatCurrency(Number(op.valor))}</b></div>)}<p>Estoque e caixa atualizados por empresa. Estorno integral disponível no histórico, conforme permissões.</p></div>:
+  footer={done?<div className="pdv-polish-footer pdv-polish-footer--success"><button className="ghost-button" type="button" onClick={onReturn}><ArrowLeft size={17}/> Voltar às comandas</button>{onHistory&&<button className="ghost-button" type="button" onClick={onHistory}><History size={17}/> Ver histórico</button>}{onNewSale&&<button className="primary-button" type="button" onClick={onNewSale}><Plus size={18}/> Nova venda</button>}</div>:<><button className="ghost-button" type="button" disabled={pending} onClick={onReturn}>{failed?"Consultar central e histórico":"Sair e retomar depois"}</button>
+  {!failed&&<button className="primary-button" type="button" disabled={!ready||pending} onClick={finalize}><CheckCircle2 size={18}/>{pending?"Registrando venda...":"Finalizar venda · "+formatCurrency(Number(reservation.total))}</button>}</>}>
+  {done?<div className="pdv-sale-success-polish" role="status">
+   <section className="pdv-success-hero"><span className="pdv-success-icon"><CheckCircle2 size={40}/></span><div><span className="pdv-success-kicker">COMANDA #{draft.numero} · CONCLUÍDA</span><h3>Venda registrada com sucesso</h3><p>Recebimentos registrados no PointVet.</p></div><div className="pdv-success-amount"><span>Total recebido</span><strong>{formatCurrency(Number(reservation.total))}</strong></div></section>
+   <div className="pdv-success-metrics"><div><Building2 size={20}/><span>Empresas participantes<strong>{reservation.operacoes.length}</strong></span></div><div><WalletCards size={20}/><span>Pagamentos registrados<strong>{paymentCount}</strong></span></div></div>
+   <section className="pdv-success-breakdown"><h3><ReceiptText size={19}/> Resumo dos recebimentos</h3>{reservation.operacoes.map(op=>{const a=allocation.alocacoes.find(x=>x.empresaId===op.empresaId);return <article key={op.empresaId} className="pdv-success-company"><header><span className="pdv-success-company-icon"><Store size={20}/></span><div><strong>{op.nome}</strong><small>{sessions.find(s=>s.empresaId===op.empresaId&&s.sessaoCaixaId===a?.sessaoCaixaId)?.caixa||"Caixa selecionado"}</small></div><b>{formatCurrency(Number(op.valor))}</b></header><div className="pdv-success-payment-tags">{(a?.pagamentos||[]).map((payment,i)=><span key={i}>{payment.forma==="DINHEIRO"?<Banknote size={14}/>:<CreditCard size={14}/>} {names[payment.forma]||payment.forma} · {formatCurrency(payment.valorCentavos/100)}</span>)}</div></article>;})}</section>
+   <div className="pdv-success-checks"><span><PackageCheck size={18}/> Estoque atualizado</span><span><CheckCircle2 size={18}/> Caixa atualizado por empresa</span></div>
+   <p className="pdv-success-note"><ShieldCheck size={16}/> Estorno integral disponível no histórico, conforme permissões. Sem emissão fiscal ou cobrança externa pelo PointVet.</p>
+  </div>:
    failed?<div role="alert" className="alert alert--error">{getApiErrorMessage(finish.error)} Não repita o recebimento. Consulte a comanda e o histórico antes de tentar novamente; a reserva ou preparação pode ter sido gravada.</div>:<>
   <p className="pdv-modal-intro"><WalletCards size={20}/> Informe como o cliente pagou cada empresa. O PointVet não realiza cobranças externas.</p>
   {reservation.operacoes.map(op=><section key={op.empresaId} className="pdv-modal-company">
