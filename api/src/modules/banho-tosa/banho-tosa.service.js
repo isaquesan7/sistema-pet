@@ -316,6 +316,13 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     });
     if (!atual) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
     if (atual.ordem) throw new Error("AGENDAMENTO_JA_CHECKIN");
+    if(!["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(atual.status))throw Error("AGENDAMENTO_ENCERRADO");
+    if(["CANCELADO","FALTOU"].includes(dados.status)){
+      if(atual.pagamentoConfirmadoEm||await tx.transacaoOnline.count({where:{agendamentoBanhoTosaId:id,status:{in:["APROVADO","PROCESSANDO"]}}}))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
+      // Keep the appointment and all original details. Cancel only unpaid reservations.
+      await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:id,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
+      return tx.agendamentoBanhoTosa.update({where:{id},data:{status:dados.status,reservaExpiraEm:null},include:agendamentoInclude});
+    }
 
     if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: Object.prototype.hasOwnProperty.call(dados,"profissionalId")?dados.profissionalId:atual.profissionalId });
     let itens = atual.itens.map((i) => ({ item: i.itemCatalogo, quantidade: numero(i.quantidade) }));
