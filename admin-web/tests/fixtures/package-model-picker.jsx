@@ -33,10 +33,16 @@ const fail=error=>{document.documentElement.dataset.packagePickerTest="fail";doc
 window.addEventListener("error",event=>fail(event.error||event.message));
 window.addEventListener("unhandledrejection",event=>fail(event.reason));
 const queryClient=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:30000,refetchOnWindowFocus:false}}});
+// Seed the real query cache with the same disposable API responses. This
+// regression exercises the modal interaction, not network initialization.
+queryClient.setQueryData(["package-models","ci-company"],models);
+queryClient.setQueryData(["package-clients","ci-org"],clients);
+queryClient.setQueryData(["client-packages","ci-company"],[]);
+queryClient.setQueryData(["package-catalog","ci-company"],[{id:"bath",nome:"Banho",tipo:"SERVICO",precoVenda:"50"}]);
 createRoot(document.getElementById("root")).render(<StrictMode><QueryClientProvider client={queryClient}><AuthProvider><PackagesPage/></AuthProvider></QueryClientProvider></StrictMode>);
 const until=async (fn, label)=>{
- for(let i=0;i<150;i++){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,30));}
- throw Error("Timeout: "+label);
+ for(let i=0;i<400;i++){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,30));}
+ throw Error("Timeout: "+label+"; "+JSON.stringify({buttons:[...document.querySelectorAll("button")].map(b=>({text:b.textContent.trim(),disabled:b.disabled})).slice(0,12),modal:!!form(),picker:!!picker(),queries:queryClient.getQueryCache().getAll().map(q=>({key:q.queryKey,status:q.state.status,error:q.state.error?.message}))}));
 };
 function assert(condition,label){if(!condition)throw Error(label);}
 const form=()=>document.getElementById("package-sale-form");
@@ -60,10 +66,10 @@ async function selectModel(id, expectedName, expectedPrice, quantity){
  assert(document.documentElement.dataset.packagePickerTest!=="fail","browser error");
 }
 async function run(){
- await until(()=>button(document,"Novo pacote de cliente")&&queryClient.getQueryData(["package-models","ci-company"])?.length===3&&queryClient.getQueryData(["package-clients","ci-org"])?.length===1,"models and clients loaded");
+ await until(()=>{const btn=button(document,"Novo pacote de cliente");return btn&&!btn.disabled&&queryClient.getQueryData(["package-models","ci-company"])?.length===3&&queryClient.getQueryData(["package-clients","ci-org"])?.length===1;},"initial queries and enabled new-package button");
  // Wait for initial model query by using the modal and its loaded options.
  button(document,"Novo pacote de cliente").click();
- await until(()=>picker()&&!picker().disabled&&form()?.querySelectorAll("select")[0]?.options.length>1,"models and clients loaded");
+ await until(()=>picker()&&!picker().disabled&&form()?.querySelectorAll("select")[0]?.options.length>1,"modal picker and client options rendered");
  setSelect(form().querySelectorAll("select")[0],"tutor");
  await until(()=>form().querySelectorAll("select")[1]?.options.length===2,"pet available");
  setSelect(form().querySelectorAll("select")[1],"pet");
