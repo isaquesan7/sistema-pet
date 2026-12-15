@@ -42,6 +42,7 @@ function mapError(error, res, next) {
     PERIODO_INVALIDO: [400, "Horário inicial/final inválido."],
     QUANTIDADE_SERVICO_INTEIRA:[400,"Serviços aceitam apenas quantidades inteiras, a partir de 1."],
     AGENDAMENTO_NAO_ENCONTRADO: [404, "Agendamento não encontrado."],
+    CHECKIN_OBRIGATORIO: [409, "Realize o check-in do pet antes de avançar a ordem de serviço."],
     AGENDAMENTO_JA_CHECKIN: [409, "Este agendamento já possui check-in."],
     AGENDAMENTO_ENCERRADO: [409, "Este agendamento já está encerrado."],
     CANCELAMENTO_EXIGE_REEMBOLSO:[409,"Este agendamento possui pagamento confirmado ou em processamento. Resolva a situação financeira antes de cancelar."],

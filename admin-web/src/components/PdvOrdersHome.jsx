@@ -15,7 +15,8 @@ function today(value){
 }
 export function orderSearchable(order){
  return [order.numero,order.cliente?.nome,order.cliente?.cpfCnpj,
-  ...(order.itens||[]).flatMap(i=>[i.pet?.nome,i.descricao,i.empresa?.nomeFantasia])]
+  ...(order.itens||[]).flatMap(i=>[i.pet?.nome,i.descricao,i.empresa?.nomeFantasia]),
+  ...(order.ordensBanhoTosa||[]).flatMap(o=>[o.numero,o.pet?.nome,o.empresa?.nomeFantasia,...(o.itens||[]).map(i=>i.itemCatalogo?.nome)])]
   .filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
 }
 export function listOrderRows({commands=[],drafts=[],sales=[],quotes=[],filter="ABERTAS",search="",clientId="",petId=""}){
@@ -25,8 +26,8 @@ export function listOrderRows({commands=[],drafts=[],sales=[],quotes=[],filter="
   ...commands.map(order=>({kind:"COMANDA",order,status:order.status,
    date:(["FECHADA","CANCELADA"].includes(order.status)?order.fechadaEm||order.updatedAt:order.createdAt),number:order.numero,
    client:order.cliente?.nome||"Consumidor não identificado",
-   pet:[...new Set((order.itens||[]).map(i=>i.pet?.nome).filter(Boolean))].join(", ")||"—",
-   company:[...new Set((order.itens||[]).map(i=>i.empresa?.nomeFantasia).filter(Boolean))].join(" + ")||"Sem itens",
+   pet:[...new Set([...(order.itens||[]).map(i=>i.pet?.nome),...(order.ordensBanhoTosa||[]).map(o=>o.pet?.nome)].filter(Boolean))].join(", ")||"—",
+   company:[...new Set([...(order.itens||[]).map(i=>i.empresa?.nomeFantasia),...(order.ordensBanhoTosa||[]).map(o=>o.empresa?.nomeFantasia)].filter(Boolean))].join(" + ")||"Sem itens",
    total:(order.itens||[]).filter(i=>i.status!=="CANCELADO").reduce((sum,i)=>sum+Number(i.valorTotal||0),0),
    searchValue:orderSearchable(order)})),
   ...drafts.map(order=>({kind:"UNIFICADA",order,status:order.status||"ABERTA",
@@ -49,7 +50,7 @@ export function listOrderRows({commands=[],drafts=[],sales=[],quotes=[],filter="
    (["FECHADA","FINALIZADA"].includes(row.status)&&row.kind!=="ORCAMENTO"&&today(row.date)):row.kind==="ORCAMENTO";
   if(!passes||normalized&&!row.searchValue.includes(normalized))return false;
   if(clientId&&row.order.cliente?.id!==clientId)return false;
-  if(petId&&!(row.order.itens||[]).some(i=>i.petId===petId||i.pet?.id===petId))return false;
+  if(petId&&!(row.order.itens||[]).some(i=>i.petId===petId||i.pet?.id===petId)&&!(row.order.ordensBanhoTosa||[]).some(o=>o.pet?.id===petId))return false;
   return true;
  }).sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
 }
@@ -107,7 +108,7 @@ export default function PdvOrdersHome({
        else onOpenCommand(row.order);
      }}>
       <div className="pdv-order-row__number"><strong>#{row.number}</strong><small>{row.kind==="UNIFICADA"?"Inteligente":row.kind==="VENDA"?"Venda":row.kind==="ORCAMENTO"?"Orçamento":"Comanda"}</small></div>
-      <div className="pdv-order-row__identity"><strong>{row.client}</strong><small>{row.order.cliente?.cpfCnpj?formatDocument(row.order.cliente.cpfCnpj)+" · ":""}{row.pet!=="—"?row.pet+" · ":""}{row.company}</small></div>
+      <div className="pdv-order-row__identity"><strong>{row.client}</strong><small>{row.order.cliente?.cpfCnpj?formatDocument(row.order.cliente.cpfCnpj)+" · ":""}{row.pet!=="—"?row.pet+" · ":""}{row.company}{row.order.ordensBanhoTosa?.length?` · OS ${row.order.ordensBanhoTosa.map(o=>"#"+o.numero).join(", ")}`:""}</small></div>
       <div className="pdv-order-row__date"><small>{formatDateTime(row.date)}</small><span className={row.status==="FECHADA"||row.status==="FINALIZADA"?"pdv-order-status is-closed":"pdv-order-status"}>{labels[row.status]||row.status}</span></div>
       <strong className="pdv-order-row__total">{formatCurrency(row.total)}</strong><span className="pdv-order-row__open"><Eye size={15}/> Abrir</span>
      </button>):<div className="pdv-orders-empty"><ClipboardList size={26}/><strong>Nenhuma ordem encontrada</strong><p>{view==="FECHADAS"?"Nenhuma comanda ou venda fechada hoje com estes filtros.":view==="ORCAMENTOS"?"Nenhum orçamento encontrado para os filtros atuais.":"Abra uma nova comanda para começar ou ajuste os filtros."}</p></div>}

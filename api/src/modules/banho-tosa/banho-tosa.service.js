@@ -4,6 +4,8 @@ import {lockPacotePorItem} from "../pacotes/pacote-lock.js";
 import {travarPacotesDeCreditos, quantidadeReservada, comSaldoDisponivel, validarReservas} from "../pacotes/pacote-reserva.js";
 import {reservarCapacidade,lockAgenda} from "./capacidade-agenda.js";
 
+const bookingPending=["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"];
+const waitingBookingFilter={NOT:{agendamento:{is:{status:{in:bookingPending}}}}};
 const ordemInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
   pet: {
@@ -14,7 +16,7 @@ const ordemInclude = {
     },
   },
   profissional: { select: { id: true, nome: true, funcao: { select: { id: true, nome: true } } } },
-  agendamento: { select: { id: true, inicio: true, fim: true, origem: true } },
+  agendamento: { select: { id: true, inicio: true, fim: true, origem: true, status:true } },
   comanda: { select: { id: true, numero: true, status: true } },
   itens: {
     include: {
@@ -32,7 +34,7 @@ const agendamentoInclude = {
   pet: { include: { especie: true, raca: true, fichaBanhoTosa: true } },
   profissional: { select: { id: true, nome: true, funcao: { select: { id: true, nome: true } } } },
   itens: { include: { itemCatalogo: { select: { id: true, nome: true, precoVenda: true, servico: true } }, pacoteClienteItem:{include:{pacoteCliente:{select:{id:true,nome:true,status:true}}}} } },
-  ordem: { select: { id: true, numero: true, status: true } },
+  ordem: { select: { id: true, numero: true, status: true, comandaId:true, comanda:{select:{id:true,numero:true,status:true}} } },
 };
 
 function numero(valor) {
@@ -121,6 +123,39 @@ async function obterOuCriarComanda(tx, clienteId, empresaId) {
   return tx.comanda.create({ data: { organizacaoId:tutor.organizacaoId,empresaOrigemId:empresaId,clienteId, observacoes: "Comanda aberta pelo Banho e Tosa" } });
 }
 
+// Bookings own a pending OS and a visible command. Billable lines are posted only at check-in.
+export async function criarVinculosAgendamentoNoTx(tx,{agendamento,organizacaoId}){
+ const ordem=await tx.ordemServicoBanhoTosa.create({data:{empresaId:agendamento.empresaId,agendamentoId:agendamento.id,clienteId:agendamento.clienteId,petId:agendamento.petId,profissionalId:agendamento.profissionalId,entrada:agendamento.inicio,previsaoSaida:agendamento.fim}});
+ const comanda=await obterOuCriarComanda(tx,agendamento.clienteId,agendamento.empresaId);
+ await tx.ordemServicoBanhoTosa.update({where:{id:ordem.id},data:{comandaId:comanda.id}});
+ await tx.ordemServicoBanhoTosaItem.createMany({data:agendamento.itens.map(i=>({ordemId:ordem.id,itemCatalogoId:i.itemCatalogoId,pacoteClienteItemId:i.pacoteClienteItemId||null,quantidade:i.quantidade,valorUnitario:i.valorUnitario,viaPacote:Boolean(i.pacoteClienteItemId),creditoPendente:Boolean(i.pacoteClienteItemId)}))});
+ return ordem.id;
+}
+
+// Close a purely operational command only when no billable or unrelated records remain.
+async function encerrarComandaOperacional(tx,{comandaId,organizacaoId}){
+ if(!comandaId)return;
+ await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+ const c=await tx.comanda.findFirst({where:{id:comandaId,organizacaoId,status:"ABERTA",rascunhoUnificado:false},include:{itens:{select:{status:true}},vendas:{select:{id:true}},atendimentosClinicos:{select:{id:true}},conversaoOrcamentoPdv:{select:{id:true}},ordensBanhoTosa:{select:{status:true}}}});
+ if(!c||c.vendas.length||c.atendimentosClinicos.length||c.conversaoOrcamentoPdv||c.itens.some(i=>i.status!=="CANCELADO")||!c.ordensBanhoTosa.length||c.ordensBanhoTosa.some(o=>!["ENTREGUE","CANCELADO"].includes(o.status)))return;
+ await tx.comanda.update({where:{id:comandaId},data:{status:c.ordensBanhoTosa.some(o=>o.status==="ENTREGUE")?"FECHADA":"CANCELADA",fechadaEm:new Date()}});
+}
+
+export async function cancelarVinculosAgendamentoNoTx(tx,{agendamento,organizacaoId}){
+ const ordem=await tx.ordemServicoBanhoTosa.findUnique({where:{agendamentoId:agendamento.id},include:{itens:true}});
+ if(!ordem)return;
+ if(ordem.status!=="AGUARDANDO"||!bookingPending.includes(agendamento.status))throw Error("AGENDAMENTO_JA_CHECKIN");
+ if(ordem.comandaId){
+  await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${ordem.comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+  const c=await tx.comanda.findFirst({where:{id:ordem.comandaId,organizacaoId},include:{vendas:{select:{id:true}}}});
+  if(!c||c.status!=="ABERTA"||c.rascunhoUnificado||c.vendas.length||ordem.itens.some(i=>i.comandaItemId))throw Error("COMANDA_VINCULO_INDISPONIVEL");
+ }
+ await travarPacotesDeCreditos(tx,{organizacaoId,empresaId:agendamento.empresaId,itemIds:ordem.itens.map(i=>i.pacoteClienteItemId)});
+ await tx.ordemServicoBanhoTosaItem.updateMany({where:{ordemId:ordem.id,creditoPendente:true},data:{creditoPendente:false}});
+ await tx.ordemServicoBanhoTosa.update({where:{id:ordem.id},data:{status:"CANCELADO"}});
+ await encerrarComandaOperacional(tx,{comandaId:ordem.comandaId,organizacaoId});
+}
+
 async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId, ignorarOrdemId }) {
   await lockPacotePorItem(tx,{itemId:pacoteClienteItemId,organizacaoId,empresaId});
   const credito = await tx.pacoteClienteItem.findFirst({
@@ -175,16 +210,14 @@ async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, cl
 
 async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId, clienteId, petId, itens, diferirCredito = false }) {
   const preparados = await validarItensServico(tx, { empresaId, organizacaoId, itens });
-  let comanda = ordem.comandaId ? await validarComandaServico(tx, { comandaId: ordem.comandaId, organizacaoId, clienteId, empresaId, usuarioId }) : null;
+  let comanda = ordem.comandaId ? await tx.comanda.findFirst({where:{id:ordem.comandaId,organizacaoId,clienteId,status:"ABERTA",rascunhoUnificado:false}}) : null;
+  if(ordem.comandaId&&!comanda)throw Error("COMANDA_VINCULO_INDISPONIVEL");
+  if(!comanda){comanda=await obterOuCriarComanda(tx,clienteId,empresaId);await tx.ordemServicoBanhoTosa.update({where:{id:ordem.id},data:{comandaId:comanda.id}});}
 
   await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:preparados.map(i=>i.pacoteClienteItemId)});
   if(diferirCredito)await validarReservas(tx,{empresaId,organizacaoId,clienteId,petId,itens:preparados,referencia:new Date()});
   for (const linha of preparados) {
     const viaPacote = Boolean(linha.pacoteClienteItemId);
-    if (!viaPacote && !comanda) {
-      comanda = await obterOuCriarComanda(tx, clienteId, empresaId);
-      await tx.ordemServicoBanhoTosa.update({ where: { id: ordem.id }, data: { comandaId: comanda.id } });
-    }
 
     const osItem = await tx.ordemServicoBanhoTosaItem.create({
       data: {
@@ -241,7 +274,7 @@ export async function resumo({ empresaId, data, inicio: inicioParam, fim: fimPar
     prisma.agendamentoBanhoTosa.count({
       where: { empresaId, inicio: { gte: inicio, lte: fim }, status: { notIn: ["CANCELADO", "FALTOU"] } },
     }),
-    prisma.ordemServicoBanhoTosa.count({ where: { empresaId, entrada: { gte: inicio, lte: fim }, status: "AGUARDANDO" } }),
+    prisma.ordemServicoBanhoTosa.count({ where: { empresaId, entrada: { gte: inicio, lte: fim }, status: "AGUARDANDO", ...waitingBookingFilter } }),
     prisma.ordemServicoBanhoTosa.count({
       where: { empresaId, entrada: { gte: inicio, lte: fim }, status: { in: ["EM_BANHO", "EM_SECAGEM", "EM_TOSA"] } },
     }),
@@ -287,7 +320,7 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
     const profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:dados.petId,profissionalId:dados.profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id)});
 
     await validarReservas(tx,{empresaId,organizacaoId,clienteId:dados.clienteId,petId:dados.petId,itens,referencia:inicio});
-    return tx.agendamentoBanhoTosa.create({
+    const agendamento=await tx.agendamentoBanhoTosa.create({
       data: {
         empresaId,
         clienteId: dados.clienteId,
@@ -310,6 +343,8 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
       },
       include: agendamentoInclude,
     });
+    await criarVinculosAgendamentoNoTx(tx,{agendamento,organizacaoId});
+    return tx.agendamentoBanhoTosa.findUnique({where:{id:agendamento.id},include:agendamentoInclude});
   }, { maxWait: 10_000, timeout: 30_000 });
 }
 
@@ -322,11 +357,12 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
       include: { itens: { include: { itemCatalogo: { include: { servico: true } } } }, ordem: true },
     });
     if (!atual) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-    if (atual.ordem) throw new Error("AGENDAMENTO_JA_CHECKIN");
+    if (atual.ordem && (!bookingPending.includes(atual.status)||atual.ordem.status!=="AGUARDANDO")) throw new Error("AGENDAMENTO_JA_CHECKIN");
     if(!["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(atual.status))throw Error("AGENDAMENTO_ENCERRADO");
     if(["CANCELADO","FALTOU"].includes(dados.status)){
       await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:atual.itens.map(i=>i.pacoteClienteItemId)});
       if(atual.pagamentoConfirmadoEm||await tx.transacaoOnline.count({where:{agendamentoBanhoTosaId:id,status:{in:["APROVADO","PROCESSANDO"]}}}))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
+      await cancelarVinculosAgendamentoNoTx(tx,{agendamento:atual,organizacaoId});
       // Keep the appointment and all original details. Cancel only unpaid reservations.
       await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:id,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
       return tx.agendamentoBanhoTosa.update({where:{id},data:{status:dados.status,reservaExpiraEm:null},include:agendamentoInclude});
@@ -343,7 +379,7 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:atual.petId,profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id),ignorarId:id});
 
     await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:[...atual.itens,...itens].map(i=>i.pacoteClienteItemId)});
-    await validarReservas(tx,{empresaId,organizacaoId,clienteId:atual.clienteId,petId:atual.petId,itens,referencia:inicio,ignorarAgendamentoId:id});
+    await validarReservas(tx,{empresaId,organizacaoId,clienteId:atual.clienteId,petId:atual.petId,itens,referencia:inicio,ignorarAgendamentoId:id,ignorarOrdemId:atual.ordem?.id});
     await tx.agendamentoBanhoTosa.update({
       where: { id },
       data: {
@@ -360,6 +396,13 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
       await tx.agendamentoBanhoTosaItem.createMany({
         data: itens.map((linha) => ({ agendamentoId: id, itemCatalogoId: linha.item.id, pacoteClienteItemId:linha.pacoteClienteItemId, quantidade: linha.quantidade, valorUnitario: linha.item.precoVenda })),
       });
+    }
+    if(atual.ordem){
+      await tx.ordemServicoBanhoTosa.update({where:{id:atual.ordem.id},data:{profissionalId,entrada:inicio,previsaoSaida:fim}});
+      if(dados.itens){
+        await tx.ordemServicoBanhoTosaItem.deleteMany({where:{ordemId:atual.ordem.id}});
+        await tx.ordemServicoBanhoTosaItem.createMany({data:itens.map(i=>({ordemId:atual.ordem.id,itemCatalogoId:i.item.id,pacoteClienteItemId:i.pacoteClienteItemId,quantidade:i.quantidade,valorUnitario:i.item.precoVenda,viaPacote:Boolean(i.pacoteClienteItemId),creditoPendente:Boolean(i.pacoteClienteItemId)}))});
+      }
     }
     return tx.agendamentoBanhoTosa.findUnique({ where: { id }, include: agendamentoInclude });
   }, { maxWait: 10_000, timeout: 30_000 });
@@ -398,18 +441,27 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
   await validarClientePet(tx, { organizacaoId, clienteId: dados.clienteId, petId: dados.petId });
   await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: dados.profissionalId });
 
-  if (dados.comandaId) await validarComandaServico(tx, { comandaId: dados.comandaId, organizacaoId, clienteId: dados.clienteId, empresaId, usuarioId });
-
-  const ordem = await tx.ordemServicoBanhoTosa.create({
+  const anterior=agendamento?.ordem;
+  let comandaId=dados.comandaId||anterior?.comandaId||null;
+  if(dados.comandaId&&dados.comandaId!==anterior?.comandaId)await validarComandaServico(tx,{comandaId:dados.comandaId,organizacaoId,clienteId:dados.clienteId,empresaId,usuarioId});
+  if(anterior?.comandaId){
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${anterior.comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+    const old=await tx.comanda.findFirst({where:{id:anterior.comandaId,organizacaoId,clienteId:dados.clienteId,status:"ABERTA",rascunhoUnificado:false},include:{itens:{select:{id:true}},vendas:{select:{id:true}},atendimentosClinicos:{select:{id:true}},ordensBanhoTosa:{select:{id:true}},conversaoOrcamentoPdv:{select:{id:true}}}});
+    if(!old||old.vendas.length)throw Error("COMANDA_VINCULO_INDISPONIVEL");
+    if(comandaId!==anterior.comandaId){
+      if(old.itens.length||old.atendimentosClinicos.length||old.ordensBanhoTosa.length!==1||old.conversaoOrcamentoPdv)throw Error("COMANDA_VINCULO_INDISPONIVEL");
+      await tx.comanda.update({where:{id:old.id},data:{status:"CANCELADA",fechadaEm:new Date()}});
+    }
+    await tx.ordemServicoBanhoTosaItem.deleteMany({where:{ordemId:anterior.id}});
+  }
+  const dataOrdem={comandaId,profissionalId:dados.profissionalId||null,entrada:new Date(),previsaoSaida:dados.previsaoSaida?new Date(dados.previsaoSaida):(agendamento?.fim||null),observacoesEntrada:dados.observacoesEntrada||null};
+  const ordem = anterior?await tx.ordemServicoBanhoTosa.update({where:{id:anterior.id},data:dataOrdem}):await tx.ordemServicoBanhoTosa.create({
     data: {
       empresaId,
       agendamentoId: agendamento?.id || null,
-      comandaId: dados.comandaId || null,
       clienteId: dados.clienteId,
       petId: dados.petId,
-      profissionalId: dados.profissionalId || null,
-      previsaoSaida: dados.previsaoSaida ? new Date(dados.previsaoSaida) : (agendamento?.fim || null),
-      observacoesEntrada: dados.observacoesEntrada || null,
+      ...dataOrdem,
     },
   });
 
@@ -432,13 +484,14 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
 
 export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, id, dados }) {
   const ordemId = await prisma.$transaction(async (tx) => {
+    await lockAgenda(tx,organizacaoId);
     await tx.$queryRaw`SELECT "id" FROM "agendamentos_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const agendamento = await tx.agendamentoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { itens: true, ordem: true },
     });
     if (!agendamento) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-    if (agendamento.ordem) throw new Error("AGENDAMENTO_JA_CHECKIN");
+    if (agendamento.ordem && (!bookingPending.includes(agendamento.status)||agendamento.ordem.status!=="AGUARDANDO")) throw new Error("AGENDAMENTO_JA_CHECKIN");
     if (["CANCELADO", "FALTOU", "CONCLUIDO"].includes(agendamento.status)) throw new Error("AGENDAMENTO_ENCERRADO");
 
     const itens = dados.itens?.length
@@ -471,10 +524,18 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
 }
 
 export async function criarOrdemDireta({ empresaId, organizacaoId, usuarioId, dados }) {
-  const ordemId = await prisma.$transaction(
-    (tx) => criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados }),
-    { maxWait: 10_000, timeout: 30_000 }
-  );
+  const ordemId=await prisma.$transaction(async tx=>{
+    await lockAgenda(tx,organizacaoId);
+    await validarClientePet(tx,{organizacaoId,clienteId:dados.clienteId,petId:dados.petId});
+    // Check explicit linkage before capacity; do not bypass existing CNPJ ACL.
+    if(dados.comandaId)await validarComandaServico(tx,{comandaId:dados.comandaId,organizacaoId,clienteId:dados.clienteId,empresaId,usuarioId});
+    const itens=await validarItensServico(tx,{empresaId,organizacaoId,itens:dados.itens});
+    const inicio=new Date(),fim=calcularFim(inicio,itens);
+    const profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:dados.petId,profissionalId:dados.profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id)});
+    await validarReservas(tx,{empresaId,organizacaoId,clienteId:dados.clienteId,petId:dados.petId,itens,referencia:inicio});
+    const agendamento=await tx.agendamentoBanhoTosa.create({data:{empresaId,clienteId:dados.clienteId,petId:dados.petId,profissionalId,inicio,fim,origem:"BALCAO",status:"CONFIRMADO",itens:{create:itens.map(i=>({itemCatalogoId:i.item.id,pacoteClienteItemId:i.pacoteClienteItemId,quantidade:i.quantidade,valorUnitario:i.item.precoVenda}))}}});
+    return criarOrdemNoTx(tx,{empresaId,organizacaoId,usuarioId,dados:{...dados,profissionalId},agendamento});
+  },{maxWait:10000,timeout:30000});
   return buscarOrdem({ empresaId, organizacaoId, id: ordemId });
 }
 
@@ -485,6 +546,7 @@ export async function listarOrdens({ empresaId, organizacaoId, data, inicio: ini
       empresaId,
       empresa: { organizacaoId },
       entrada: { gte: inicio, lte: fim },
+      ...waitingBookingFilter,
       ...(status ? { status } : {}),
     },
     orderBy: { entrada: "asc" },
@@ -514,12 +576,14 @@ const transicoes = {
 
 export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId, id, dados }) {
   return prisma.$transaction(async (tx) => {
+    await lockAgenda(tx,organizacaoId);
     await tx.$queryRaw`SELECT "id" FROM "ordens_servico_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.ordemServicoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { agendamento: true },
     });
     if (!atual) throw new Error("ORDEM_NAO_ENCONTRADA");
+    if(atual.agendamento&&bookingPending.includes(atual.agendamento.status))throw Error("CHECKIN_OBRIGATORIO");
     if (dados.status !== atual.status && !transicoes[atual.status]?.includes(dados.status)) throw new Error("TRANSICAO_STATUS_INVALIDA");
 
     if (dados.status === "CANCELADO" && atual.status !== "CANCELADO") {
@@ -595,6 +659,7 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId
     if (atual.agendamentoId && dados.status === "CANCELADO") {
       await tx.agendamentoBanhoTosa.update({ where: { id: atual.agendamentoId }, data: { status: "CANCELADO" } });
     }
+    if(["ENTREGUE","CANCELADO"].includes(dados.status))await encerrarComandaOperacional(tx,{comandaId:atual.comandaId,organizacaoId});
     return ordem;
   }).then(() => buscarOrdem({ empresaId, organizacaoId, id }));
 }

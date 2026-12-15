@@ -436,6 +436,8 @@ export default function PdvPage() {
   const commands = commandsQuery.data || [];
   const pendingPackages = pendingPackagesQuery.data || [];
   const commandDetail = commandDetailQuery.data || null;
+  const groomingOrders=commandDetail?.ordensBanhoTosa||[];
+  const groomingWaiting=groomingOrders.some(o=>["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(o.agendamento?.status));
   const unifiedOrderForSelectedSale=closedUnifiedOrder||(unifiedCompletedQuery.data||[]).find(order=>order.id===saleDetailQuery.data?.comandaId)||null;
   const ordinarySaleConfirmed=Boolean(saleDetailQuery.data&&(!saleDetailQuery.data.comandaId||(!ordinaryClosedQuery.isFetching&&!ordinaryClosedQuery.isError&&ordinaryClosedQuery.data?.id===saleDetailQuery.data.comandaId)));
 
@@ -487,7 +489,7 @@ export default function PdvPage() {
   const commandCompanyVisibleTotal=round((commandDetail?.itens||[]).filter(item=>item.status!=="CANCELADO")
     .reduce((sum,item)=>sum+money(item.valorTotal),0));
   const commandPaymentsTotal=round(commandPayments.reduce((sum,payment)=>sum+money(payment.valor),0));
-  const commandReadyToClose=currentCompanyCommandItems.length>0&&Boolean(openSession)&&
+  const commandReadyToClose=!groomingWaiting&&currentCompanyCommandItems.length>0&&Boolean(openSession)&&
     commandPayments.length>0&&commandPayments.every(p=>Number.isFinite(Number(p.valor))&&Number(p.valor)>0)&&
     commandPaymentsTotal===currentCompanyCommandTotal;
 
@@ -743,7 +745,7 @@ export default function PdvPage() {
     onSettled:()=>{cancelUnpaidLock.current=false;}
   });
   function confirmCancelUnpaid(){if(cancelUnpaidLock.current||resumeLock.current||cancelUnpaidMutation.isError||!canCancelUnpaid||!cancelUnpaidConfirmed)return;cancelUnpaidLock.current=true;cancelUnpaidMutation.mutate();}
-  const canCancelOrdinary=Boolean(canCancel&&commandDetail?.status==="ABERTA"&&!commandDetailQuery.isFetching&&!commandDetailQuery.isError&&!(commandDetail.vendas||[]).length&&activeCommandItems.every(i=>i.status==="ATIVO"));
+  const canCancelOrdinary=Boolean(!groomingOrders.length&&canCancel&&commandDetail?.status==="ABERTA"&&!commandDetailQuery.isFetching&&!commandDetailQuery.isError&&!(commandDetail.vendas||[]).length&&activeCommandItems.every(i=>i.status==="ATIVO"));
   const cancelOrdinaryMutation=useMutation({retry:false,mutationFn:async()=>{
     const snapshot=cancelOrdinary;
     if(!snapshot||!cancelOrdinaryConfirmed||cancelOrdinaryReason.trim().length<5||cancelOrdinaryReason.trim().length>250||getSelectedCompanyId()!==snapshot.companyId)throw Error("Confira a comanda antes de cancelar.");
@@ -1108,6 +1110,7 @@ export default function PdvPage() {
             {serviceNeedsTutorAndPet(selectedCommandItem)&&!commandClient?.id&&<small>Para adicionar este serviço, vincule o tutor na identificação da comanda.</small>}
            </div>
            <InlineNotice tone="error">{centralCatalogQuery.isError&&intelligentPreference?"Não foi possível consultar o catálogo conjunto.":commandCloseError}</InlineNotice>
+           {groomingOrders.length>0&&<div className="panel" style={{padding:12,marginBottom:12}}><strong>Ordens de banho e tosa vinculadas</strong>{groomingWaiting&&<InlineNotice>Agendamento reservado. Confirme o check-in para lançar os serviços avulsos e liberar o recebimento.</InlineNotice>}{groomingOrders.map(o=><div key={o.id} style={{marginTop:8}}><strong>OS #{o.numero} · {o.pet?.nome}</strong><small> · {o.status==="CANCELADO"?"Cancelada": ["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(o.agendamento?.status)?"Aguardando check-in":o.status==="ENTREGUE"?"Entregue":"Em atendimento"}</small>{(o.itens||[]).filter(i=>!i.comandaItemId).map(i=><div className="pdv-command-summary-line" key={i.id}><span>{i.itemCatalogo?.nome} · {Number(i.quantidade)}×</span><strong>{i.viaPacote?(o.status==="CANCELADO"?"Cancelado":i.creditoPendente?"Pacote · reservado":"Pacote · consumido"):(o.status==="CANCELADO"?"Cancelado":formatCurrency(Number(i.quantidade)*Number(i.valorUnitario))+" · previsto")}</strong></div>)}</div>)}</div>}
            <div className="pdv-command-line-list">
             {activeCommandItems.length?activeCommandItems.map(item=><div className={`pdv-command-line ${item.status!=="ATIVO"?"is-processed":""}`} key={item.id}>
              <CommandItemIcon item={item} size={17}/>
@@ -1119,7 +1122,7 @@ export default function PdvPage() {
               <button type="button" className="icon-button table-action pdv-delete-action" aria-label={`Remover ${item.descricao}`} title="Cancelar item pendente"
                disabled={removeCommandItemMutation.isPending} onClick={()=>removeCommandItemMutation.mutate(item.id)}><Trash2 size={15}/></button>:
               <span className="pdv-command-line__locked" title="Item de outra empresa ou já processado">—</span>}
-            </div>):<div className="pdv-orders-empty"><ClipboardList size={25}/><strong>Comanda sem itens</strong><p>Selecione um produto ou serviço e adicione à lista.</p></div>}
+            </div>):<div className="pdv-orders-empty"><ClipboardList size={25}/><strong>{groomingOrders.length?"Sem cobrança avulsa lançada":"Comanda sem itens"}</strong><p>{groomingOrders.length?"Os serviços vinculados estão identificados na ordem acima.":"Selecione um produto ou serviço e adicione à lista."}</p></div>}
            </div>
            <div className="pdv-command-list-total"><span>Total da comanda · CNPJs autorizados</span><strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
           </div>
@@ -1129,7 +1132,7 @@ export default function PdvPage() {
             <div className="pdv-command-side-body">
              <div className="pdv-registration-hint"><UserRound size={19}/><div><small>Tutor</small><strong>{commandClient?.nome||"Consumidor não identificado"}</strong></div></div>
              {commandClient?.cpfCnpj&&<label><span><DocumentIcon size={14}/> CPF / CNPJ</span><strong>{commandClient.cpfCnpj}</strong></label>}
-             <div className="pdv-registration-field"><label><PawPrint size={15}/> Paciente(s)</label><div className="pdv-registration-control"><strong>{[...new Set(activeCommandItems.map(item=>item.pet?.nome).filter(Boolean))].join(", ")||"Selecionar ao adicionar serviço"}</strong>{commandClient&&canCreatePet&&commandDetail.status==="ABERTA"&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" onClick={()=>setQuickRegistration("PET")}><PawPrint size={18}/><Plus size={12} className="pdv-registration-plus"/></button>}</div></div>
+             <div className="pdv-registration-field"><label><PawPrint size={15}/> Paciente(s)</label><div className="pdv-registration-control"><strong>{[...new Set([...activeCommandItems.map(item=>item.pet?.nome),...groomingOrders.map(o=>o.pet?.nome)].filter(Boolean))].join(", ")||"Selecionar ao adicionar serviço"}</strong>{commandClient&&canCreatePet&&commandDetail.status==="ABERTA"&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" onClick={()=>setQuickRegistration("PET")}><PawPrint size={18}/><Plus size={12} className="pdv-registration-plus"/></button>}</div></div>
              {!commandClient&&<div className="pdv-command-attach">
               <p>Para lançar serviços, vincule o tutor. Após vincular, não será possível trocá-lo por este fluxo.</p>
               <div className="pdv-registration-control"><select className="form-control" aria-label="Vincular tutor à comanda" value={commandAttachClientId} onChange={e=>setCommandAttachClientId(e.target.value)}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setQuickRegistration("CLIENT")}><UserPlus size={20}/></button>}</div>
@@ -1162,7 +1165,7 @@ export default function PdvPage() {
                <div className="pdv-command-unified-total"><span>Total dos CNPJs</span>
                 <strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
                <button className="primary-button pdv-command-unified-action" type="button"
-                 disabled={convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
+                 disabled={groomingWaiting||convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
                 <ListChecks size={18}/> {convertCommandMutation.isPending?"Preparando...":"Revisar e finalizar"}
                </button>
                <small><ShieldCheck size={14}/> Recebimentos informados manualmente.</small>

@@ -225,6 +225,10 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   const countBefore=await prisma.comanda.count({where:{organizacaoId:org}});
   await adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,comandaId:shared.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}});
   const clinic=await criarAtendimento({organizacaoId:org,empresaId:co1,usuarioId,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itemConsultaId:consulta,lancarComanda:true}});
+  // Walk-in now reserves an actual professional and a slot in the agenda.
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/CAPACIDADE_NAO_CONFIGURADA/);
+  const worker=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Tosador CI",empresas:{create:{empresaId:co2,ativo:true}}}});
+  await prisma.moduloOrganizacao.create({data:{organizacaoId:org,modulo:"BANHO_TOSA",configuracao:{capacidadeAgendaPorEmpresa:{[co2]:{banheiras:1,mesas:1,equipe:[{id:worker.id,habilidades:["BANHO"]}],servicos:[{id:banho,recursos:["BANHO"]}]}}}}});
   const order=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
   assert.equal(clinic.comandaId,shared.id);assert.equal(order.comandaId,shared.id);
   assert.equal(await prisma.comanda.count({where:{organizacaoId:org}}),countBefore);
@@ -232,6 +236,9 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   assert.equal(linked.itens.length,3);assert.equal(linked.itens.reduce((sum,i)=>sum+Number(i.valorTotal),0),140);
   assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:other.id})).itens.length,0);
   await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:vazia.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
+  assert(order.agendamentoId);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/PET_HORARIO_OCUPADO/);
+  await prisma.agendamentoBanhoTosa.update({where:{id:order.agendamentoId},data:{status:"CONCLUIDO"}});
   const independent=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
   criadas.push(independent.comandaId);assert.notEqual(independent.comandaId,shared.id);assert.notEqual(independent.comandaId,other.id);
   assert.equal((await converterComandaParaUnificada({...scope,id:shared.id})).id,shared.id);
@@ -245,6 +252,9 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   }
   if(criadas.length)await prisma.atendimentoClinico.deleteMany({where:{comandaId:{in:criadas}}});
   if(criadas.length)await prisma.ordemServicoBanhoTosa.deleteMany({where:{comandaId:{in:criadas}}});
+  await prisma.agendamentoBanhoTosa.deleteMany({where:{empresaId:{in:[co1,co2]}}});
+  await prisma.funcionario.deleteMany({where:{organizacaoId:org}});
+  await prisma.moduloOrganizacao.deleteMany({where:{organizacaoId:org}});
   if(petsCi.length)await prisma.pet.deleteMany({where:{id:{in:petsCi}}});
   if(especiesCi.length)await prisma.especie.deleteMany({where:{id:{in:especiesCi}}});
   if(criadas.length)await prisma.comandaItem.deleteMany({where:{comandaId:{in:criadas}}});

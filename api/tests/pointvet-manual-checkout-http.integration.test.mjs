@@ -526,14 +526,19 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await request("POST","/api/banho-tosa/agenda",409,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service);
  const employee=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Profissional CI",empresas:{create:{empresaId:service,ativo:true}}}});
  await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:{banheiras:1,mesas:1,equipe:[{id:employee.id,habilidades:["BANHO","TOSA"]}],servicos:[{id:serviceId,recursos:["BANHO"]}]}}}}});
- const agenda=(await request("POST","/api/banho-tosa/agenda",201,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).agendamento;
+ const agenda=(await request("POST","/api/banho-tosa/agenda",201,{clienteId:client,petId:pet.id,inicio:new Date(Date.now()-7200000).toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).agendamento;
+ assert(agenda.ordem?.id&&agenda.ordem.comandaId);
+ const scheduledCommand=(await request("GET","/api/pdv/comandas/central/"+agenda.ordem.comandaId,200,null,auth,service)).comanda;
+ assert.equal(scheduledCommand.status,"ABERTA");assert.equal(scheduledCommand.ordensBanhoTosa[0].pet.id,pet.id);assert.equal(scheduledCommand.itens.length,0);
+ await request("PATCH","/api/banho-tosa/ordens/"+agenda.ordem.id+"/status",409,{status:"EM_BANHO"},auth,service);
  const checkinPath="/api/banho-tosa/agenda/"+agenda.id+"/checkin";
  const checkinBody={comandaId:visit.id,itens:[{itemCatalogoId:serviceId,quantidade:1}]};
  // Two simultaneous HTTP attempts must produce one OS, one item, one conflict.
  const concurrent=await Promise.all([1,2].map(()=>fetch(base+checkinPath,{method:"POST",headers:{authorization:"Bearer "+auth,"x-empresa-id":service,"content-type":"application/json"},body:JSON.stringify(checkinBody),signal:AbortSignal.timeout(12000)}).then(async r=>({status:r.status,body:await r.json()}))));
  assert.deepEqual(concurrent.map(x=>x.status).sort(),[201,409],JSON.stringify(concurrent));
  const os=concurrent.find(x=>x.status===201).body.ordem;
- assert.equal(os.comandaId,visit.id);
+ assert.equal(os.id,agenda.ordem.id);assert.equal(os.comandaId,visit.id);
+ assert.equal((await prisma.comanda.findUnique({where:{id:agenda.ordem.comandaId}})).status,"CANCELADA");
  assert.equal(await prisma.ordemServicoBanhoTosa.count({where:{agendamentoId:agenda.id}}),1);
  await request("POST","/api/pdv/comandas/"+visit.id+"/itens",201,{itemCatalogoId:itemId,quantidade:0.100,desconto:0});
  const detailVisit=(await request("GET","/api/pdv/comandas/central/"+visit.id,200)).comanda;
@@ -542,7 +547,10 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  assert.equal((await request("GET","/api/pdv/comandas/central/"+otherVisit.id,200)).comanda.itens.length,0);
  const packageRecord=await prisma.pacoteCliente.create({data:{organizacaoId:org,empresaId:service,clienteId:client,petId:pet.id,tipo:"FIXO",nome:"Pacote CI",valorPacote:10,inicioValidade:new Date("2020-01-01"),itens:{create:{itemCatalogoId:serviceId,quantidadeTotal:1}}},include:{itens:true}});
  const packageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
- assert.equal(packageOrder.comandaId,null);
+ assert(packageOrder.comandaId&&packageOrder.agendamentoId);
+ assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:packageOrder.agendamentoId}})).status,"EM_ATENDIMENTO");
+ const directCommand=(await request("GET","/api/pdv/comandas/central/"+packageOrder.comandaId,200,null,auth,service)).comanda;
+ assert.equal(directCommand.ordensBanhoTosa[0].itens[0].viaPacote,true);assert.equal(directCommand.itens.length,0);
  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),0);
  assert.equal(packageOrder.itens[0].creditoPendente,true);
  assert.equal(await prisma.comandaItem.count({where:{comandaId:visit.id,status:"ATIVO"}}),3);
@@ -555,10 +563,13 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
   assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageRecord.id}})).status,"ATIVO");
  }
  const reusedPackageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
- assert.equal(reusedPackageOrder.comandaId,null);
+ assert(reusedPackageOrder.comandaId&&reusedPackageOrder.agendamentoId);
  await request("PATCH","/api/banho-tosa/ordens/"+reusedPackageOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
  await request("PATCH","/api/banho-tosa/ordens/"+reusedPackageOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
+ await request("PATCH","/api/banho-tosa/ordens/"+reusedPackageOrder.id+"/status",200,{status:"ENTREGUE"},auth,service);
+ assert.equal((await prisma.comanda.findUnique({where:{id:reusedPackageOrder.comandaId}})).status,"FECHADA");
+ assert.equal(await prisma.venda.count({where:{comandaId:reusedPackageOrder.comandaId}}),0);
  process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
  process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ENABLED="1";
  process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ORG_IDS=org;
@@ -621,7 +632,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  async function patchBooking(id,status,body,selectedCompany=service,token=auth){const response=await fetch(base+"/api/banho-tosa/agenda/"+id,{method:"PATCH",headers:{authorization:"Bearer "+token,"x-empresa-id":selectedCompany,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result;}
  await patchBooking(os.agendamentoId||agenda.id,409,{status:"CANCELADO"});
  const canceledBooking=(await patchBooking(secondBooking.id,200,{status:"CANCELADO"})).agendamento;
- assert.equal(canceledBooking.status,"CANCELADO");assert.equal(canceledBooking.profissionalId,employee2.id);assert.equal(canceledBooking.itens.length,1);
+ assert.equal(canceledBooking.status,"CANCELADO");assert.equal(canceledBooking.profissionalId,employee2.id);assert.equal(canceledBooking.itens.length,1);assert.equal(canceledBooking.ordem.status,"CANCELADO");assert.equal(canceledBooking.ordem.comanda.status,"CANCELADA");
  await patchBooking(secondBooking.id,409,{status:"CONFIRMADO"});
  await request("POST","/api/banho-tosa/agenda/"+secondBooking.id+"/checkin",409,{},auth,service);
  // Earlier bath/tosa skills changed, so reuse the exact canceled slot with a trim.
@@ -657,17 +668,21 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const reserveId=reservePack.itens[0].id;
  const reserveBody={...appointmentBody,inicio:new Date(Date.now()+345600000).toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:2,pacoteClienteItemId:reserveId}]};
  const reservation=(await request("POST","/api/banho-tosa/agenda",201,reserveBody,auth,service)).agendamento;
- assert.equal(reservation.itens[0].pacoteClienteItemId,reserveId);
+ assert.equal(reservation.itens[0].pacoteClienteItemId,reserveId);assert(reservation.ordem?.comandaId);
+ const visibleReservation=(await request("GET","/api/pdv/comandas/central/"+reservation.ordem.comandaId,200,null,auth,service)).comanda;
+ assert.equal(visibleReservation.ordensBanhoTosa[0].itens[0].creditoPendente,true);assert.equal(visibleReservation.itens.length,0);
  async function reserveState(){return (await request("GET","/api/pacotes/clientes/"+reservePack.id,200,null,auth,service)).pacote.itens[0];}
  let rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),0);assert.equal(rs.quantidadeReservada,2);assert.equal(rs.saldoDisponivel,0);
  await request("POST","/api/pacotes/clientes/itens/"+reserveId+"/consumir",409,{petId:pet.id,quantidade:1},auth,service);
  await request("POST","/api/banho-tosa/agenda",409,{...reserveBody,inicio:new Date(Date.now()+432000000).toISOString()},auth,service);
  await request("POST","/api/banho-tosa/agenda/"+reservation.id+"/checkin",409,{itens:[{itemCatalogoId:serviceId,quantidade:2}]},auth,service);
  await patchBooking(reservation.id,200,{status:"CANCELADO"});
+ assert.equal((await prisma.ordemServicoBanhoTosa.findUnique({where:{id:reservation.ordem.id}})).status,"CANCELADO");
+ assert.equal((await prisma.comanda.findUnique({where:{id:reservation.ordem.comandaId}})).status,"CANCELADA");
  rs=await reserveState();assert.equal(rs.saldoDisponivel,2);assert.equal(rs.quantidadeReservada,0);
  const booked=(await request("POST","/api/banho-tosa/agenda",201,reserveBody,auth,service)).agendamento;
  const reservedOrder=(await request("POST","/api/banho-tosa/agenda/"+booked.id+"/checkin",201,{},auth,service)).ordem;
- assert.equal(reservedOrder.comandaId,null);assert.equal(reservedOrder.itens[0].creditoPendente,true);
+ assert.equal(reservedOrder.id,booked.ordem.id);assert.equal(reservedOrder.comandaId,booked.ordem.comandaId);assert.equal(reservedOrder.itens[0].creditoPendente,true);
  rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),0);assert.equal(rs.quantidadeReservada,2);
  await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
  await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
@@ -675,6 +690,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:reserveId}}),1);
  await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"ENTREGUE"},auth,service);
  assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:booked.id}})).status,"CONCLUIDO");
+ assert.equal((await prisma.comanda.findUnique({where:{id:reservedOrder.comandaId}})).status,"FECHADA");assert.equal(await prisma.venda.count({where:{comandaId:reservedOrder.comandaId}}),0);
  assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:reserveId}}),1);
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;

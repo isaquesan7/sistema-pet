@@ -209,7 +209,7 @@ export default function BanhoTosaPage() {
     return (await api.patch(`/banho-tosa/agenda/${target.id}`,{status:"CANCELADO"})).data.agendamento;
   },onSuccess:async()=>{await refresh();setCancelAppointment(null);setCancelError("");setError("");},onError:e=>setCancelError(getApiErrorMessage(e)),onSettled:()=>{cancelLock.current=false;}});
   function confirmCancel(){if(cancelLock.current||!cancelAppointment||!canSchedule)return;cancelLock.current=true;cancelMutation.mutate(cancelAppointment);}
-  const canCancelBooking=a=>!a.ordem&&["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(a.status);
+  const canCancelBooking=a=>["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(a.status)&&(!a.ordem||a.ordem.status==="AGUARDANDO");
 
   const checkinBillable=checkinItems.some(i=>!i.pacoteClienteItemId);
   const checkinOptions=useServiceCommandOptions({enabled:Boolean(checkinAppointment&&checkinBillable),clienteId:checkinAppointment?.clienteId,value:checkinBillable?checkinComandaId:""});
@@ -296,7 +296,7 @@ export default function BanhoTosaPage() {
           <h1>Banho e Tosa</h1>
           <p>Agenda, check-in, ficha técnica, produção em tempo real, pacotes e comanda integrados.</p>
         </div>
-        <div className="pv-grooming-heading-actions"><button className="secondary-button" type="button" disabled={!canManage} onClick={()=>{setDirectForm({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});setError("");setDirectOpen(true);}}><Scissors size={17}/> Nova ordem de serviço</button>
+        <div className="pv-grooming-heading-actions"><button className="secondary-button" type="button" disabled={!canManage||!ready} onClick={()=>{setDirectForm({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});setError("");setDirectOpen(true);}}><Scissors size={17}/> Atendimento imediato</button>
         <button className="primary-button" type="button" onClick={() => { setAppointmentForm({ ...blankAppointment, inicio: toDateTimeLocal(date, "09:00") }); setError(""); setAppointmentOpen(true); }} disabled={!canSchedule||!ready}>
           <Plus size={17} /> Novo agendamento
         </button></div>
@@ -330,12 +330,13 @@ export default function BanhoTosaPage() {
                 <div className="grooming-time"><strong>{formatTime(a.inicio)}</strong><span>{formatTime(a.fim)}</span></div>
                 <div className="grooming-appointment-main">
                   <div><strong>{a.pet.nome}</strong><span>{a.cliente.nome}</span></div>
-                  <div className="grooming-service-tags">{a.itens.map((i) => <span key={i.id}>{i.itemCatalogo.nome}{i.pacoteClienteItemId?` · Pacote: ${i.pacoteClienteItem?.pacoteCliente?.nome||"vinculado"}`:""}</span>)}</div>
+                  {a.ordem&&<div className="grooming-service-tags"><span>OS #{a.ordem.numero}</span>{a.ordem.comanda&&<span>Comanda #{a.ordem.comanda.numero}</span>}</div>}
+                   <div className="grooming-service-tags">{a.itens.map((i) => <span key={i.id}>{i.itemCatalogo.nome}{i.pacoteClienteItemId?` · Pacote: ${i.pacoteClienteItem?.pacoteCliente?.nome||"vinculado"}`:""}</span>)}</div>
                 </div>
                 <div className="grooming-professional"><UserRound size={14} /><span>{a.profissional?.nome || "Sem profissional"}</span></div>
                 <span className={`badge ${a.status==="CANCELADO"?"badge--danger":"badge--muted"}`}>{appointmentLabels[a.status] || a.status}</span>
                 <div className="grooming-row-actions">
-                  {!a.ordem && !["CANCELADO", "FALTOU", "CONCLUIDO"].includes(a.status) ? <button className="secondary-button" type="button" onClick={() => openCheckin(a)} disabled={!canManage}>Check-in</button> : null}
+                  {canCancelBooking(a) ? <button className="secondary-button" type="button" onClick={() => openCheckin(a)} disabled={!canManage}>Check-in</button> : null}
                   {canCancelBooking(a)&&canSchedule?<><button className="text-button" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={() => agendaActionMutation.mutate({ id: a.id, payload: { status: "FALTOU" } })}>Faltou</button><button className="pv-cancel-booking" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={()=>{setCancelError("");setCancelAppointment({id:a.id,pet:a.pet.nome,tutor:a.cliente.nome,inicio:a.inicio,fim:a.fim,companyId:selectedCompany?.id,orgId:selectedOrganization?.id});}}><CalendarX size={15}/> Cancelar</button></>:null}
                 </div>
               </article>
@@ -353,7 +354,7 @@ export default function BanhoTosaPage() {
                     <div className="grooming-order-top"><strong>{o.pet.nome}</strong><span>OS #{o.numero}</span></div>
                     <p>{o.itens.map((i) => i.itemCatalogo.nome).join(" • ")}</p>
                     <small>{o.profissional?.nome || "Sem profissional"} · entrada {formatTime(o.entrada)}</small>
-                    {o.comanda ? <span className="grooming-command-tag">Comanda #{o.comanda.numero}</span> : <span className="grooming-package-tag"><PackageCheck size={12} /> Pacote</span>}
+                    {o.comanda&&<span className="grooming-command-tag">Comanda #{o.comanda.numero}</span>}{o.itens.some(i=>i.viaPacote)&&<span className="grooming-package-tag"><PackageCheck size={12}/> Pacote</span>}
                     {nextStatus[o.status] ? <button className="secondary-button grooming-next" type="button" onClick={(e) => { e.stopPropagation(); statusMutation.mutate({ id: o.id, status: nextStatus[o.status] }); }}>{nextStatus[o.status] === "ENTREGUE" ? "Entregar" : "Avançar"}</button> : null}
                   </article>)}
                   {!itens.length ? <span className="grooming-column-empty">Nenhum pet</span> : null}
@@ -402,12 +403,12 @@ export default function BanhoTosaPage() {
         </div>
       </Modal>
 
-      <Modal open={directOpen} title="Nova ordem de serviço" subtitle="Receba o pet diretamente, sem agendamento prévio." size="lg" onClose={()=>{if(!directMutation.isPending)setDirectOpen(false);}} footer={<><button className="secondary-button" disabled={directMutation.isPending} onClick={()=>setDirectOpen(false)}>Cancelar</button><button className="primary-button" disabled={directMutation.isPending||directCredits.isFetching||directCredits.isError||!directOptions.valid||!directForm.clienteId||!directForm.petId||!directForm.itens.length||directForm.itens.some(i=>!i.itemCatalogoId)} onClick={()=>directMutation.mutate()}>Abrir ordem de serviço</button></>}>
+      <Modal open={directOpen} title="Nova ordem de serviço" subtitle="Atendimento imediato: cria o agendamento, a OS e a comanda em conjunto." size="lg" onClose={()=>{if(!directMutation.isPending)setDirectOpen(false);}} footer={<><button className="secondary-button" disabled={directMutation.isPending} onClick={()=>setDirectOpen(false)}>Cancelar</button><button className="primary-button" disabled={directMutation.isPending||directCredits.isFetching||directCredits.isError||!directOptions.valid||!directForm.clienteId||!directForm.petId||!directForm.itens.length||directForm.itens.some(i=>!i.itemCatalogoId)} onClick={()=>directMutation.mutate()}>Abrir ordem de serviço</button></>}>
        {error&&<InlineNotice variant="error">{error}</InlineNotice>}
        <div className="form-grid form-grid--2">
         <FormField label="Tutor"><select value={directForm.clienteId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,clienteId:value,petId:"",comandaId:"",itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}}><option value="">Selecione</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
         <FormField label="Pet"><select value={directForm.petId} disabled={directMutation.isPending||!directForm.clienteId} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,petId:value,itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}}><option value="">Selecione</option>{(clients.find(c=>c.id===directForm.clienteId)?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
-        <FormField label="Profissional"><select value={directForm.profissionalId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,profissionalId:value}));}}><option value="">Sem profissional definido</option>{professionals.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
+        <FormField label="Profissional"><select value={directForm.profissionalId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,profissionalId:value}));}}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
        </div>
        <div className="grooming-service-editor"><div className="section-title"><strong>Serviços</strong><button type="button" className="text-button" disabled={directMutation.isPending} onClick={()=>setDirectForm(f=>({...f,itens:[...f.itens,{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]}))}>+ Adicionar</button></div>
        {directForm.itens.map((line,index)=><div key={index} className="pv-direct-service-row"><div className="grooming-service-line"><select value={line.itemCatalogoId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,itemCatalogoId:value,pacoteClienteItemId:""}:i)}));}}><option value="">Selecione o serviço</option>{services.map(s=><option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</select><input aria-label="Quantidade" type="number" min="1" step="1" value={line.quantidade} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,quantidade:value}:i)}));}}/><button aria-label="Remover serviço" className="table-action" type="button" disabled={directMutation.isPending} onClick={()=>setDirectForm(f=>({...f,itens:f.itens.filter((_,ix)=>ix!==index)}))}>×</button></div>
@@ -418,6 +419,7 @@ export default function BanhoTosaPage() {
       </Modal>
       <Modal open={Boolean(checkinAppointment)} title="Fazer check-in" subtitle={checkinAppointment ? `${checkinAppointment.pet.nome} • ${checkinAppointment.cliente.nome}` : ""} size="lg" onClose={() => setCheckinAppointment(null)} footer={<><button className="secondary-button" type="button" onClick={() => setCheckinAppointment(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => checkinMutation.mutate()} disabled={checkinMutation.isPending||!checkinOptions.valid||creditsQuery.isFetching||creditsQuery.isError}>Confirmar entrada</button></>}>
         {error ? <InlineNotice variant="error">{error}</InlineNotice> : null}
+        {checkinAppointment?.ordem&&<InlineNotice>OS #{checkinAppointment.ordem.numero} e comanda #{checkinAppointment.ordem.comanda?.numero||"—"} já abertas. O check-in reaproveita esses registros, salvo escolha explícita de outra comanda.</InlineNotice>}
         <p className="modal-help">Créditos vinculados ao agendamento serão mantidos. O consumo ocorre automaticamente quando o pet ficar pronto; serviços avulsos são lançados na comanda.</p>
         {checkinBillable&&<ServiceCommandSelector clienteId={checkinAppointment?.clienteId} value={checkinComandaId} optionsState={checkinOptions} disabled={checkinMutation.isPending} onChange={setCheckinComandaId}/>}
         <div className="grooming-checkin-lines">
