@@ -2,7 +2,8 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../config/prisma.js";
-import {reservarCapacidade,lerCapacidade,candidatosCapacidade} from "../banho-tosa/capacidade-agenda.js";
+import {reservarCapacidade,lerCapacidade,candidatosCapacidade,lockAgenda} from "../banho-tosa/capacidade-agenda.js";
+import {criarVinculosAgendamentoNoTx,cancelarVinculosAgendamentoNoTx} from "../banho-tosa/banho-tosa.service.js";
 import { assinaturaBloqueada, verificarLimiteRecurso } from "../saas/saas.service.js";
 
 const CLIENT_ACCESS_EXPIRES = process.env.JWT_CLIENT_ACCESS_EXPIRES || "30m";
@@ -355,17 +356,16 @@ export async function services({ organizationId, kind }) {
 }
 
 async function expireReservations(organizationId) {
-  const now = new Date();
-  const expired = await prisma.agendamentoBanhoTosa.findMany({
-    where: { empresa: { organizacaoId: organizationId }, status: "AGUARDANDO_PAGAMENTO", reservaExpiraEm: { lt: now } },
-    select: { id: true },
-  });
-  if (!expired.length) return;
-  const ids = expired.map((x) => x.id);
-  await prisma.$transaction([
-    prisma.agendamentoBanhoTosa.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELADO" } }),
-    prisma.transacaoOnline.updateMany({ where: { agendamentoBanhoTosaId: { in: ids }, status: "PENDENTE" }, data: { status: "EXPIRADO" } }),
-  ]);
+  const now=new Date();
+  await prisma.$transaction(async tx=>{
+    await lockAgenda(tx,organizationId);
+    const expired=await tx.agendamentoBanhoTosa.findMany({where:{empresa:{organizacaoId:organizationId},status:"AGUARDANDO_PAGAMENTO",reservaExpiraEm:{lt:now},pagamentoConfirmadoEm:null,transacoes:{none:{status:{in:["APROVADO","PROCESSANDO"]}}}}});
+    for(const appointment of expired){
+      await cancelarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:organizationId});
+      await tx.agendamentoBanhoTosa.update({where:{id:appointment.id},data:{status:"CANCELADO",reservaExpiraEm:null}});
+      await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:appointment.id,status:"PENDENTE"},data:{status:"EXPIRADO"}});
+    }
+  },{maxWait:10000,timeout:30000});
 }
 
 export async function blockedIntervals({ organizationId, kind, start, end }) {
@@ -446,6 +446,7 @@ export async function scheduleGrooming({ account, petId, itemCatalogoIds, inicio
       },
       include: { itens: { include: { itemCatalogo: true } }, pet: true, empresa: true },
     });
+    await criarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:account.organizacaoId});
     const transaction = await tx.transacaoOnline.create({
       data: {
         organizacaoId: account.organizacaoId, empresaId: company.id, contaClienteId: account.id, clienteId: account.clienteId,
@@ -481,14 +482,16 @@ export async function cancelAppointment({ account, type, id }) {
     if (["EM_ATENDIMENTO", "FINALIZADO"].includes(appointment.status)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
     return prisma.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() } });
   }
-  const appointment = await prisma.agendamentoBanhoTosa.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } }, include: { transacoes: { orderBy: { createdAt: "desc" }, take: 1 }, ordem: true } });
-  if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-  if (appointment.ordem) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
-  if (appointment.transacoes[0]?.status === "APROVADO") throw new Error("CANCELAMENTO_EXIGE_REEMBOLSO");
-  return prisma.$transaction(async (tx) => {
-    await tx.transacaoOnline.updateMany({ where: { agendamentoBanhoTosaId: id, status: "PENDENTE" }, data: { status: "CANCELADO", canceladoEm: new Date() } });
-    return tx.agendamentoBanhoTosa.update({ where: { id }, data: { status: "CANCELADO" } });
-  });
+  return prisma.$transaction(async tx=>{
+    await lockAgenda(tx,account.organizacaoId);
+    const appointment=await tx.agendamentoBanhoTosa.findFirst({where:{id,clienteId:account.clienteId,empresa:{organizacaoId:account.organizacaoId}},include:{transacoes:true,ordem:true}});
+    if(!appointment)throw Error("AGENDAMENTO_NAO_ENCONTRADO");
+    if(!["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(appointment.status)||(appointment.ordem&&appointment.ordem.status!=="AGUARDANDO"))throw Error("AGENDAMENTO_NAO_CANCELAVEL");
+    if(appointment.pagamentoConfirmadoEm||appointment.transacoes.some(t=>["APROVADO","PROCESSANDO"].includes(t.status)))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
+    await cancelarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:account.organizacaoId});
+    await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:id,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
+    return tx.agendamentoBanhoTosa.update({where:{id},data:{status:"CANCELADO",reservaExpiraEm:null}});
+  },{maxWait:10000,timeout:30000});
 }
 
 export async function simulatePayment({ account, transactionId }) {
@@ -499,6 +502,10 @@ export async function simulatePayment({ account, transactionId }) {
   if (transaction.status === "APROVADO") return transaction;
   if (transaction.expiraEm && transaction.expiraEm <= new Date()) throw new Error("TRANSACAO_EXPIRADA");
   return prisma.$transaction(async (tx) => {
+    await lockAgenda(tx,account.organizacaoId);
+    const current=await tx.transacaoOnline.findFirst({where:{id:transaction.id,contaClienteId:account.id,organizacaoId:account.organizacaoId},include:{agendamentoBanhoTosa:true}});
+    if(current?.status==="APROVADO")return current;
+    if(!current||current.status!=="PENDENTE"||(current.expiraEm&&current.expiraEm<=new Date())||(current.agendamentoBanhoTosa&&current.agendamentoBanhoTosa.status!=="AGUARDANDO_PAGAMENTO"))throw Error("TRANSACAO_EXPIRADA");
     const approved = await tx.transacaoOnline.update({ where: { id: transaction.id }, data: { status: "APROVADO", aprovadoEm: new Date(), referenciaExterna: `DEV-${Date.now()}` } });
     if (transaction.agendamentoBanhoTosaId) {
       await tx.agendamentoBanhoTosa.update({ where: { id: transaction.agendamentoBanhoTosaId }, data: { status: "CONFIRMADO", pagamentoConfirmadoEm: new Date(), reservaExpiraEm: null } });
