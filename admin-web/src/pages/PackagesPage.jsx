@@ -466,7 +466,7 @@ export default function PackagesPage() {
     setSaleError("");
     setSaleForm((current) => ({
       ...current,
-      modeloId,
+      modeloId: modelId,
       nome: "",
       valorPacote: model.valorPacote == null ? "" : String(model.valorPacote),
       fimValidade: "",
