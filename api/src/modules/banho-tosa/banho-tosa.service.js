@@ -126,10 +126,14 @@ async function validarConflito(tx, { empresaId, profissionalId, inicio, fim, ign
 
 async function obterOuCriarComanda(tx, clienteId, empresaId) {
   const aberta = await tx.comanda.findFirst({
-    where: { clienteId, status: { in: ["ABERTA", "PARCIALMENTE_FECHADA"] }, OR: [{empresaOrigemId:empresaId},{itens:{some:{empresaId}}}] },
+    where: { clienteId, rascunhoUnificado:false,status: { in: ["ABERTA", "PARCIALMENTE_FECHADA"] }, OR: [{empresaOrigemId:empresaId},{itens:{some:{empresaId}}}] },
     orderBy: { createdAt: "desc" },
   });
-  if (aberta) return aberta;
+  if (aberta) {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${aberta.id} FOR UPDATE`;
+    const atual=await tx.comanda.findFirst({where:{id:aberta.id,clienteId,rascunhoUnificado:false,status:{in:["ABERTA","PARCIALMENTE_FECHADA"]}}});
+    if(atual)return atual;
+  }
   const tutor=await tx.cliente.findUnique({where:{id:clienteId},select:{organizacaoId:true}});
   if(!tutor)throw new Error("CLIENTE_NAO_ENCONTRADO");
   return tx.comanda.create({ data: { organizacaoId:tutor.organizacaoId,empresaOrigemId:empresaId,clienteId, observacoes: "Comanda aberta pelo Banho e Tosa" } });

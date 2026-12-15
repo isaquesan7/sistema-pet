@@ -5,27 +5,14 @@ import api, { getApiErrorMessage } from "../lib/api.js";
 import { formatDocument, formatPhone } from "../lib/formatters.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
+import {ClientRegistrationModal} from "../components/RegistrationModals.jsx";
+import {emptyClientForm as emptyForm,clientRegistrationPayload} from "../lib/registrationForms.js";
 import {useNavigate,useLocation} from "react-router-dom";
 import "../clients.css";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 
-const emptyForm = {
-  nome: "",
-  cpfCnpj: "",
-  telefone: "",
-  whatsapp: "",
-  email: "",
-  dataNascimento: "",
-  cep: "",
-  logradouro: "",
-  numero: "",
-  complemento: "",
-  bairro: "",
-  cidade: "",
-  estado: "",
-  observacoes: "",
-};
+
 
 async function loadClients(search,page=1,tipoBusca="TODOS",situacao="ATIVOS") {
   const { data } = await api.get("/clientes", {
@@ -158,23 +145,7 @@ export default function ClientsPage() {
       return;
     }
 
-    mutation.mutate({
-      ...form,
-      nome: form.nome.trim(),
-      cpfCnpj: form.cpfCnpj || null,
-      telefone: form.telefone || null,
-      whatsapp: form.whatsapp || null,
-      email: form.email || null,
-      dataNascimento: form.dataNascimento || null,
-      cep: form.cep || null,
-      logradouro: form.logradouro || null,
-      numero: form.numero || null,
-      complemento: form.complemento || null,
-      bairro: form.bairro || null,
-      cidade: form.cidade || null,
-      estado: form.estado || null,
-      observacoes: form.observacoes || null,
-    });
+    mutation.mutate(clientRegistrationPayload(form));
   }
 
   return (
@@ -273,70 +244,7 @@ export default function ClientsPage() {
         <div className="pv-list-pagination"><span>Página {page} de {Math.max(query.data?.paginacao?.paginas||1,1)} · {query.data?.paginacao?.total??0} clientes</span><div><button type="button" className="ghost-button" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))} aria-label="Página anterior"><ChevronLeft size={18}/></button><button type="button" className="ghost-button" disabled={page>=(query.data?.paginacao?.paginas||1)} onClick={()=>setPage(p=>p+1)} aria-label="Próxima página"><ChevronRight size={18}/></button></div></div>
       </section>
 
-      <Modal
-        open={modalOpen}
-        title={modalTitle}
-        subtitle={editingClient ? "Atualize os dados do tutor sem perder o histórico." : "Cadastre um novo tutor na organização."}
-        onClose={closeModal}
-        size="lg"
-        drawer
-        footer={
-          <>
-            <button type="button" className="ghost-button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button>
-            <button type="submit" form="client-form" className="primary-button" disabled={mutation.isPending}>
-              {mutation.isPending ? "Salvando..." : editingClient ? "Salvar alterações" : "Cadastrar cliente"}
-            </button>
-          </>
-        }
-      >
-        <form id="client-form" className="form-stack" onSubmit={submit}>
-          <InlineNotice tone="error">{formError}</InlineNotice>
-
-          <div className="form-section">
-            <div className="form-section__heading">
-              <strong>Identificação</strong>
-              <span>Dados principais do tutor.</span>
-            </div>
-            <div className="form-grid form-grid--2">
-              <FormField label="Nome completo" className="form-field--wide">
-                <input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required />
-              </FormField>
-              <FormField label="CPF / CNPJ">
-                <input className="form-control" value={form.cpfCnpj} onChange={(e) => updateField("cpfCnpj", e.target.value)} placeholder="Somente números ou formatado" />
-              </FormField>
-              <FormField label="Data de nascimento">
-                <input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} />
-              </FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Contato</strong><span>Informações usadas pela recepção e pelo portal.</span></div>
-            <div className="form-grid form-grid--3">
-              <FormField label="WhatsApp"><input className="form-control" value={form.whatsapp} onChange={(e) => updateField("whatsapp", e.target.value)} /></FormField>
-              <FormField label="Telefone"><input className="form-control" value={form.telefone} onChange={(e) => updateField("telefone", e.target.value)} /></FormField>
-              <FormField label="E-mail"><input className="form-control" type="email" value={form.email} onChange={(e) => updateField("email", e.target.value)} /></FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Endereço</strong><span>Opcional, mas útil para cadastro completo e documentos.</span></div>
-            <div className="form-grid form-grid--4">
-              <FormField label="CEP"><input className="form-control" value={form.cep} onChange={(e) => updateField("cep", e.target.value)} /></FormField>
-              <FormField label="Logradouro" className="form-field--span-2"><input className="form-control" value={form.logradouro} onChange={(e) => updateField("logradouro", e.target.value)} /></FormField>
-              <FormField label="Número"><input className="form-control" value={form.numero} onChange={(e) => updateField("numero", e.target.value)} /></FormField>
-              <FormField label="Complemento"><input className="form-control" value={form.complemento} onChange={(e) => updateField("complemento", e.target.value)} /></FormField>
-              <FormField label="Bairro"><input className="form-control" value={form.bairro} onChange={(e) => updateField("bairro", e.target.value)} /></FormField>
-              <FormField label="Cidade"><input className="form-control" value={form.cidade} onChange={(e) => updateField("cidade", e.target.value)} /></FormField>
-              <FormField label="UF"><input className="form-control" maxLength={2} value={form.estado} onChange={(e) => updateField("estado", e.target.value.toUpperCase())} /></FormField>
-            </div>
-          </div>
-
-          <FormField label="Observações">
-            <textarea className="form-control form-control--textarea" rows={3} value={form.observacoes} onChange={(e) => updateField("observacoes", e.target.value)} />
-          </FormField>
-        </form>
-      </Modal>
+      <ClientRegistrationModal open={modalOpen} editingClient={editingClient} form={form} updateField={updateField} submit={submit} formError={formError} pending={mutation.isPending} closeModal={closeModal}/>
 
       <Modal open={Boolean(deletion)} title={deleteStep===1?"Excluir cliente?":"Confirmação final"} subtitle={deletion?.nome} onClose={()=>{if(!deleteMutation.isPending)setDeletion(null);}} footer={<><button className="ghost-button" disabled={deleteMutation.isPending} onClick={()=>setDeletion(null)}>Cancelar</button>{deleteStep===1?<button className="primary-button" onClick={()=>setDeleteStep(2)}>Continuar</button>:<button className="primary-button pv-delete-submit" disabled={deletePhrase!==deletion?.nome||deleteMutation.isPending} onClick={()=>deleteMutation.mutate(deletion.id)}>{deleteMutation.isPending?"Excluindo...":"Excluir definitivamente"}</button>}</>}>
         {deleteStep===1?<p>Esta ação é irreversível. Clientes com pets, vendas ou documentos vinculados não serão apagados automaticamente.</p>:<div className="form-stack"><p>Digite exatamente <strong>{deletion?.nome}</strong> para confirmar a exclusão.</p><input className="form-control" value={deletePhrase} onChange={e=>setDeletePhrase(e.target.value)} autoComplete="off" aria-label="Confirmação por nome"/>{deleteError&&<div className="alert alert--error" role="alert">{deleteError}</div>}</div>}

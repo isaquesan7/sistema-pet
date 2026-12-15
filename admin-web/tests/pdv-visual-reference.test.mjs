@@ -238,3 +238,16 @@ test("cancelamento por desistência na retomada exige confirmação e não chama
  assert.ok(mutation.includes("retry:false"));
  assert.ok(mutation.includes("cancelUnpaidLock.current"));
 });
+
+test("cadastro rápido usa a mesma modal e payload das páginas de clientes e pets",()=>{
+ const quick=read("../src/components/PdvQuickRegistration.jsx"),shared=read("../src/components/RegistrationModals.jsx"),clientsPage=read("../src/pages/ClientsPage.jsx"),petsPage=read("../src/pages/PetsPage.jsx");
+ for(const marker of ["ClientRegistrationModal","PetRegistrationModal","clientRegistrationPayload","petRegistrationPayload","getSelectedCompanyId()!==companyId","lockedTutor","retry:false"])assert.ok(quick.includes(marker),marker);
+ assert.ok(clientsPage.includes("<ClientRegistrationModal"));assert.ok(petsPage.includes("<PetRegistrationModal"));
+ assert.ok(shared.includes("disabled={Boolean(editingPet)||lockedTutor}"));
+ assert.ok(home.includes('aria-label="Cadastrar cliente"'));assert.ok(home.includes('aria-label="Cadastrar pet"'));
+ assert.ok(page.includes('setCommandAttachClientId(saved.id)'));assert.ok(page.includes('setCommandPetId(saved.id)'));
+});
+
+test("comanda aberta pode ser cancelada inclusive vazia, com revisão e confirmação",()=>{
+ assert.ok(page.includes("canCancelOrdinary"));assert.ok(page.includes("onClick={openCancelOrdinary}"));assert.ok(page.includes("/pdv/comandas/${snapshot.id}/cancelar"));assert.ok(page.includes("itensAtivos:snapshot.itensAtivos"));assert.ok(page.includes("confirmouSemPagamento:true"));assert.ok(page.includes("cancelOrdinaryLock.current"));
+});
