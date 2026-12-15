@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "vite";
 
-test("package modal: real Chromium model switching preserves tutor, pet and updates credits and price", {timeout:90000}, async t=>{
+async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760}) {
  const browser=process.env.CHROME_BIN||["google-chrome","google-chrome-stable","chromium","chromium-browser"].find(cmd=>spawnSync("which",[cmd]).status===0);
  assert(browser,"Chrome/Chromium is required for this regression test");
  const server=await createServer({server:{host:"127.0.0.1",port:0,strictPort:true},logLevel:"error"});
@@ -15,7 +15,7 @@ test("package modal: real Chromium model switching preserves tutor, pet and upda
  await server.listen();
  const port=server.httpServer.address().port;
  const profile=await mkdtemp(join(tmpdir(),"pointvet-package-browser-"));
- const chrome=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-gpu","--remote-debugging-port=0","--user-data-dir="+profile,"--window-size=1280,760","about:blank"],{stdio:["ignore","ignore","pipe"]});
+ const chrome=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-gpu","--remote-debugging-port=0","--user-data-dir="+profile,"--window-size="+width+","+height,"about:blank"],{stdio:["ignore","ignore","pipe"]});
  let stderr="";
  chrome.stderr.on("data",data=>{stderr=(stderr+data).slice(-5000)});
  t.after(async()=>{chrome.kill(); await delay(400);await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
@@ -33,10 +33,14 @@ test("package modal: real Chromium model switching preserves tutor, pet and upda
  const pending=new Map();
  socket.addEventListener("message",event=>{const message=JSON.parse(event.data);if(!message.id)return;const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(JSON.stringify(message.error)));else entry.resolve(message.result);});
  const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
- await cdp("Page.navigate",{url:"http://127.0.0.1:"+port+"/tests/fixtures/package-model-picker.html"});
+ await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<600});
+ await cdp("Page.navigate",{url:"http://127.0.0.1:"+port+"/tests/fixtures/"+fixture+".html"});
  const result=await waitFor(async()=>{
-  const response=await cdp("Runtime.evaluate",{expression:"({status:document.documentElement.dataset.packagePickerTest,error:document.documentElement.dataset.packagePickerError})",returnByValue:true});
+  const response=await cdp("Runtime.evaluate",{expression:`({status:document.documentElement.dataset[${JSON.stringify(dataset)}],error:document.documentElement.dataset[${JSON.stringify(errorKey)}]})`,returnByValue:true});
   const result=response.result?.value;return result?.status?result:null;
  },"browser regression result",45000);
  assert.equal(result.status,"pass",result.error||"Unknown browser failure");
-});
+}
+test("package modal: real Chromium model switching preserves tutor, pet and updates credits and price", {timeout:90000}, t=>runBrowser(t,{fixture:"package-model-picker",dataset:"packagePickerTest",errorKey:"packagePickerError"}));
+test("grooming and package redesign: desktop modal flow and calendar", {timeout:90000}, t=>runBrowser(t,{fixture:"grooming-redesign",dataset:"careTest",errorKey:"careError"}));
+test("grooming and package redesign: mobile modal flow and calendar", {timeout:90000}, t=>runBrowser(t,{fixture:"grooming-redesign",dataset:"careTest",errorKey:"careError",width:390,height:844}));

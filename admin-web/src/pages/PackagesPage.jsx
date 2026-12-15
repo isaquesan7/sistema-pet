@@ -15,12 +15,14 @@ import {
   TicketCheck,
   WalletCards,
   XCircle,
+  UserRound, ClipboardList, Trash2,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import "../care-redesign.css";
 import { formatCurrency, formatDate, formatDateTime } from "../lib/formatters.js";
 
 const todayInput = () => new Date().toISOString().slice(0, 10);
@@ -87,6 +89,7 @@ function statusLabel(status) {
 function statusTone(status) {
   if (status === "ATIVO") return "success";
   if (status === "EXPIRADO") return "warning";
+  if (status === "CANCELADO") return "danger";
   return "muted";
 }
 
@@ -203,7 +206,7 @@ function ItemEditor({ items, catalog, onChange }) {
     <div className="package-items-editor">
       <div className="package-items-editor__heading">
         <div>
-          <strong>Itens e créditos</strong>
+          <strong><TicketCheck size={18}/> Itens e créditos</strong>
           <span>Defina quais produtos ou serviços fazem parte do pacote.</span>
         </div>
         <button className="ghost-button" type="button" onClick={add} disabled={!catalog.length}>
@@ -221,6 +224,7 @@ function ItemEditor({ items, catalog, onChange }) {
               <div className="package-item-edit-row" key={`${item.itemCatalogoId}-${index}`}>
                 <select
                   className="form-control"
+                  aria-label="Item do pacote"
                   value={item.itemCatalogoId}
                   onChange={(event) => update(index, "itemCatalogoId", event.target.value)}
                 >
@@ -243,8 +247,8 @@ function ItemEditor({ items, catalog, onChange }) {
                 <span className="package-item-edit-row__subtotal">
                   {selected ? formatCurrency(n(selected.precoVenda) * n(item.quantidade)) : "—"}
                 </span>
-                <button className="icon-button table-action" type="button" onClick={() => remove(index)} title="Remover item">
-                  <XCircle size={15} />
+                <button className="icon-button table-action" type="button" onClick={() => remove(index)} title="Remover item" aria-label="Remover item">
+                  <Trash2 size={16} />
                 </button>
               </div>
             );
@@ -569,13 +573,13 @@ export default function PackagesPage() {
   const selectedSaleNormalTotal = selectedSaleModel ? totalNormal(selectedSaleModel) : 0;
 
   return (
-    <div className="page-stack">
+    <div className="page-stack packages-page pv-care">
       <section className="page-heading">
-        <div>
+        <div className="pv-care-title"><span className="pv-care-title-icon"><Gift size={27}/></span><div>
           <span className="page-kicker">Créditos e recorrência</span>
           <h1>Pacotes</h1>
           <p>Crie modelos, venda pacotes personalizados e acompanhe cada crédito consumido.</p>
-        </div>
+        </div></div>
         <div className="page-heading-actions">
           {tab === "MODELOS" ? (
             <button className="primary-button" type="button" onClick={() => openModel()} disabled={!canManage}>
@@ -590,31 +594,31 @@ export default function PackagesPage() {
       </section>
 
       <section className="package-summary-grid">
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="purple">
           <span><PackageOpen size={18} /></span>
-          <div><small>Modelos ativos</small><strong>{summary.activeModels}</strong><em>disponíveis para venda</em></div>
+          <div><small>Modelos ativos</small><strong>{modelsQuery.isLoading||modelsQuery.isError?"—":summary.activeModels}</strong><em>disponíveis para venda</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="green">
           <span><TicketCheck size={18} /></span>
-          <div><small>Pacotes ativos</small><strong>{summary.activePackages}</strong><em>em uso por clientes</em></div>
+          <div><small>Pacotes ativos</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.activePackages}</strong><em>em uso por clientes</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="blue">
           <span><Gift size={18} /></span>
-          <div><small>Créditos disponíveis</small><strong>{summary.credits.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</strong><em>saldo total ativo</em></div>
+          <div><small>Créditos disponíveis</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.credits.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</strong><em>saldo total ativo</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="amber">
           <span><CalendarDays size={18} /></span>
-          <div><small>Vencem em 7 dias</small><strong>{summary.expiring}</strong><em>pacotes para acompanhar</em></div>
+          <div><small>Vencem em 7 dias</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.expiring}</strong><em>pacotes para acompanhar</em></div>
         </article>
       </section>
 
       <section className="panel table-panel">
         <div className="package-toolbar">
           <div className="segmented package-view-toggle">
-            <button type="button" className={tab === "CLIENTES" ? "is-active" : ""} onClick={() => switchTab("CLIENTES")}>
+            <button type="button" className={tab === "CLIENTES" ? "is-active" : ""} aria-pressed={tab==="CLIENTES"} onClick={() => switchTab("CLIENTES")}>
               <TicketCheck size={14} /> Pacotes de clientes
             </button>
-            <button type="button" className={tab === "MODELOS" ? "is-active" : ""} onClick={() => switchTab("MODELOS")}>
+            <button type="button" className={tab === "MODELOS" ? "is-active" : ""} aria-pressed={tab==="MODELOS"} onClick={() => switchTab("MODELOS")}>
               <PackageOpen size={14} /> Modelos
             </button>
           </div>
@@ -622,13 +626,14 @@ export default function PackagesPage() {
           <label className="search-box package-search">
             <Search size={18} />
             <input
+              aria-label="Buscar pacotes"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={tab === "MODELOS" ? "Buscar modelo..." : "Buscar pacote, cliente ou pet..."}
             />
           </label>
 
-          <select className="compact-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <select className="compact-select" aria-label="Filtrar por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             <option value="TODOS">Todos</option>
             {tab === "MODELOS" ? (
               <>
@@ -646,7 +651,7 @@ export default function PackagesPage() {
           </select>
         </div>
 
-        {tab === "MODELOS" ? (
+        {(tab==="MODELOS"?modelsQuery:packagesQuery).isError?<div className="grooming-inline-error"><InlineNotice tone="error">Não foi possível carregar os pacotes. <button type="button" className="text-button" onClick={()=>(tab==="MODELOS"?modelsQuery:packagesQuery).refetch()}>Tentar novamente</button></InlineNotice></div>:tab === "MODELOS" ? (
           modelsQuery.isLoading ? (
             <div className="loading-state">Carregando modelos...</div>
           ) : filteredModels.length === 0 ? (
@@ -779,6 +784,7 @@ export default function PackagesPage() {
       </section>
 
       <Modal
+        icon={PackageOpen}
         open={modelModal}
         onClose={closeModel}
         title={editingModel ? "Editar modelo de pacote" : "Novo modelo de pacote"}
@@ -796,7 +802,7 @@ export default function PackagesPage() {
         <form id="package-model-form" className="form-stack" onSubmit={submitModel}>
           <InlineNotice tone="error">{modelError}</InlineNotice>
           <div className="form-section">
-            <div className="form-section__heading"><strong>Identificação</strong><span>Nome, tipo e disponibilidade do pacote.</span></div>
+            <div className="form-section__heading"><strong><ClipboardList size={18}/> Identificação</strong><span>Nome, tipo e disponibilidade do pacote.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Nome" className="form-field--wide">
                 <input className="form-control" value={modelForm.nome} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, nome: value })); }} placeholder="Ex.: Pacote Mensal 4 Banhos" />
@@ -817,7 +823,7 @@ export default function PackagesPage() {
           </div>
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Vigência e validade</strong><span>Controle quando o modelo pode ser vendido e por quanto tempo o cliente poderá utilizar os créditos.</span></div>
+            <div className="form-section__heading"><strong><CalendarDays size={18}/> Vigência e validade</strong><span>Controle quando o modelo pode ser vendido e por quanto tempo o cliente poderá utilizar os créditos.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Validade após compra" hint="Quantidade de dias. Deixe vazio para não calcular vencimento automaticamente.">
                 <input className="form-control" type="number" min="1" value={modelForm.validadeDias} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, validadeDias: value })); }} />
@@ -855,6 +861,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={ShoppingBag}
         open={saleModal}
         onClose={() => !saleMutation.isPending && setSaleModal(false)}
         title="Novo pacote de cliente"
@@ -878,7 +885,7 @@ export default function PackagesPage() {
           </div>
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
+            <div className="form-section__heading"><strong><UserRound size={18}/> Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Cliente">
                 <select className="form-control" value={saleForm.clienteId} onChange={(e) => { const value = e.currentTarget.value; setSaleForm((f) => ({ ...f, clienteId: value, petId: "" })); }}>
@@ -897,7 +904,7 @@ export default function PackagesPage() {
 
           {saleForm.modo === "MODELO" ? (
             <div className="form-section">
-              <div className="form-section__heading"><strong>Modelo</strong><span>Os créditos serão copiados do modelo escolhido.</span></div>
+              <div className="form-section__heading"><strong><PackageOpen size={18}/> Modelo</strong><span>Os créditos serão copiados do modelo escolhido.</span></div>
               <PackageModelPicker models={models} selectedId={saleForm.modeloId} onSelect={selectModelForSale} />
               {selectedSaleModel ? (
                 <div className="package-model-preview">
@@ -913,7 +920,7 @@ export default function PackagesPage() {
             </div>
           ) : (
             <div className="form-section">
-              <div className="form-section__heading"><strong>Pacote personalizado</strong><span>Este pacote existirá apenas para o cliente selecionado.</span></div>
+              <div className="form-section__heading"><strong><Gift size={18}/> Pacote personalizado</strong><span>Este pacote existirá apenas para o cliente selecionado.</span></div>
               <div className="form-grid form-grid--2">
                 <FormField label="Nome">
                   <input className="form-control" value={saleForm.nome} onChange={(e) => updateSale("nome", e.target.value)} placeholder="Ex.: Pacote especial do Thor" />
@@ -927,7 +934,7 @@ export default function PackagesPage() {
           )}
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Validade e condições</strong><span>O cadastro cria os créditos do pacote. Registre o recebimento no PDV do CNPJ responsável.</span></div>
+            <div className="form-section__heading"><strong><CalendarDays size={18}/> Validade e condições</strong><span>O cadastro cria os créditos do pacote. Registre o recebimento no PDV do CNPJ responsável.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Início da validade">
                 <input className="form-control" type="date" value={saleForm.inicioValidade} onChange={(e) => updateSale("inicioValidade", e.target.value)} />
@@ -947,6 +954,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={Gift}
         open={detailModal}
         onClose={() => { setDetailModal(false); setDetailId(null); }}
         title={detail?.nome || "Detalhes do pacote"}
@@ -984,7 +992,7 @@ export default function PackagesPage() {
             </div>
 
             <div className="package-detail__section">
-              <div className="form-section__heading"><strong>Créditos</strong><span>Saldo e consumo por produto ou serviço.</span></div>
+              <div className="form-section__heading"><strong><TicketCheck size={18}/> Créditos</strong><span>Saldo e consumo por produto ou serviço.</span></div>
               <div className="package-detail-items">
                 {(detail.itens || []).map((item) => {
                   const total = n(item.quantidadeTotal);
@@ -1005,7 +1013,7 @@ export default function PackagesPage() {
             </div>
 
             <div className="package-detail__section">
-              <div className="form-section__heading"><strong>Histórico de consumo</strong><span>Cada utilização fica registrada com data, pet e operador.</span></div>
+              <div className="form-section__heading"><strong><History size={18}/> Histórico de consumo</strong><span>Cada utilização fica registrada com data, pet e operador.</span></div>
               <div className="package-consumption-history">
                 {(detail.itens || []).flatMap((item) => (item.consumos || []).map((consumo) => ({ ...consumo, itemName: item.itemCatalogo?.nome })))
                   .sort((a, b) => new Date(b.consumidoEm) - new Date(a.consumidoEm))
@@ -1026,6 +1034,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={TicketCheck}
         open={consumeModal}
         onClose={() => !consumeMutation.isPending && setConsumeModal(false)}
         title="Consumir crédito"
@@ -1069,3 +1078,4 @@ export default function PackagesPage() {
     </div>
   );
 }
+
