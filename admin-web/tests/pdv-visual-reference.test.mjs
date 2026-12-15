@@ -154,7 +154,7 @@ test("finalização exige confirmação explícita e confere snapshot ordenado",
 });
 
 test("refinamento visual da revisão exibe tutor, pets, empresas e itens sem ações de edição",()=>{
- const review=page.slice(page.indexOf('<Modal open={Boolean(reviewedCommand)'),page.indexOf('{modalCheckout&&<UnifiedCommandCheckoutModal'));
+ const review=page.slice(page.indexOf('<Modal open={Boolean(reviewedCommand)'),page.indexOf('<Modal open={Boolean(resumeOrder)}'));
  for(const marker of ["pdv-review-hero","pdv-review-metrics","reviewPets.join","reviewItems.map","reviewCompanyTotals.entries","formatCurrency(reviewTotal)","Voltar e editar","Ir para pagamento"])assert.ok(review.includes(marker),marker);
  assert.doesNotMatch(review,/<input|<select|addCommandItemMutation|removeCommandItemMutation/);
  assert.match(css,/\.pdv-review-totals \.pdv-modal-total/);
