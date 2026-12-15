@@ -140,7 +140,7 @@ export async function statusOrdem(req, res, next) {
   try {
     const dados = parse(statusOrdemSchema, req.body, res); if (!dados) return;
     const ordem = await service.atualizarStatusOrdem({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId:req.usuario.id, id: req.params.id, dados });
-    await auditar(req, "ALTERAR_STATUS_OS_BANHO_TOSA", "OrdemServicoBanhoTosa", ordem.id, dados);
+    await auditar(req, dados.status==="CANCELADO"?"CANCELAR_OS_BANHO_TOSA":"ALTERAR_STATUS_OS_BANHO_TOSA", "OrdemServicoBanhoTosa", ordem.id, dados);
     res.json({ success: true, ordem });
   } catch (error) { mapError(error, res, next); }
 }
