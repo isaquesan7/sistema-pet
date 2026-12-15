@@ -29,6 +29,8 @@ function knownError(error, res, next) {
     CAPACIDADE_NAO_CONFIGURADA:[409,"Agendamento indisponível no momento."],CAPACIDADE_EQUIPE_INSUFICIENTE:[409,"Não há profissional disponível."],SERVICO_SEM_CAPACIDADE:[409,"Serviço indisponível para agendamento."],CAPACIDADE_BANHEIRAS:[409,"Não há vaga neste horário."],CAPACIDADE_MESAS:[409,"Não há vaga neste horário."],PET_HORARIO_OCUPADO:[409,"Este pet já possui agendamento nesse horário."],PERIODO_INVALIDO:[400,"Horário inválido."],
     PERIODO_INVALIDO: [400, "Período inválido."],
     AGENDAMENTO_NAO_ENCONTRADO: [404, "Agendamento não encontrado."],
+    COMANDA_VINCULO_INDISPONIVEL: [409, "A comanda exige revisão pela empresa antes do cancelamento."],
+    AGENDAMENTO_JA_CHECKIN: [409, "O atendimento já foi iniciado."],
     AGENDAMENTO_NAO_CANCELAVEL: [409, "Este agendamento não pode mais ser cancelado pelo portal."],
     CANCELAMENTO_EXIGE_REEMBOLSO: [409, "Este agendamento já foi pago. O cancelamento exige análise de reembolso pela empresa."],
     TRANSACAO_NAO_ENCONTRADA: [404, "Transação não encontrada."],
