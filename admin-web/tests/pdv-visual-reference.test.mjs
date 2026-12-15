@@ -196,7 +196,7 @@ test("cabeçalho e CTA compactos; modais retêm scroll/foco e ações destrutiva
 
 import {formsFromSavedPreparation} from "../src/lib/unifiedModalCheckout.js";
 test("retomada de comanda utiliza modal de leitura e reserva existente, sem catálogo",()=>{
- assert.match(page,/onOpenDraft=\{draft=>\{setCheckoutNotice\("");resumeMutation.reset\(\);setResumeOrder\(draft\)/);
+ assert.ok(page.includes('onOpenDraft={draft=>{setCheckoutNotice("");resumeMutation.reset();setResumeOrder(draft)'));
  const resume=page.slice(page.indexOf("const resumeOrderQuery="),page.indexOf("const resumeMutation="));
  assert.doesNotMatch(resume,/api.post|api.put/);
  assert.match(resume,/preparacao-execucao/);
