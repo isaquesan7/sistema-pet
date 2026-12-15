@@ -471,3 +471,12 @@
 .pdv-page .pdv-command-unified-checkout>strong,.pdv-page .pdv-command-unified-checkout>small,.pdv-page .pdv-command-unified-companies>div>span{display:flex;align-items:center;gap:7px}
 .pdv-page .pdv-command-unified-action{min-height:44px!important;padding:9px 12px!important;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px!important;line-height:1.25}
 @media(max-width:620px){.pdv-page .pdv-command-back{width:100%}.pdv-page .pdv-command-title-row h2{font-size:20px}}
+
+/* Patch 5B: completed sale and reversal in the same dialog. */
+.pdv-page .pdv-closed-reversed{background:#fee2e2;color:#991b1b}
+.pdv-page .pdv-reversal-button{border:1px solid #fecaca;background:#fff5f5;color:#b91c1c}
+.pdv-page .pdv-reversal-primary{background:#b91c1c;color:#fff}
+.pdv-page .pdv-reversal-primary:hover:not(:disabled){background:#991b1b}
+.pdv-page .pdv-reversal-form{display:grid;gap:12px;padding:16px;border:1px solid #fecaca;border-radius:13px;background:#fffafa}
+.pdv-page .pdv-reversal-form h3{display:flex;align-items:center;gap:8px;margin:0;color:#991b1b}
+.pdv-page .pdv-reversal-form label:not(.pdv-modal-confirm){display:grid;gap:6px;font-size:13px;font-weight:650;color:#334155}
