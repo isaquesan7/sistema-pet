@@ -603,6 +603,19 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await request("POST","/api/banho-tosa/agenda",409,{...laterBody,petId:thirdPetCapacity.id,profissionalId:employee2.id},auth,service);
  const trimBooking=(await request("POST","/api/banho-tosa/agenda",201,{...laterBody,petId:thirdPetCapacity.id,profissionalId:null,itens:[{itemCatalogoId:trimId,quantidade:1}]},auth,service)).agendamento;
  assert.equal(trimBooking.profissionalId,employee2.id);
+ // Cancel an existing booking without deleting history or altering billing.
+ async function patchBooking(id,status,body,selectedCompany=service,token=auth){const response=await fetch(base+"/api/banho-tosa/agenda/"+id,{method:"PATCH",headers:{authorization:"Bearer "+token,"x-empresa-id":selectedCompany,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result;}
+ await patchBooking(os.agendamentoId||agenda.id,409,{status:"CANCELADO"});
+ const canceledBooking=(await patchBooking(secondBooking.id,200,{status:"CANCELADO"})).agendamento;
+ assert.equal(canceledBooking.status,"CANCELADO");assert.equal(canceledBooking.profissionalId,employee2.id);assert.equal(canceledBooking.itens.length,1);
+ await patchBooking(secondBooking.id,409,{status:"CONFIRMADO"});
+ await request("POST","/api/banho-tosa/agenda/"+secondBooking.id+"/checkin",409,{},auth,service);
+ // Earlier bath/tosa skills changed, so reuse the exact canceled slot with a trim.
+ const reused=(await request("POST","/api/banho-tosa/agenda",201,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:employee2.id,itens:[{itemCatalogoId:trimId,quantidade:1}]},auth,service)).agendamento;
+ assert.equal(reused.profissionalId,employee2.id);assert.notEqual(reused.id,secondBooking.id);
+ await prisma.agendamentoBanhoTosa.update({where:{id:reused.id},data:{pagamentoConfirmadoEm:new Date()}});
+ await patchBooking(reused.id,409,{status:"CANCELADO"});
+ assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:reused.id}})).status,"CONFIRMADO");
  for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;

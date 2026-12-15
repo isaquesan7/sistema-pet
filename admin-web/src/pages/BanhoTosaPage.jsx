@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bath,
   CalendarDays,
+  CalendarX,
   Camera,
   CheckCircle2,
   Clock3,
@@ -107,6 +108,9 @@ export default function BanhoTosaPage() {
   const [date, setDate] = useState(localDate());
   const [appointmentOpen, setAppointmentOpen] = useState(false);
   const [capacityOpen,setCapacityOpen]=useState(false);
+  const [cancelAppointment,setCancelAppointment]=useState(null);
+  const [cancelError,setCancelError]=useState("");
+  const cancelLock=useRef(false);
   const [appointmentForm, setAppointmentForm] = useState({ ...blankAppointment });
   const [detailId, setDetailId] = useState(null);
   const [checkinAppointment, setCheckinAppointment] = useState(null);
@@ -190,10 +194,17 @@ export default function BanhoTosaPage() {
   });
 
   const agendaActionMutation = useMutation({
+    retry:false,
     mutationFn: async ({ id, payload }) => (await api.patch(`/banho-tosa/agenda/${id}`, payload)).data,
-    onSuccess: refresh,
+    onSuccess: async()=>{await refresh();setError("");},
     onError: (e) => setError(getApiErrorMessage(e)),
   });
+  const cancelMutation=useMutation({retry:false,mutationFn:async target=>{
+    if(!canSchedule||target.companyId!==selectedCompany?.id||target.orgId!==selectedOrganization?.id)throw Error("Confira a empresa selecionada antes de cancelar.");
+    return (await api.patch(`/banho-tosa/agenda/${target.id}`,{status:"CANCELADO"})).data.agendamento;
+  },onSuccess:async()=>{await refresh();setCancelAppointment(null);setCancelError("");setError("");},onError:e=>setCancelError(getApiErrorMessage(e)),onSettled:()=>{cancelLock.current=false;}});
+  function confirmCancel(){if(cancelLock.current||!cancelAppointment||!canSchedule)return;cancelLock.current=true;cancelMutation.mutate(cancelAppointment);}
+  const canCancelBooking=a=>!a.ordem&&["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(a.status);
 
   const checkinBillable=checkinItems.some(i=>!i.pacoteClienteItemId);
   const checkinOptions=useServiceCommandOptions({enabled:Boolean(checkinAppointment&&checkinBillable),clienteId:checkinAppointment?.clienteId,value:checkinBillable?checkinComandaId:""});
@@ -317,10 +328,10 @@ export default function BanhoTosaPage() {
                   <div className="grooming-service-tags">{a.itens.map((i) => <span key={i.id}>{i.itemCatalogo.nome}</span>)}</div>
                 </div>
                 <div className="grooming-professional"><UserRound size={14} /><span>{a.profissional?.nome || "Sem profissional"}</span></div>
-                <span className="badge badge--muted">{appointmentLabels[a.status] || a.status}</span>
+                <span className={`badge ${a.status==="CANCELADO"?"badge--danger":"badge--muted"}`}>{appointmentLabels[a.status] || a.status}</span>
                 <div className="grooming-row-actions">
                   {!a.ordem && !["CANCELADO", "FALTOU", "CONCLUIDO"].includes(a.status) ? <button className="secondary-button" type="button" onClick={() => openCheckin(a)} disabled={!canManage}>Check-in</button> : null}
-                  {!a.ordem && !["CANCELADO", "FALTOU", "CONCLUIDO"].includes(a.status) ? <button className="text-button" type="button" onClick={() => agendaActionMutation.mutate({ id: a.id, payload: { status: "FALTOU" } })}>Faltou</button> : null}
+                  {canCancelBooking(a)&&canSchedule?<><button className="text-button" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={() => agendaActionMutation.mutate({ id: a.id, payload: { status: "FALTOU" } })}>Faltou</button><button className="pv-cancel-booking" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={()=>{setCancelError("");setCancelAppointment({id:a.id,pet:a.pet.nome,tutor:a.cliente.nome,inicio:a.inicio,fim:a.fim,companyId:selectedCompany?.id,orgId:selectedOrganization?.id});}}><CalendarX size={15}/> Cancelar</button></>:null}
                 </div>
               </article>
             ))}
@@ -348,6 +359,11 @@ export default function BanhoTosaPage() {
         )}
       </section>
 
+      <Modal open={Boolean(cancelAppointment)} title="Cancelar agendamento" subtitle="Confirme o cancelamento antes de liberar o horário." onClose={()=>{if(!cancelMutation.isPending){setCancelAppointment(null);setCancelError("");}}} footer={<><button type="button" className="secondary-button" disabled={cancelMutation.isPending} onClick={()=>setCancelAppointment(null)}>Voltar</button><button type="button" className="pv-cancel-booking pv-cancel-booking--confirm" disabled={cancelMutation.isPending||!canSchedule} onClick={confirmCancel}>{cancelMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></>}>
+        {cancelError&&<InlineNotice variant="error">{cancelError}</InlineNotice>}
+        {cancelAppointment&&<div className="pv-cancel-booking-summary"><CalendarX size={22}/><div><strong>{cancelAppointment.pet}</strong><span>{cancelAppointment.tutor}</span><span>{formatDateTime(cancelAppointment.inicio)} · até {formatTime(cancelAppointment.fim)}</span></div></div>}
+        <p>O agendamento ficará no histórico como Cancelado e a vaga será liberada. Nenhum estorno financeiro será executado automaticamente.</p>
+      </Modal>
       <Modal open={appointmentOpen} title="Novo agendamento" subtitle="Reserve o horário do pet e os serviços previstos." size="lg" onClose={() => setAppointmentOpen(false)} footer={<><button className="secondary-button" type="button" onClick={() => setAppointmentOpen(false)}>Cancelar</button><button className="primary-button" type="button" onClick={() => createAppointmentMutation.mutate()} disabled={createAppointmentMutation.isPending||!ready}>Salvar agendamento</button></>}>
         {error ? <InlineNotice variant="error">{error}</InlineNotice> : null}
         <div className="form-grid form-grid--2">
