@@ -48,6 +48,7 @@ function mapError(error, res, next) {
     ORDEM_NAO_ENCONTRADA: [404, "Ordem de serviço não encontrada."],
     TRANSICAO_STATUS_INVALIDA: [409, "Esta mudança de etapa não é permitida."],
     ORDEM_JA_FATURADA: [409, "A ordem possui item já faturado. Cancele/estorne a venda antes de cancelar a OS."],
+    RESERVA_PACOTE_DIVERGENTE: [409, "Mantenha o crédito vinculado ao agendamento no check-in."],
     CREDITO_PACOTE_INVALIDO: [409, "O crédito selecionado não pode ser usado neste serviço."],
     PACOTE_FORA_VIGENCIA: [409, "O pacote selecionado está fora da vigência."],
     SALDO_PACOTE_INSUFICIENTE: [409, "O pacote não possui saldo suficiente."],
@@ -137,7 +138,7 @@ export async function buscarOrdem(req, res, next) {
 export async function statusOrdem(req, res, next) {
   try {
     const dados = parse(statusOrdemSchema, req.body, res); if (!dados) return;
-    const ordem = await service.atualizarStatusOrdem({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, id: req.params.id, dados });
+    const ordem = await service.atualizarStatusOrdem({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId:req.usuario.id, id: req.params.id, dados });
     await auditar(req, "ALTERAR_STATUS_OS_BANHO_TOSA", "OrdemServicoBanhoTosa", ordem.id, dados);
     res.json({ success: true, ordem });
   } catch (error) { mapError(error, res, next); }
@@ -145,8 +146,8 @@ export async function statusOrdem(req, res, next) {
 
 export async function creditos(req, res, next) {
   try {
-    res.json({ success: true, dados: await service.listarCreditos({ organizacaoId: req.organizacao.id, empresaId: req.empresa.id, clienteId: req.query.clienteId, petId: req.query.petId }) });
-  } catch (error) { next(error); }
+    res.json({ success: true, dados: await service.listarCreditos({ organizacaoId: req.organizacao.id, empresaId: req.empresa.id, clienteId: req.query.clienteId, petId: req.query.petId, referencia:req.query.referencia }) });
+  } catch (error) { mapError(error,res,next); }
 }
 
 export async function buscarFicha(req, res, next) {
