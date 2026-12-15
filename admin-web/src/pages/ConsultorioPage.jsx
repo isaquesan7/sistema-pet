@@ -19,6 +19,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import ServiceCommandSelector,{useServiceCommandOptions} from "../components/ServiceCommandSelector.jsx";
 
 const statusLabels = {
   AGUARDANDO: "Aguardando",
@@ -65,6 +66,7 @@ function dayRange(value) {
 }
 
 const blankAttendance = {
+  comandaId: "",
   clienteId: "",
   petId: "",
   queixaPrincipal: "",
@@ -180,15 +182,23 @@ export default function ConsultorioPage() {
       queryClient.invalidateQueries({ queryKey: ["clinic-detail"] }),
       queryClient.invalidateQueries({ queryKey: ["pets"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-commands"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-command-detail"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-service-commands"] }),
     ]);
   };
 
+  const commandOptions=useServiceCommandOptions({enabled:createOpen,clienteId:attendanceForm.clienteId,value:attendanceForm.comandaId});
   const createMutation = useMutation({
-    mutationFn: async () => (await api.post("/consultorio/atendimentos", {
+    retry:false,
+    mutationFn: async () => {
+      if(!commandOptions.valid)throw Error("Confira a comanda selecionada.");
+      return (await api.post("/consultorio/atendimentos", {
       ...attendanceForm,
+      comandaId:attendanceForm.comandaId||null,
       peso: parseLocaleNumber(attendanceForm.peso),
       itemConsultaId: attendanceForm.itemConsultaId || null,
-    })).data.atendimento,
+    })).data.atendimento;},
     onSuccess: async (atendimento) => {
       await refreshClinic();
       setCreateOpen(false);
@@ -297,15 +307,16 @@ export default function ConsultorioPage() {
           </div>}
       </section>
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Novo atendimento" subtitle="Abra a ficha e, se desejar, já lance a consulta na comanda." size="lg" footer={<><button className="secondary-button" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="primary-button" disabled={createMutation.isPending} onClick={() => createMutation.mutate()}>{createMutation.isPending ? "Abrindo..." : "Abrir atendimento"}</button></>}>
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Novo atendimento" subtitle="Abra a ficha e, se desejar, já lance a consulta na comanda." size="lg" footer={<><button className="secondary-button" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="primary-button" disabled={createMutation.isPending||!commandOptions.valid} onClick={() => createMutation.mutate()}>{createMutation.isPending ? "Abrindo..." : "Abrir atendimento"}</button></>}>
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
         <div className="form-grid form-grid--2">
-          <FormField label="Tutor"><select className="form-control" value={attendanceForm.clienteId} onChange={(e) => setAttendanceForm((f) => ({ ...f, clienteId: e.target.value, petId: "" }))}><option value="">Selecione...</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
+          <FormField label="Tutor"><select className="form-control" value={attendanceForm.clienteId} onChange={(e) => setAttendanceForm((f) => ({ ...f, clienteId: e.target.value, petId: "",comandaId:"" }))}><option value="">Selecione...</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
           <FormField label="Pet"><select className="form-control" value={attendanceForm.petId} onChange={(e) => setAttendanceForm((f) => ({ ...f, petId: e.target.value }))} disabled={!attendanceForm.clienteId}><option value="">Selecione...</option>{selectedPets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}</select></FormField>
           <FormField label="Peso atual (kg)"><input className="form-control" type="number" step="0.01" min="0" value={attendanceForm.peso} onChange={(e) => setAttendanceForm((f) => ({ ...f, peso: e.target.value }))}/></FormField>
           <FormField label="Serviço de consulta"><select className="form-control" value={attendanceForm.itemConsultaId} onChange={(e) => setAttendanceForm((f) => ({ ...f, itemConsultaId: e.target.value }))}><option value="">Sem cobrança agora</option>{services.map((item) => <option key={item.id} value={item.id}>{item.nome} · {formatCurrency(item.precoVenda)}</option>)}</select></FormField>
           <FormField label="Queixa principal" className="form-field--span-2"><textarea className="form-control" rows="4" value={attendanceForm.queixaPrincipal} onChange={(e) => setAttendanceForm((f) => ({ ...f, queixaPrincipal: e.target.value }))}/></FormField>
         </div>
+        <ServiceCommandSelector clienteId={attendanceForm.clienteId} value={attendanceForm.comandaId} optionsState={commandOptions} disabled={createMutation.isPending} onChange={comandaId=>setAttendanceForm(f=>({...f,comandaId}))}/>
         <label className="check-card check-card--compact"><input type="checkbox" checked={attendanceForm.lancarComanda} onChange={(e) => setAttendanceForm((f) => ({ ...f, lancarComanda: e.target.checked }))}/><span><strong>Lançar consulta na comanda</strong><small>O PDV fará o recebimento posteriormente pelo CNPJ atual.</small></span></label>
       </Modal>
 

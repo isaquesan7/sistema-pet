@@ -35,6 +35,7 @@ export const agendamentoAtualizarSchema = z.object({
 });
 
 export const ordemDiretaSchema = z.object({
+  comandaId: z.string().trim().min(1).optional().nullable(),
   clienteId: z.string().min(1),
   petId: z.string().min(1),
   profissionalId: z.string().optional().nullable(),
@@ -44,6 +45,7 @@ export const ordemDiretaSchema = z.object({
 });
 
 export const checkinSchema = z.object({
+  comandaId: z.string().trim().min(1).optional().nullable(),
   profissionalId: z.string().optional().nullable(),
   previsaoSaida: z.string().optional().nullable(),
   observacoesEntrada: z.string().trim().optional().nullable(),

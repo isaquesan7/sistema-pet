@@ -22,6 +22,8 @@ function parse(schema, body, res) {
 function mapError(error, res, next) {
   if (error?.code === "P2028") return res.status(503).json({ success: false, message: "A operação demorou mais que o esperado. Tente novamente." });
   const mapa = {
+    COMANDA_VINCULO_SEM_ACESSO: [403, "Comanda indisponível para este tutor ou operador."],
+    COMANDA_VINCULO_INDISPONIVEL: [409, "Selecione uma comanda aberta e sem histórico financeiro."],
     CLIENTE_NAO_ENCONTRADO: [404, "Cliente não encontrado."],
     PET_NAO_ENCONTRADO: [404, "Pet não encontrado ou não pertence ao tutor selecionado."],
     PROFISSIONAL_NAO_ENCONTRADO: [404, "Profissional não encontrado nesta empresa."],

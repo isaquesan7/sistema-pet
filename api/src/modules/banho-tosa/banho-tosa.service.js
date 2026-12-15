@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 
 const ordemInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
@@ -125,21 +126,15 @@ async function validarConflito(tx, { empresaId, profissionalId, inicio, fim, ign
 }
 
 async function obterOuCriarComanda(tx, clienteId, empresaId) {
-  const aberta = await tx.comanda.findFirst({
-    where: { clienteId, rascunhoUnificado:false,status: { in: ["ABERTA", "PARCIALMENTE_FECHADA"] }, OR: [{empresaOrigemId:empresaId},{itens:{some:{empresaId}}}] },
-    orderBy: { createdAt: "desc" },
-  });
-  if (aberta) {
-    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${aberta.id} FOR UPDATE`;
-    const atual=await tx.comanda.findFirst({where:{id:aberta.id,clienteId,rascunhoUnificado:false,status:{in:["ABERTA","PARCIALMENTE_FECHADA"]}}});
-    if(atual)return atual;
-  }
+  // Sem escolha explícita, cada visita recebe sua própria comanda.
   const tutor=await tx.cliente.findUnique({where:{id:clienteId},select:{organizacaoId:true}});
   if(!tutor)throw new Error("CLIENTE_NAO_ENCONTRADO");
   return tx.comanda.create({ data: { organizacaoId:tutor.organizacaoId,empresaOrigemId:empresaId,clienteId, observacoes: "Comanda aberta pelo Banho e Tosa" } });
 }
 
 async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId }) {
+  // Serialize debits for the same credit before checking the available balance.
+  await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${pacoteClienteItemId} FOR UPDATE`;
   const credito = await tx.pacoteClienteItem.findFirst({
     where: {
       id: pacoteClienteItemId,
@@ -192,7 +187,7 @@ async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, cl
 
 async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId, clienteId, petId, itens }) {
   const preparados = await validarItensServico(tx, { empresaId, organizacaoId, itens });
-  let comanda = ordem.comandaId ? await tx.comanda.findUnique({ where: { id: ordem.comandaId } }) : null;
+  let comanda = ordem.comandaId ? await validarComandaServico(tx, { comandaId: ordem.comandaId, organizacaoId, clienteId, empresaId, usuarioId }) : null;
 
   for (const linha of preparados) {
     const viaPacote = Boolean(linha.pacoteClienteItemId);
@@ -392,10 +387,13 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
   await validarClientePet(tx, { organizacaoId, clienteId: dados.clienteId, petId: dados.petId });
   await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: dados.profissionalId });
 
+  if (dados.comandaId) await validarComandaServico(tx, { comandaId: dados.comandaId, organizacaoId, clienteId: dados.clienteId, empresaId, usuarioId });
+
   const ordem = await tx.ordemServicoBanhoTosa.create({
     data: {
       empresaId,
       agendamentoId: agendamento?.id || null,
+      comandaId: dados.comandaId || null,
       clienteId: dados.clienteId,
       petId: dados.petId,
       profissionalId: dados.profissionalId || null,
@@ -422,6 +420,7 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
 
 export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, id, dados }) {
   const ordemId = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "agendamentos_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const agendamento = await tx.agendamentoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { itens: true, ordem: true },
@@ -441,6 +440,7 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
       agendamento,
       dados: {
         clienteId: agendamento.clienteId,
+        comandaId: dados.comandaId || null,
         petId: agendamento.petId,
         profissionalId: dados.profissionalId || agendamento.profissionalId,
         previsaoSaida: dados.previsaoSaida,
@@ -496,6 +496,7 @@ const transicoes = {
 
 export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ordens_servico_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.ordemServicoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { agendamento: true },
@@ -503,7 +504,13 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
     if (!atual) throw new Error("ORDEM_NAO_ENCONTRADA");
     if (dados.status !== atual.status && !transicoes[atual.status]?.includes(dados.status)) throw new Error("TRANSICAO_STATUS_INVALIDA");
 
-    if (dados.status === "CANCELADO") {
+    if (dados.status === "CANCELADO" && atual.status !== "CANCELADO") {
+      // Same command lock as checkout/conversion; do not mutate its snapshot.
+      if(atual.comandaId){
+        await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${atual.comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+        const comanda=await tx.comanda.findFirst({where:{id:atual.comandaId,organizacaoId},select:{status:true,rascunhoUnificado:true}});
+        if(!comanda||comanda.rascunhoUnificado||comanda.status!=="ABERTA")throw Error("COMANDA_VINCULO_INDISPONIVEL");
+      }
       const itens = await tx.ordemServicoBanhoTosaItem.findMany({
         where: { ordemId: id },
         include: { comandaItem: true, pacoteClienteItem: { include: { pacoteCliente: true } } },
@@ -518,6 +525,7 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
         }
 
         if (item.viaPacote && item.pacoteClienteItemId) {
+          await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${item.pacoteClienteItemId} FOR UPDATE`;
           const consumo = await tx.consumoPacote.findFirst({
             where: { origemTipo: "BANHO_TOSA_OS_ITEM", origemId: item.id, pacoteClienteItemId: item.pacoteClienteItemId },
           });
