@@ -543,10 +543,11 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const packageRecord=await prisma.pacoteCliente.create({data:{organizacaoId:org,empresaId:service,clienteId:client,petId:pet.id,tipo:"FIXO",nome:"Pacote CI",valorPacote:10,inicioValidade:new Date("2020-01-01"),itens:{create:{itemCatalogoId:serviceId,quantidadeTotal:1}}},include:{itens:true}});
  const packageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
  assert.equal(packageOrder.comandaId,null);
- assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),0);
+ assert.equal(packageOrder.itens[0].creditoPendente,true);
  assert.equal(await prisma.comandaItem.count({where:{comandaId:visit.id,status:"ATIVO"}}),3);
  // Cancelling an unused/completed-never OS restores the credit once, not twice.
- assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageRecord.id}})).status,"ESGOTADO");
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageRecord.id}})).status,"ATIVO");
  for(let attempt=0;attempt<2;attempt++){
   await request("PATCH","/api/banho-tosa/ordens/"+packageOrder.id+"/status",200,{status:"CANCELADO"},auth,service);
   assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),0);
@@ -555,6 +556,8 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  }
  const reusedPackageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
  assert.equal(reusedPackageOrder.comandaId,null);
+ await request("PATCH","/api/banho-tosa/ordens/"+reusedPackageOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
+ await request("PATCH","/api/banho-tosa/ordens/"+reusedPackageOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
  process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
  process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ENABLED="1";
@@ -650,6 +653,29 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const expiredRead=(await request("GET","/api/pacotes/clientes/"+expiredPackage.id,200,null,auth,service)).pacote;
  assert.equal(expiredRead.status,"EXPIRADO");
  assert.equal(Number(expiredRead.itens[0].quantidadeConsumida),0);
+ const reservePack=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Reserva agenda CI",valorPacote:60,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:2}]},auth,service)).pacote;
+ const reserveId=reservePack.itens[0].id;
+ const reserveBody={...appointmentBody,inicio:new Date(Date.now()+345600000).toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:2,pacoteClienteItemId:reserveId}]};
+ const reservation=(await request("POST","/api/banho-tosa/agenda",201,reserveBody,auth,service)).agendamento;
+ assert.equal(reservation.itens[0].pacoteClienteItemId,reserveId);
+ async function reserveState(){return (await request("GET","/api/pacotes/clientes/"+reservePack.id,200,null,auth,service)).pacote.itens[0];}
+ let rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),0);assert.equal(rs.quantidadeReservada,2);assert.equal(rs.saldoDisponivel,0);
+ await request("POST","/api/pacotes/clientes/itens/"+reserveId+"/consumir",409,{petId:pet.id,quantidade:1},auth,service);
+ await request("POST","/api/banho-tosa/agenda",409,{...reserveBody,inicio:new Date(Date.now()+432000000).toISOString()},auth,service);
+ await request("POST","/api/banho-tosa/agenda/"+reservation.id+"/checkin",409,{itens:[{itemCatalogoId:serviceId,quantidade:2}]},auth,service);
+ await patchBooking(reservation.id,200,{status:"CANCELADO"});
+ rs=await reserveState();assert.equal(rs.saldoDisponivel,2);assert.equal(rs.quantidadeReservada,0);
+ const booked=(await request("POST","/api/banho-tosa/agenda",201,reserveBody,auth,service)).agendamento;
+ const reservedOrder=(await request("POST","/api/banho-tosa/agenda/"+booked.id+"/checkin",201,{},auth,service)).ordem;
+ assert.equal(reservedOrder.comandaId,null);assert.equal(reservedOrder.itens[0].creditoPendente,true);
+ rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),0);assert.equal(rs.quantidadeReservada,2);
+ await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
+ await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
+ rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),2);assert.equal(rs.quantidadeReservada,0);
+ assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:reserveId}}),1);
+ await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"ENTREGUE"},auth,service);
+ assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:booked.id}})).status,"CONCLUIDO");
+ assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:reserveId}}),1);
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;
  const wrongPet=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet CI"}});
@@ -657,6 +683,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const consumePath="/api/pacotes/clientes/itens/"+creditId+"/consumir";
  const debitRace=await Promise.all([concurrentPost(consumePath,{petId:pet.id,quantidade:1}),concurrentPost("/api/banho-tosa/ordens",{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:creditId}]})]);
  assert.equal(debitRace.filter(r=>r.status===201).length,1,JSON.stringify(debitRace));assert(debitRace.every(r=>[201,404,409].includes(r.status)));
+ if(debitRace[1].status===201){const direct=debitRace[1].body.ordem;assert.equal(direct.itens[0].creditoPendente,true);await request("PATCH","/api/banho-tosa/ordens/"+direct.id+"/status",200,{status:"FINALIZADO"},auth,service);}
  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:creditId}})).quantidadeConsumida),1);
  assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:creditId}}),1);
  assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).status,"ESGOTADO");
