@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../config/prisma.js";
+import {reservarCapacidade,lerCapacidade,candidatosCapacidade} from "../banho-tosa/capacidade-agenda.js";
 import { assinaturaBloqueada, verificarLimiteRecurso } from "../saas/saas.service.js";
 
 const CLIENT_ACCESS_EXPIRES = process.env.JWT_CLIENT_ACCESS_EXPIRES || "30m";
@@ -377,7 +378,9 @@ export async function blockedIntervals({ organizationId, kind, start, end }) {
       where: { empresaId: company.id, inicio: { lt: to }, fim: { gt: from }, status: { notIn: ["CANCELADO", "FALTOU"] } },
       select: { inicio: true, fim: true, status: true },
     });
-    const capacity = Math.max(1, await prisma.funcionario.count({ where: { organizacaoId: organizationId, status: { not: "DESLIGADO" }, empresas: { some: { empresaId: company.id, ativo: true } } } }));
+    const cfg=await lerCapacidade(prisma,{organizacaoId:organizationId,empresaId:company.id});
+    const candidates=await candidatosCapacidade(prisma,{organizacaoId:organizationId,empresaId:company.id});
+    const capacity=cfg?cfg.equipe.filter(e=>candidates.equipe.some(c=>c.id===e.id)).length:0;
     return { empresa: company, capacidade: capacity, bloqueios: appointments };
   }
   const appointments = await prisma.atendimentoClinico.findMany({
@@ -425,9 +428,7 @@ export async function scheduleGrooming({ account, petId, itemCatalogoIds, inicio
   const end = new Date(start.getTime() + duration * 60_000);
   if (start <= new Date()) throw new Error("HORARIO_INVALIDO");
 
-  const capacity = Math.max(1, await prisma.funcionario.count({ where: { organizacaoId: account.organizacaoId, status: { not: "DESLIGADO" }, empresas: { some: { empresaId: company.id, ativo: true } } } }));
-  const overlap = await prisma.agendamentoBanhoTosa.count({ where: { empresaId: company.id, inicio: { lt: end }, fim: { gt: start }, status: { notIn: ["CANCELADO", "FALTOU"] } } });
-  if (overlap >= capacity) throw new Error("HORARIO_INDISPONIVEL");
+
 
   const expiresAt = new Date(Date.now() + RESERVA_MINUTOS * 60_000);
   const total = items.reduce((sum, item) => sum + money(item.precoVenda), 0);
@@ -436,9 +437,10 @@ export async function scheduleGrooming({ account, petId, itemCatalogoIds, inicio
   if (provider !== "DESENVOLVIMENTO") throw new Error("GATEWAY_PAGAMENTO_NAO_IMPLEMENTADO");
 
   return prisma.$transaction(async (tx) => {
+    const profissionalId=await reservarCapacidade(tx,{organizacaoId:account.organizacaoId,empresaId:company.id,petId,inicio:start,fim:end,itemIds:items.map(i=>i.id)});
     const appointment = await tx.agendamentoBanhoTosa.create({
       data: {
-        empresaId: company.id, clienteId: account.clienteId, petId, inicio: start, fim: end, origem: "APP", status: "AGUARDANDO_PAGAMENTO",
+        empresaId: company.id, clienteId: account.clienteId, petId, profissionalId,inicio: start, fim: end, origem: "APP", status: "AGUARDANDO_PAGAMENTO",
         reservaExpiraEm: expiresAt, observacoesCliente: text(notes),
         itens: { create: items.map((item) => ({ itemCatalogoId: item.id, quantidade: 1, valorUnitario: item.precoVenda })) },
       },
