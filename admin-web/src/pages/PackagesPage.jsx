@@ -496,7 +496,7 @@ export default function PackagesPage() {
   }
 
   const consumeClient = clients.find((client) => client.id === consumePackage?.cliente?.id);
-  const consumePets = consumeClient?.pets || [];
+  const consumePets = (consumeClient?.pets || []).filter(pet=>!consumePackage?.pet?.id||pet.id===consumePackage.pet.id);
   const consumeItem = consumePackage?.itens?.find((item) => item.id === consumeForm.itemId);
   const consumeRemaining = consumeItem
     ? Math.max(0, n(consumeItem.quantidadeTotal) - n(consumeItem.quantidadeConsumida))
@@ -887,7 +887,7 @@ export default function PackagesPage() {
           )}
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Validade e condições</strong><span>O pagamento será integrado ao PDV em uma fase posterior; aqui criamos o contrato de créditos.</span></div>
+            <div className="form-section__heading"><strong>Validade e condições</strong><span>O cadastro cria os créditos do pacote. Registre o recebimento no PDV do CNPJ responsável.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Início da validade">
                 <input className="form-control" type="date" value={saleForm.inicioValidade} onChange={(e) => updateSale("inicioValidade", e.target.value)} />
@@ -1015,7 +1015,7 @@ export default function PackagesPage() {
               <input className="form-control" type="number" min="0.001" max={consumeRemaining || undefined} step="0.001" value={consumeForm.quantidade} onChange={(e) => setConsumeForm((f) => ({ ...f, quantidade: e.target.value }))} />
             </FormField>
             <FormField label="Pet">
-              <select className="form-control" value={consumeForm.petId} onChange={(e) => setConsumeForm((f) => ({ ...f, petId: e.target.value }))}>
+              <select className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => setConsumeForm((f) => ({ ...f, petId: e.target.value }))}>
                 <option value="">Não informar</option>
                 {consumePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
               </select>
