@@ -421,7 +421,7 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
     clienteId: dados.clienteId,
     petId: dados.petId,
     itens: dados.itens,
-    diferirCredito: Boolean(agendamento),
+    diferirCredito: true,
   });
 
   if (agendamento) {
