@@ -277,6 +277,10 @@ export default function PdvPage() {
   const [modalCheckout,setModalCheckout]=useState(null);
   const [resumeOrder,setResumeOrder]=useState(null);
   const [cancelUnpaid,setCancelUnpaid]=useState(false);
+  const [cancelOrdinary,setCancelOrdinary]=useState(null);
+  const [cancelOrdinaryReason,setCancelOrdinaryReason]=useState("Desistência do cliente");
+  const [cancelOrdinaryConfirmed,setCancelOrdinaryConfirmed]=useState(false);
+  const cancelOrdinaryLock=useRef(false);
   const [cancelUnpaidReason,setCancelUnpaidReason]=useState("Desistência do cliente");
   const [cancelUnpaidConfirmed,setCancelUnpaidConfirmed]=useState(false);
   const cancelUnpaidLock=useRef(false);
@@ -308,7 +312,7 @@ export default function PdvPage() {
     const keepOrder=Boolean(nextOrganizationId)&&previousOrganizationIdRef.current===nextOrganizationId
       &&Boolean(selectedCompany?.id)&&hasPermission("pdv.acessar");
     previousOrganizationIdRef.current=nextOrganizationId;
-    setReviewedCommand(null);setModalCheckout(null);setResumeOrder(null);setCancelUnpaid(false);setCancelUnpaidConfirmed(false);setCheckoutNotice("");reviewLock.current=false;
+    setReviewedCommand(null);setModalCheckout(null);setResumeOrder(null);setCancelUnpaid(false);setCancelUnpaidConfirmed(false);setCancelOrdinary(null);setCancelOrdinaryConfirmed(false);setCheckoutNotice("");reviewLock.current=false;
     setCart([]);setClientId("");setClientSearch("");setSaleDiscount(0);setSaleAddition(0);
     setPayments([{forma:"PIX",valor:0,parcelas:1}]);setSaleError("");setIndividualFallback(false);
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
@@ -737,6 +741,20 @@ export default function PdvPage() {
     onSettled:()=>{cancelUnpaidLock.current=false;}
   });
   function confirmCancelUnpaid(){if(cancelUnpaidLock.current||resumeLock.current||cancelUnpaidMutation.isError||!canCancelUnpaid||!cancelUnpaidConfirmed)return;cancelUnpaidLock.current=true;cancelUnpaidMutation.mutate();}
+  const canCancelOrdinary=Boolean(canCancel&&commandDetail?.status==="ABERTA"&&!commandDetailQuery.isFetching&&!commandDetailQuery.isError&&!(commandDetail.vendas||[]).length&&activeCommandItems.every(i=>i.status==="ATIVO"));
+  const cancelOrdinaryMutation=useMutation({retry:false,mutationFn:async()=>{
+    const snapshot=cancelOrdinary;
+    if(!snapshot||!cancelOrdinaryConfirmed||cancelOrdinaryReason.trim().length<5||cancelOrdinaryReason.trim().length>250||getSelectedCompanyId()!==snapshot.companyId)throw Error("Confira a comanda antes de cancelar.");
+    const result=(await api.post(`/pdv/comandas/${snapshot.id}/cancelar`,{versao:snapshot.versao,atualizadaEm:snapshot.atualizadaEm,itensAtivos:snapshot.itensAtivos,motivo:cancelOrdinaryReason.trim(),confirmouSemPagamento:true})).data.dados;
+    if(result?.id!==snapshot.id||result.status!=="CANCELADA")throw Error("Cancelamento não confirmado. Consulte a central.");
+    return result;
+  },onSuccess:()=>{setCancelOrdinary(null);setCommandDetailId(null);setCommandPetId("");setCommandCloseError("");invalidatePdv();},onError:()=>{invalidatePdv();},onSettled:()=>{cancelOrdinaryLock.current=false;}});
+  function openCancelOrdinary(){
+    if(!canCancelOrdinary||cancelOrdinaryLock.current)return;
+    cancelOrdinaryMutation.reset();setCancelOrdinaryReason("Desistência do cliente");setCancelOrdinaryConfirmed(false);
+    setCancelOrdinary({id:commandDetail.id,numero:commandDetail.numero,cliente:commandDetail.cliente?.nome,versao:commandDetail.versaoRascunho,atualizadaEm:commandDetail.updatedAt,itensAtivos:activeCommandItems.map(i=>i.id),total:commandCompanyVisibleTotal,companyId:selectedCompany?.id});
+  }
+  function confirmCancelOrdinary(){if(cancelOrdinaryLock.current||cancelOrdinaryMutation.isError||!cancelOrdinaryConfirmed)return;cancelOrdinaryLock.current=true;cancelOrdinaryMutation.mutate();}
   const cancelSaleMutation = useMutation({
     mutationFn: async () => (await api.post(`/pdv/vendas/${cancelSale.id}/cancelar`, { motivo: cancelReason })).data,
     onSuccess: () => {
@@ -1055,7 +1073,7 @@ export default function PdvPage() {
           <div className="pdv-command-heading"><small><ClipboardList size={14}/> COMANDA / ATENDIMENTO</small><div className="pdv-command-title-row"><h2>{commandDetail?`Comanda #${commandDetail.numero}`:"Carregando comanda..."}</h2>
           {commandDetail&&<span className={`pdv-order-status pdv-command-status--${commandDetail.status.toLowerCase()}`}>{commandStatusLabel(commandDetail.status)}</span>}</div>
           <p><UserRound size={14}/> {commandDetail?.cliente?.nome||"Consumidor não identificado"} <span>·</span> <Store size={14}/> {selectedCompany?.nomeFantasia||"Empresa atual"}</p></div>
-          <button className="ghost-button pdv-command-back" type="button" onClick={()=>{setCommandDetailId(null);setCommandPetId("");invalidatePdv();}}><ArrowLeft size={17}/> Voltar às comandas</button>
+          <div className="pdv-command-header-actions">{canCancelOrdinary&&<button className="ghost-button pdv-delete-action pdv-reversal-button pdv-command-cancel" type="button" onClick={openCancelOrdinary}><XCircle size={17}/> Cancelar comanda</button>}<button className="ghost-button pdv-command-back" type="button" onClick={()=>{setCommandDetailId(null);setCommandPetId("");invalidatePdv();}}><ArrowLeft size={17}/> Voltar às comandas</button></div>
         </div>
         {commandDetailQuery.isLoading?<div className="loading-state">Carregando comanda...</div>:
          commandDetailQuery.isError?<InlineNotice tone="error">Não foi possível consultar a comanda. Verifique seu acesso e tente voltar à central.</InlineNotice>:
@@ -1214,6 +1232,9 @@ export default function PdvPage() {
         {cancelUnpaid&&<section className="pdv-reversal-form"><h3><XCircle size={20}/> Cancelar comanda por desistência</h3><p>Nenhuma venda será criada. A comanda sairá das abertas e as reservas pendentes serão liberadas. Esta ação não realiza estorno nem devolução.</p><label>Motivo do cancelamento<textarea className="form-control" maxLength={250} rows={2} disabled={cancelUnpaidMutation.isPending} value={cancelUnpaidReason} onChange={e=>setCancelUnpaidReason(e.target.value)}/></label><label className="pdv-modal-confirm"><input type="checkbox" checked={cancelUnpaidConfirmed} disabled={cancelUnpaidMutation.isPending} onChange={e=>setCancelUnpaidConfirmed(e.target.checked)}/> Confirmo que nenhum valor foi recebido do cliente, inclusive fora do PointVet.</label></section>}
         {cancelUnpaidMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(cancelUnpaidMutation.error)} Atualize a central antes de tentar novamente.</InlineNotice>}
        </div>}
+      </Modal>
+      <Modal open={Boolean(cancelOrdinary)} title="Cancelar comanda" subtitle={cancelOrdinary?`Comanda #${cancelOrdinary.numero} · ${cancelOrdinary.cliente||"Consumidor não identificado"}`:""} onClose={()=>{if(!cancelOrdinaryLock.current)setCancelOrdinary(null);}} footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={cancelOrdinaryMutation.isPending} onClick={()=>setCancelOrdinary(null)}><ArrowLeft size={17}/> Voltar à comanda</button><button className="primary-button pdv-reversal-primary" type="button" disabled={!cancelOrdinaryConfirmed||cancelOrdinaryReason.trim().length<5||cancelOrdinaryMutation.isPending||cancelOrdinaryMutation.isError} onClick={confirmCancelOrdinary}><XCircle size={18}/> {cancelOrdinaryMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></div>}>
+       {cancelOrdinary&&<div className="pdv-review-polish"><section className="pdv-review-hero"><div className="pdv-review-hero__title"><span className="pdv-review-icon"><XCircle size={24}/></span><div><small>DESISTÊNCIA SEM PAGAMENTO</small><h3>Comanda #{cancelOrdinary.numero}</h3></div></div><div className="pdv-modal-total"><span>Valor da comanda</span><strong>{formatCurrency(cancelOrdinary.total)}</strong></div></section><section className="pdv-reversal-form"><p>A comanda será encerrada, sem venda, estorno ou movimentação financeira. Os registros de auditoria serão preservados.</p><label>Motivo<textarea className="form-control" rows={2} maxLength={250} value={cancelOrdinaryReason} disabled={cancelOrdinaryMutation.isPending} onChange={e=>setCancelOrdinaryReason(e.target.value)}/></label><label className="pdv-modal-confirm"><input type="checkbox" checked={cancelOrdinaryConfirmed} disabled={cancelOrdinaryMutation.isPending} onChange={e=>setCancelOrdinaryConfirmed(e.target.checked)}/> Confirmo que nenhum pagamento foi recebido do cliente, inclusive fora do PointVet.</label>{cancelOrdinaryMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(cancelOrdinaryMutation.error)} Atualize a comanda antes de tentar novamente.</InlineNotice>}</section></div>}
       </Modal>
       {quickRegistration&&commandDetailId&&<PdvQuickRegistration key={`${selectedOrganization?.id}:${selectedCompany?.id}:${commandDetailId}:${quickRegistration}`} kind={quickRegistration} tutor={commandClient} onClose={()=>setQuickRegistration(null)} onCreated={saved=>{if(quickRegistration==="CLIENT"){rememberClient(saved);setCommandAttachClientId(saved.id);}else if(commandClient){rememberPet(saved,commandClient.id);setCommandPetId(saved.id);}invalidatePdv();}}/>}
       {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}

@@ -40,3 +40,6 @@ Solicitado botão Cancelar comanda na modal Retomar pagamento para desistência.
 
 ## Patch 8A — atalhos de cadastro no PDV
 Redesign da abertura e identificação; cadastro rápido de cliente/pet reutiliza as mesmas modais e payloads das páginas originais, sem cadastro paralelo. Ícones, permissões de criação/visualização, pet fixo ao tutor, seleção automática do cadastro novo, vínculo da comanda existente explícito. Lista local preserva cadastro recém-criado fora dos 100 resultados e atualiza caches. Sem edição pelo atalho. Patch 8B: cancelamento seguro de comanda comum aberta, inclusive vazia, sem estorno. CI e aceite pendentes.
+
+## Patch 8B — cancelamento antes do pagamento
+Botão Cancelar comanda no cabeçalho da comanda ABERTA, inclusive sem tutor ou itens. Reutiliza núcleo transacional do Patch 7 com modo comum explícito pela rota, valida revisão temporal e IDs ativos, tenant, ACL de todos CNPJs, ausência de venda/recebimento e vínculo operacional. Mesmo lock nas mutações concorrentes de item/fechamento e na seleção automática legada do banho/tosa; não alterar #42. Sem estorno/migrations/financeiro; preserva auditoria. Testes de comanda vazia, mista, ACL, revisão e bloqueio de venda após cancelamento. CI e publicação API antes do admin pendentes.

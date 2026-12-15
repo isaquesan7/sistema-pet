@@ -281,17 +281,19 @@ export async function cancelarReservaFechamento({organizacaoId,usuarioId,empresa
 
 /** Desistência antes de qualquer recebimento. Não é estorno e não apaga
  * itens, auditoria nem reservas. Mesmo lock do fechamento manual. */
-export async function cancelarComandaUnificadaSemPagamento({organizacaoId,usuarioId,empresaId,id,versao,motivo,confirmouSemPagamento}){
+export async function cancelarComandaUnificadaSemPagamento(args){return cancelarComandaSemPagamento(args,true);}
+export async function cancelarComandaComumSemPagamento(args){return cancelarComandaSemPagamento(args,false);}
+async function cancelarComandaSemPagamento({organizacaoId,usuarioId,empresaId,id,versao,motivo,confirmouSemPagamento,atualizadaEm,itensAtivos},rascunhoUnificado){
  const reason=typeof motivo==="string"?motivo.trim():"";
- if(confirmouSemPagamento!==true||!Number.isSafeInteger(versao)||versao<1||reason.length<5||reason.length>250)
+ if(confirmouSemPagamento!==true||!Number.isSafeInteger(versao)||versao<1||reason.length<5||reason.length>250||(!rascunhoUnificado&&(!Number.isFinite(Date.parse(atualizadaEm))||!Array.isArray(itensAtivos)||itensAtivos.some(i=>typeof i!=="string")||new Set(itensAtivos).size!==itensAtivos.length)))
   throw Error("CANCELAMENTO_COMANDA_INVALIDO");
  return prisma.$transaction(async tx=>{
   const config=await tx.configuracaoOrganizacao.findUnique({where:{organizacaoId},select:{pdvUnificadoHabilitado:true}});
-  if(!config?.pdvUnificadoHabilitado)throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  if(rascunhoUnificado&&!config?.pdvUnificadoHabilitado)throw Error("CANCELAMENTO_SEM_PERMISSAO");
   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
-  const draft=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado:true},select:{
-   id:true,numero:true,status:true,versaoRascunho:true,empresaOrigemId:true,
-   itens:{select:{empresaId:true,status:true}},vendas:{select:{id:true}},
+  const draft=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado},select:{
+   id:true,numero:true,status:true,versaoRascunho:true,empresaOrigemId:true,updatedAt:true,
+   itens:{select:{id:true,empresaId:true,status:true}},vendas:{select:{id:true}},
    atendimentosClinicos:{select:{id:true},take:1},ordensBanhoTosa:{select:{id:true},take:1},
    conversaoOrcamentoPdv:{select:{id:true}},
    reservasFechamento:{select:{id:true,status:true,operacoes:{select:{
@@ -301,6 +303,8 @@ export async function cancelarComandaUnificadaSemPagamento({organizacaoId,usuari
   if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
   if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
   const empresas=new Set([empresaId,draft.empresaOrigemId,...draft.itens.map(i=>i.empresaId),...draft.reservasFechamento.flatMap(r=>r.operacoes.map(o=>o.empresaId))].filter(Boolean));
+  if(!draft.empresaOrigemId&&!draft.itens.length)throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  if(!config?.pdvUnificadoHabilitado&&[...empresas].some(e=>e!==empresaId))throw Error("CANCELAMENTO_SEM_PERMISSAO");
   const permitidos=new Set((await empresasAutorizadas({organizacaoId,usuarioId,empresaId},tx)).map(e=>e.id));
   const canceladores=await empresasComPermissao({organizacaoId,usuarioId,codigo:"pdv.cancelar_venda"},tx);
   if([...empresas].some(e=>!permitidos.has(e)||!canceladores.has(e)))throw Error("CANCELAMENTO_SEM_PERMISSAO");
@@ -313,6 +317,7 @@ export async function cancelarComandaUnificadaSemPagamento({organizacaoId,usuari
    if(previous)return {id,numero:draft.numero,status:"CANCELADA",reutilizada:true};
   }
   if(draft.status!=="ABERTA")throw Error("RASCUNHO_BLOQUEADO");
+  if(!rascunhoUnificado&&(draft.updatedAt.toISOString()!==new Date(atualizadaEm).toISOString()||JSON.stringify(draft.itens.filter(i=>i.status==="ATIVO").map(i=>i.id).sort())!==JSON.stringify([...itensAtivos].sort())))throw Error("RASCUNHO_DESATUALIZADO");
   const now=new Date(),reservas=draft.reservasFechamento.filter(r=>r.status==="RESERVADA").map(r=>r.id);
   if(reservas.length){
    await tx.criacaoPreparacaoUnificada.updateMany({where:{reservaId:{in:reservas},status:"PREPARADA"},data:{status:"INVALIDADA",invalidadaEm:now}});
@@ -320,7 +325,7 @@ export async function cancelarComandaUnificadaSemPagamento({organizacaoId,usuari
    await tx.reservaFechamentoUnificado.updateMany({where:{id:{in:reservas},status:"RESERVADA"},data:{status:"CANCELADA",canceladaEm:now,motivoCancelamento:reason,canceladoPorId:usuarioId}});
   }
   await tx.comandaItem.updateMany({where:{comandaId:id,status:"ATIVO"},data:{status:"CANCELADO"}});
-  const updated=await tx.comanda.updateMany({where:{id,organizacaoId,status:"ABERTA",versaoRascunho:versao},data:{status:"CANCELADA",fechadaEm:now}});
+  const updated=await tx.comanda.updateMany({where:{id,organizacaoId,rascunhoUnificado,status:"ABERTA",versaoRascunho:versao},data:{status:"CANCELADA",fechadaEm:now}});
   if(updated.count!==1)throw Error("RASCUNHO_DESATUALIZADO");
   await tx.auditoria.create({data:{organizacaoId,empresaId,usuarioId,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO",entidade:"Comanda",entidadeId:id,dadosAnteriores:{status:"ABERTA",versao},dadosNovos:{status:"CANCELADA",motivo:reason,confirmouSemPagamento:true,empresas:[...empresas],reservasCanceladas:reservas}}});
   return {id,numero:draft.numero,status:"CANCELADA",reutilizada:false};
