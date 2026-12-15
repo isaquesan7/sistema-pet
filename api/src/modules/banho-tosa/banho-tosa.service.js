@@ -1,6 +1,7 @@
 import prisma from "../../config/prisma.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {lockPacotePorItem} from "../pacotes/pacote-lock.js";
+import {reservarCapacidade,lockAgenda} from "./capacidade-agenda.js";
 
 const ordemInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
@@ -111,23 +112,6 @@ function calcularFim(inicio, itens) {
   return new Date(inicio.getTime() + Math.max(minutos, 30) * 60000);
 }
 
-async function validarConflito(tx, { empresaId, profissionalId, inicio, fim, ignorarId = null }) {
-  if (!profissionalId) return;
-  // Same professional cannot acquire two overlapping appointments concurrently.
-  await tx.$queryRaw`SELECT "id" FROM "funcionarios" WHERE "id"=${profissionalId} FOR UPDATE`;
-  const conflito = await tx.agendamentoBanhoTosa.findFirst({
-    where: {
-      empresaId,
-      profissionalId,
-      id: ignorarId ? { not: ignorarId } : undefined,
-      status: { notIn: ["CANCELADO", "FALTOU", "CONCLUIDO"] },
-      inicio: { lt: fim },
-      fim: { gt: inicio },
-    },
-    select: { id: true, inicio: true, fim: true },
-  });
-  if (conflito) throw new Error("HORARIO_INDISPONIVEL");
-}
 
 async function obterOuCriarComanda(tx, clienteId, empresaId) {
   // Sem escolha explícita, cada visita recebe sua própria comanda.
@@ -265,7 +249,7 @@ export async function resumo({ empresaId, data, inicio: inicioParam, fim: fimPar
 
 export async function listarProfissionais({ organizacaoId, empresaId }) {
   return prisma.funcionario.findMany({
-    where: { organizacaoId, status: { not: "DESLIGADO" }, empresas: { some: { empresaId, ativo: true } } },
+    where: { organizacaoId, status: "ATIVO", empresas: { some: { empresaId, ativo: true } } },
     orderBy: { nome: "asc" },
     select: { id: true, nome: true, funcao: { select: { id: true, nome: true } } },
   });
@@ -295,14 +279,14 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
     if (Number.isNaN(inicio.getTime())) throw new Error("PERIODO_INVALIDO");
     const fim = dados.fim ? new Date(dados.fim) : calcularFim(inicio, itens);
     if (Number.isNaN(fim.getTime()) || fim <= inicio) throw new Error("PERIODO_INVALIDO");
-    await validarConflito(tx, { empresaId, profissionalId: dados.profissionalId, inicio, fim });
+    const profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:dados.petId,profissionalId:dados.profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id)});
 
     return tx.agendamentoBanhoTosa.create({
       data: {
         empresaId,
         clienteId: dados.clienteId,
         petId: dados.petId,
-        profissionalId: dados.profissionalId || null,
+        profissionalId,
         inicio,
         fim,
         origem: dados.origem || "INTERNO",
@@ -324,6 +308,7 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
 
 export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados }) {
   return prisma.$transaction(async (tx) => {
+    await lockAgenda(tx,organizacaoId);
     await tx.$queryRaw`SELECT "id" FROM "agendamentos_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.agendamentoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
@@ -339,8 +324,8 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     const inicio = dados.inicio ? new Date(dados.inicio) : atual.inicio;
     const fim = dados.fim ? new Date(dados.fim) : (dados.inicio || dados.itens ? calcularFim(inicio, itens) : atual.fim);
     if (!Number.isFinite(inicio.getTime())||!Number.isFinite(fim.getTime())||fim <= inicio) throw new Error("PERIODO_INVALIDO");
-    const profissionalId = Object.prototype.hasOwnProperty.call(dados, "profissionalId") ? dados.profissionalId || null : atual.profissionalId;
-    await validarConflito(tx, { empresaId, profissionalId, inicio, fim, ignorarId: id });
+    let profissionalId = Object.prototype.hasOwnProperty.call(dados, "profissionalId") ? dados.profissionalId || null : atual.profissionalId;
+    if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:atual.petId,profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id),ignorarId:id});
 
     await tx.agendamentoBanhoTosa.update({
       where: { id },

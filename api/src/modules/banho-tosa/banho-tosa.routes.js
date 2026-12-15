@@ -20,6 +20,8 @@ router.use(autenticarUsuario, selecionarEmpresa, exigirModulo("BANHO_TOSA"), exi
 
 router.get("/resumo", exigirPermissao("banho_tosa.acessar"), controller.resumo);
 router.get("/profissionais", exigirPermissao("banho_tosa.acessar"), controller.profissionais);
+router.get("/capacidade", exigirPermissao("banho_tosa.acessar"), controller.capacidade);
+router.put("/capacidade", exigirPermissao("organizacao.gerenciar"), controller.atualizarCapacidade);
 router.get("/agenda", exigirPermissao("agenda.visualizar"), controller.agenda);
 router.post("/agenda", exigirPermissao("agenda.gerenciar"), controller.criarAgendamento);
 router.patch("/agenda/:id", exigirPermissao("agenda.gerenciar"), controller.atualizarAgendamento);
