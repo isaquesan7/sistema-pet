@@ -586,12 +586,16 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId
     if(atual.agendamento&&bookingPending.includes(atual.agendamento.status))throw Error("CHECKIN_OBRIGATORIO");
     if (dados.status !== atual.status && !transicoes[atual.status]?.includes(dados.status)) throw new Error("TRANSICAO_STATUS_INVALIDA");
 
+    if(dados.status==="CANCELADO"&&atual.status==="CANCELADO")return atual;
     if (dados.status === "CANCELADO" && atual.status !== "CANCELADO") {
+      // Never undo a paid/processing portal reservation through the operational OS.
+      if(atual.agendamentoId&&(atual.agendamento?.pagamentoConfirmadoEm||await tx.transacaoOnline.count({where:{agendamentoBanhoTosaId:atual.agendamentoId,status:{in:["APROVADO","PROCESSANDO"]}}})))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
       // Same command lock as checkout/conversion; do not mutate its snapshot.
       if(atual.comandaId){
         await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${atual.comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
-        const comanda=await tx.comanda.findFirst({where:{id:atual.comandaId,organizacaoId},select:{status:true,rascunhoUnificado:true}});
-        if(!comanda||comanda.rascunhoUnificado||comanda.status!=="ABERTA")throw Error("COMANDA_VINCULO_INDISPONIVEL");
+        const comanda=await tx.comanda.findFirst({where:{id:atual.comandaId,organizacaoId},select:{status:true,rascunhoUnificado:true,vendas:{select:{id:true}},reservasFechamento:{where:{status:"RESERVADA"},select:{id:true}}}});
+        if(!comanda||comanda.rascunhoUnificado||comanda.status!=="ABERTA"||comanda.reservasFechamento.length)throw Error("COMANDA_VINCULO_INDISPONIVEL");
+        if(comanda.vendas.length)throw Error("ORDEM_JA_FATURADA");
       }
       const itens = await tx.ordemServicoBanhoTosaItem.findMany({
         where: { ordemId: id },
@@ -657,7 +661,8 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId
       await tx.agendamentoBanhoTosa.update({ where: { id: atual.agendamentoId }, data: { status: "CONCLUIDO" } });
     }
     if (atual.agendamentoId && dados.status === "CANCELADO") {
-      await tx.agendamentoBanhoTosa.update({ where: { id: atual.agendamentoId }, data: { status: "CANCELADO" } });
+      await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:atual.agendamentoId,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
+      await tx.agendamentoBanhoTosa.update({ where: { id: atual.agendamentoId }, data: { status: "CANCELADO",reservaExpiraEm:null } });
     }
     if(["ENTREGUE","CANCELADO"].includes(dados.status))await encerrarComandaOperacional(tx,{comandaId:atual.comandaId,organizacaoId});
     return ordem;
