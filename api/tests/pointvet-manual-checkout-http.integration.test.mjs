@@ -617,6 +617,23 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await patchBooking(reused.id,409,{status:"CANCELADO"});
  assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:reused.id}})).status,"CONFIRMADO");
  for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
+ // Service credits must be whole units at every creation boundary.
+ const modelBody={nome:"Modelo inteiro CI",tipo:"FIXO",valorPacote:25,itens:[{itemCatalogoId:serviceId,quantidade:2}]};
+ await request("POST","/api/pacotes/modelos",400,{...modelBody,itens:[{itemCatalogoId:serviceId,quantidade:1.5}]},auth,service);
+ const wholeModel=(await request("POST","/api/pacotes/modelos",201,modelBody,auth,service)).pacote;
+ await request("PATCH","/api/pacotes/modelos/"+wholeModel.id,400,{itens:[{itemCatalogoId:serviceId,quantidade:0.5}]},auth,service);
+ assert.equal(Number((await prisma.pacoteModeloItem.findFirst({where:{pacoteModeloId:wholeModel.id}})).quantidade),2);
+ const modelSale={modeloId:wholeModel.id,clienteId:client,petId:pet.id,inicioValidade:"2020-01-01"};
+ // A historical fractional model cannot generate new unusable credits.
+ await prisma.pacoteModeloItem.updateMany({where:{pacoteModeloId:wholeModel.id},data:{quantidade:1.5}});
+ await request("POST","/api/pacotes/clientes",400,modelSale,auth,service);
+ assert.equal(await prisma.pacoteCliente.count({where:{modeloId:wholeModel.id}}),0);
+ await prisma.pacoteModeloItem.updateMany({where:{pacoteModeloId:wholeModel.id},data:{quantidade:2}});
+ const fromModel=(await request("POST","/api/pacotes/clientes",201,modelSale,auth,service)).pacote;
+ assert.equal(Number(fromModel.itens[0].quantidadeTotal),2);
+ await request("POST","/api/pacotes/clientes",400,{clienteId:client,petId:pet.id,nome:"Fracionado CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1.5}]},auth,service);
+ await request("POST","/api/pacotes/clientes/itens/"+fromModel.itens[0].id+"/consumir",400,{petId:pet.id,quantidade:0.5},auth,service);
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:fromModel.itens[0].id}})).quantidadeConsumida),0);
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;
  const wrongPet=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet CI"}});
