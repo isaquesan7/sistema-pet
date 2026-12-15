@@ -297,9 +297,6 @@ export default function PdvPage() {
   const [commandCloseError, setCommandCloseError] = useState("");
 
   const [packageReceive, setPackageReceive] = useState(null);
-  const [packageCreate,setPackageCreate]=useState(null);
-  const packageCreateLock=useRef(false);
-  const [packageCreateError,setPackageCreateError]=useState("");
   const [packagePayments, setPackagePayments] = useState([{ forma: "PIX", valor: 0, parcelas: 1 }]);
   const [packageError, setPackageError] = useState("");
 
@@ -321,7 +318,7 @@ export default function PdvPage() {
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
     if(!keepOrder){setCommandDetailId(null);setUnifiedDraftToOpen(null);setUnifiedInitialClient(null);setUnifiedInitialPet(null);}
     setSaleDetailId(null);setClosedUnifiedOrder(null);setClosedCommandId(null);setCancelSale(null);setCommandAttachClientId("");setCommandPetId("");
-    setCashModal(null);setPackageReceive(null);setPackageCreate(null);setPackageCreateError("");setQuickRegistration(null);setQuickClients([]);setQuickPets([]);
+    setCashModal(null);setPackageReceive(null);setQuickRegistration(null);setQuickClients([]);setQuickPets([]);
   },[selectedOrganization?.id,selectedCompany?.id]);
 
   useEffect(()=>{setCatalogPickerOpen(false);setCommandCatalogSearch("");setPickedCatalogItem(null);setCommandItemId("");setCommandQuantity(1);},[commandDetailId]);
@@ -329,7 +326,6 @@ export default function PdvPage() {
   const canDiscount = hasPermission("pdv.aplicar_desconto");
   const canCancel = hasPermission("pdv.cancelar_venda");
   const canManageCash = hasPermission("financeiro.gerenciar");
-  const canCreatePackage=hasPermission("pacotes.gerenciar")&&hasPermission("pacotes.visualizar");
 
   const summaryQuery = useQuery({
     queryKey: ["pdv-summary", selectedCompany?.id],
@@ -396,7 +392,6 @@ export default function PdvPage() {
   });
   const unifiedReversalPermissions=unifiedStatus.data?.permissoesEmpresas||[];
 
-  const packageModelsQuery=useQuery({queryKey:["pdv-package-models",selectedCompany?.id],enabled:Boolean(packageCreate&&canCreatePackage&&selectedCompany?.id),queryFn:async()=>(await api.get("/pacotes/modelos")).data.dados||[],retry:false});
   const pendingPackagesQuery = useQuery({
     queryKey: ["pdv-pending-packages", selectedCompany?.id],
     queryFn: async () => (await api.get("/pdv/pacotes-pendentes")).data.dados || [],
@@ -772,22 +767,6 @@ export default function PdvPage() {
     },
   });
 
-  const packageModels=(packageModelsQuery.data||[]).filter(m=>{
-    const day=new Date().toISOString().slice(0,10);
-    return m.ativo&&(!m.inicioVigencia||String(m.inicioVigencia).slice(0,10)<=day)&&(!m.fimVigencia||String(m.fimVigencia).slice(0,10)>=day);
-  });
-  const packageModel=packageModels.find(m=>m.id===packageCreate?.modeloId);
-  const packageClient=clients.find(c=>c.id===packageCreate?.clienteId);
-  const createPackageMutation=useMutation({retry:false,mutationFn:async draft=>{
-    if(!canCreatePackage||draft.companyId!==getSelectedCompanyId()||!draft.clienteId||!packageModels.some(m=>m.id===draft.modeloId))throw Error("Confira empresa, cliente e modelo de pacote.");
-    return (await api.post("/pacotes/clientes",{modeloId:draft.modeloId,clienteId:draft.clienteId,petId:draft.petId||null,inicioValidade:draft.inicioValidade})).data.pacote;
-  },onSuccess:(pack,draft)=>{
-    invalidatePdv();queryClient.invalidateQueries({queryKey:["grooming-credits"]});
-    if(draft.companyId!==getSelectedCompanyId())return;
-    setPackageCreate(null);setPackageCreateError("");
-    if(openSession){setPackageReceive(pack);setPackagePayments([{forma:"PIX",valor:money(pack.valorPacote),parcelas:1}]);setPackageError("");}
-  },onError:e=>setPackageCreateError(getApiErrorMessage(e,"Não foi possível contratar o pacote.")),onSettled:()=>{packageCreateLock.current=false;}});
-  function confirmPackageCreate(){if(packageCreateLock.current||!packageCreate||!packageModel||!packageClient)return;packageCreateLock.current=true;createPackageMutation.mutate({...packageCreate});}
   const receivePackageMutation = useMutation({
     mutationFn: async () => (await api.post(`/pdv/pacotes/${packageReceive.id}/receber`, {
       sessaoCaixaId: openSession?.id,
@@ -1033,7 +1012,7 @@ export default function PdvPage() {
         <section className="panel table-panel">
           <div className="toolbar">
             <div><strong className="table-main-text">Pacotes aguardando recebimento</strong><div className="table-subtext">Pacotes contratados neste CNPJ que ainda não possuem venda vinculada.</div></div>
-            <div className="page-heading-actions"><span className="toolbar__count">{pendingPackages.length} pendentes</span>{canCreatePackage&&<button type="button" className="primary-button" onClick={()=>{setPackageCreateError("");setPackageCreate({companyId:selectedCompany?.id,modeloId:"",clienteId:"",petId:"",inicioValidade:new Date().toISOString().slice(0,10)});}}><Plus size={16}/> Vender pacote</button>}</div>
+            <span className="toolbar__count">{pendingPackages.length} pendentes</span>
           </div>
           {pendingPackages.length ? <div className="table-scroll"><table><thead><tr><th>Pacote</th><th>Cliente</th><th>Pet</th><th>Valor</th><th>Contratado em</th><th>Ação</th></tr></thead><tbody>{pendingPackages.map((pack) => <tr key={pack.id}><td><strong className="table-main-text">{pack.nome}</strong></td><td>{pack.cliente?.nome}</td><td>{pack.pet?.nome || "Todos do tutor"}</td><td><strong>{formatCurrency(pack.valorPacote)}</strong></td><td>{formatDateTime(pack.createdAt)}</td><td><button className="primary-button pdv-receive-package" type="button" disabled={!openSession} onClick={() => { setPackageReceive(pack); setPackagePayments([{ forma: "PIX", valor: money(pack.valorPacote), parcelas: 1 }]); setPackageError(""); }}>Receber</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><PackageOpen size={30} /><strong>Nenhum pacote aguardando recebimento</strong><p>Pacotes já pagos deixam esta fila automaticamente.</p></div>}
           {!openSession && pendingPackages.length ? <div className="pdv-package-warning"><InlineNotice>Abra um caixa para receber os pacotes pendentes.</InlineNotice></div> : null}
@@ -1284,19 +1263,6 @@ export default function PdvPage() {
           </button>)}
         </div>
        </div>
-      </Modal>
-
-      <Modal open={Boolean(packageCreate)} title="Vender pacote" subtitle="Escolha um modelo e o cliente neste CNPJ. O recebimento usa o caixa atual." onClose={()=>{if(!createPackageMutation.isPending)setPackageCreate(null);}} footer={<><button type="button" className="ghost-button" disabled={createPackageMutation.isPending} onClick={()=>setPackageCreate(null)}>Cancelar</button><button type="button" className="primary-button" disabled={createPackageMutation.isPending||packageModelsQuery.isFetching||!packageModel||!packageClient||!packageCreate?.inicioValidade} onClick={confirmPackageCreate}>{createPackageMutation.isPending?"Criando...":openSession?"Criar e receber":"Criar pacote pendente"}</button></>}>
-        {packageCreate&&<div className="form-stack">
-          <InlineNotice tone="error">{packageCreateError}</InlineNotice>
-          {packageModelsQuery.isError&&<InlineNotice tone="error">Não foi possível carregar os modelos deste CNPJ.</InlineNotice>}
-          <FormField label="Modelo de pacote"><div className="form-stack" style={{maxHeight:220,overflowY:"auto"}}>{packageModels.map(m=><button key={m.id} type="button" aria-pressed={packageCreate.modeloId===m.id} className={packageCreate.modeloId===m.id?"primary-button":"ghost-button"} disabled={createPackageMutation.isPending} onClick={()=>setPackageCreate(f=>({...f,modeloId:m.id}))}>{m.nome} · {formatCurrency(m.valorPacote)}</button>)}{!packageModels.length&&!packageModelsQuery.isFetching&&<small>Nenhum modelo vigente neste CNPJ.</small>}</div></FormField>
-          <FormField label="Tutor"><select className="form-control" value={packageCreate.clienteId} disabled={createPackageMutation.isPending} onChange={e=>{const clienteId=e.currentTarget.value;setPackageCreate(f=>({...f,clienteId,petId:""}));}}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
-          <FormField label="Pet" hint="Opcional"><select className="form-control" value={packageCreate.petId} disabled={!packageClient||createPackageMutation.isPending} onChange={e=>{const petId=e.currentTarget.value;setPackageCreate(f=>({...f,petId}));}}><option value="">Qualquer pet do tutor</option>{(packageClient?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
-          <FormField label="Início da validade"><input className="form-control" type="date" value={packageCreate.inicioValidade} disabled={createPackageMutation.isPending} onChange={e=>{const inicioValidade=e.currentTarget.value;setPackageCreate(f=>({...f,inicioValidade}));}}/></FormField>
-          {packageModel&&<div className="pdv-package-receive-summary"><span>Valor do pacote</span><strong>{formatCurrency(packageModel.valorPacote)}</strong></div>}
-          {!openSession&&<InlineNotice>Sem caixa aberto, o pacote ficará aguardando recebimento.</InlineNotice>}
-        </div>}
       </Modal>
 
       <Modal open={Boolean(packageReceive)} title="Receber pacote" subtitle={packageReceive ? `${packageReceive.nome} · ${packageReceive.cliente?.nome}` : ""} onClose={() => setPackageReceive(null)} footer={<><button className="ghost-button" type="button" onClick={() => setPackageReceive(null)}>Cancelar</button><button className="primary-button" type="button" disabled={!openSession || receivePackageMutation.isPending} onClick={() => receivePackageMutation.mutate()}>Confirmar recebimento</button></>}>
