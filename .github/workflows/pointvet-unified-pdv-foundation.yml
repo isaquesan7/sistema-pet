@@ -269,6 +269,10 @@ on:
       - "api/tests/pdv-comandas-sem-tutor.test.mjs"
       - "api/tests/pdv-comandas-cnpj.integration.test.mjs"
       - "api/tests/pdv-comanda-flow.contract.test.mjs"
+      - "api/tests/pdv-comanda-vinculo-servico.test.mjs"
+      - "api/src/modules/pdv/pdv-comanda-vinculo-servico.js"
+      - "api/src/modules/consultorio/**"
+      - "api/src/modules/banho-tosa/**"
       - "api/tests/pointvet-manual-checkout-http.integration.test.mjs"
       - "api/tests/pdv-unificado-postgres.smoke.mjs"
       - "api/tests/pdv-unificado-integration.test.mjs"
@@ -383,6 +387,7 @@ jobs:
           node --test api/tests/pdv-unificado-foundation.contract.test.mjs
           node --test api/tests/pdv-comandas-sem-tutor.test.mjs
           node --test api/tests/pdv-comanda-flow.contract.test.mjs
+          node --test api/tests/pdv-comanda-vinculo-servico.test.mjs
           node --test api/tests/pdv-unificado-retomada-comanda.contract.test.mjs
           node --test api/tests/pdv-unificado-servicos-multiplos-pets.contract.test.mjs
           node --test api/tests/pdv-unificado-racao-granel.contract.test.mjs
