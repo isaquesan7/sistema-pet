@@ -713,6 +713,12 @@ export async function listarOrcamentosPdv({organizacaoId,empresaId}){
 /** Tenant scope alone is insufficient: an operator must see only commands whose
  * originating company or authorized item/sale belongs to the selected CNPJ.
  * The multi-company engine has its own separately authorized endpoints. */
+function groomingCommandInclude(empresaScope){
+ return {where:{empresaId:empresaScope},select:{id:true,numero:true,status:true,empresaId:true,empresa:{select:{nomeFantasia:true}},pet:{select:{id:true,nome:true}},agendamento:{select:{id:true,status:true,inicio:true}},itens:{select:{id:true,quantidade:true,valorUnitario:true,viaPacote:true,creditoPendente:true,comandaItemId:true,itemCatalogo:{select:{nome:true}}}}}};
+}
+async function exigirCheckinComanda(tx,comandaId){
+ if(await tx.ordemServicoBanhoTosa.count({where:{comandaId,agendamento:{is:{status:{in:["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"]}}}}}))throw Error("COMANDA_AGUARDA_CHECKIN");
+}
 function escopoComandaEmpresa(empresaId) {
   if (!empresaId) throw new Error("EMPRESA_NAO_INFORMADA");
   return { OR: [
@@ -739,6 +745,7 @@ export async function listarComandas({ organizacaoId, empresaId, busca, status }
     orderBy: { updatedAt: "desc" },
     take: 100,
     include: {
+      ordensBanhoTosa:groomingCommandInclude(empresaId),
       cliente: { select: { id: true, nome: true, cpfCnpj: true, telefone: true, whatsapp: true } },
       itens: {
         where: { empresaId, status: { not: "CANCELADO" } },
@@ -789,6 +796,7 @@ export async function listarComandasCentral({ organizacaoId, usuarioId }) {
     orderBy: { updatedAt: "desc" },
     take: 100,
     include: {
+      ordensBanhoTosa:groomingCommandInclude({in:ids}),
       cliente: { select: { id: true, nome: true, cpfCnpj: true, telefone: true, whatsapp: true } },
       itens: {
         where: { empresaId: { in: ids }, status: { not: "CANCELADO" } },
@@ -808,6 +816,7 @@ export async function buscarComandaCentral({ organizacaoId, usuarioId, id }) {
   const comanda = await prisma.comanda.findFirst({
     where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoCentralComandas(ids)] },
     include: {
+      ordensBanhoTosa:groomingCommandInclude({in:ids}),
       cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
       itens: {
         where: { empresaId: { in: ids }, status: { not: "CANCELADO" } },
@@ -845,6 +854,7 @@ export async function converterComandaParaUnificada({organizacao,organizacaoId,u
   if(!original)throw Error("COMANDA_NAO_ENCONTRADA");
   if(original.status!=="ABERTA"||original.vendas.length)
    throw Error("COMANDA_COM_HISTORICO_FINANCEIRO");
+  await exigirCheckinComanda(tx,id);
   const ativos=original.itens.filter(item=>item.status==="ATIVO");
   if(!ativos.length||original.itens.some(item=>!["ATIVO","CANCELADO"].includes(item.status)))
    throw Error("COMANDA_CONVERSAO_INVALIDA");
@@ -882,6 +892,7 @@ export async function buscarComanda({ organizacaoId, empresaId, id }) {
   const comanda = await prisma.comanda.findFirst({
     where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoComandaEmpresa(empresaId)] },
     include: {
+      ordensBanhoTosa:groomingCommandInclude(empresaId),
       cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
       itens: {
         where: { empresaId, status: { not: "CANCELADO" } },
@@ -1008,6 +1019,7 @@ export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId
     if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
     if (comanda.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
     if (["FECHADA","CANCELADA"].includes(comanda.status))throw Error("COMANDA_FECHADA");
+    await exigirCheckinComanda(tx,comandaId);
     // Quando a organizacao autorizou checkout manual unificado, uma comanda
     // ABERTA com itens pendentes de dois CNPJs nao pode sofrer fechamento
     // INDIVIDUAL: isso cria historico parcial e impede a conversao atomica.
