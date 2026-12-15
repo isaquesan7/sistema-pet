@@ -291,6 +291,11 @@ on:
       - "admin-web/src/pages/PackagesPage.jsx"
       - "admin-web/tests/package-model-picker.browser.test.mjs"
       - "admin-web/tests/fixtures/package-model-picker.*"
+      - "admin-web/tests/fixtures/grooming-redesign.*"
+      - "admin-web/src/care-redesign.css"
+      - "admin-web/src/components/GroomingDatePicker.jsx"
+      - "admin-web/src/components/GroomingCapacityModal.jsx"
+      - "admin-web/src/components/Modal.jsx"
       - "admin-web/src/layout/AppLayout.jsx"
       - "admin-web/src/pdv.css"
       - "admin-web/src/components/PdvSaleLayout.jsx"
@@ -618,3 +623,4 @@ jobs:
       - name: M.5.73 apply 22 then 27 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+

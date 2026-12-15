@@ -7,7 +7,7 @@ const openDialogs=[];
 function focusable(card){
  return [...card.querySelectorAll('button:not([disabled]),[href],input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.tabIndex>=0&&el.getClientRects().length>0&&!el.closest("[inert]"));
 }
-export default function Modal({ open, title, subtitle, children, onClose, footer, size = "md", drawer = false }) {
+export default function Modal({ open, title, subtitle, children, onClose, footer, size = "md", drawer = false, icon: Icon }) {
  const cardRef=useRef(null);
  useEffect(()=>{
   if(!open||!cardRef.current)return;
@@ -42,7 +42,7 @@ export default function Modal({ open, title, subtitle, children, onClose, footer
   }}>
     <section ref={cardRef} tabIndex={-1} className={`modal-card modal-card--${size} ${drawer ? "pv-drawer" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
       <header className="modal-card__header">
-        <div><h2>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div>
+        {Icon?<div className="pv-care-modal-heading"><span className="pv-care-modal-icon"><Icon size={24}/></span><div><h2>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div></div>:<div><h2>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div>}
         <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar"><X size={19}/></button>
       </header>
       <div className="modal-card__body">{children}</div>
@@ -51,3 +51,4 @@ export default function Modal({ open, title, subtitle, children, onClose, footer
   </div>
  );
 }
+
