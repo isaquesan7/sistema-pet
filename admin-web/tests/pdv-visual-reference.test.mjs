@@ -228,3 +228,13 @@ test("caixa mantém ações existentes com hierarquia e ícones próprios",()=>{
  assert.match(page,/setCashModal\("WITHDRAW"\)/);
  assert.match(page,/setCashModal\("CLOSE"\)/);
 });
+
+test("cancelamento por desistência na retomada exige confirmação e não chama estorno",()=>{
+ assert.ok(page.includes("Cancelar comanda por desistência"));
+ assert.ok(page.includes("confirmouSemPagamento:true"));
+ assert.ok(page.includes("/cancelar-comanda"));
+ const mutation=page.slice(page.indexOf("const cancelUnpaidMutation="),page.indexOf("const cancelSaleMutation ="));
+ assert.doesNotMatch(mutation,/estornar-manual|fechar-manual/);
+ assert.ok(mutation.includes("retry:false"));
+ assert.ok(mutation.includes("cancelUnpaidLock.current"));
+});
