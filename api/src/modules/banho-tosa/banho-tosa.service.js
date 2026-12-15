@@ -133,6 +133,8 @@ async function obterOuCriarComanda(tx, clienteId, empresaId) {
 }
 
 async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId }) {
+  // Serialize debits for the same credit before checking the available balance.
+  await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${pacoteClienteItemId} FOR UPDATE`;
   const credito = await tx.pacoteClienteItem.findFirst({
     where: {
       id: pacoteClienteItemId,
@@ -418,6 +420,7 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
 
 export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, id, dados }) {
   const ordemId = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "agendamentos_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const agendamento = await tx.agendamentoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { itens: true, ordem: true },
@@ -493,6 +496,7 @@ const transicoes = {
 
 export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ordens_servico_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.ordemServicoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { agendamento: true },
@@ -500,7 +504,13 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
     if (!atual) throw new Error("ORDEM_NAO_ENCONTRADA");
     if (dados.status !== atual.status && !transicoes[atual.status]?.includes(dados.status)) throw new Error("TRANSICAO_STATUS_INVALIDA");
 
-    if (dados.status === "CANCELADO") {
+    if (dados.status === "CANCELADO" && atual.status !== "CANCELADO") {
+      // Same command lock as checkout/conversion; do not mutate its snapshot.
+      if(atual.comandaId){
+        await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${atual.comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+        const comanda=await tx.comanda.findFirst({where:{id:atual.comandaId,organizacaoId},select:{status:true,rascunhoUnificado:true}});
+        if(!comanda||comanda.rascunhoUnificado||comanda.status!=="ABERTA")throw Error("COMANDA_VINCULO_INDISPONIVEL");
+      }
       const itens = await tx.ordemServicoBanhoTosaItem.findMany({
         where: { ordemId: id },
         include: { comandaItem: true, pacoteClienteItem: { include: { pacoteCliente: true } } },
@@ -515,6 +525,7 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
         }
 
         if (item.viaPacote && item.pacoteClienteItemId) {
+          await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${item.pacoteClienteItemId} FOR UPDATE`;
           const consumo = await tx.consumoPacote.findFirst({
             where: { origemTipo: "BANHO_TOSA_OS_ITEM", origemId: item.id, pacoteClienteItemId: item.pacoteClienteItemId },
           });

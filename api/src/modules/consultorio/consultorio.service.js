@@ -17,7 +17,8 @@ function dataInicioFim(inicio, fim) {
   return where;
 }
 
-async function validarAtendimento(tx, { id, empresaId, organizacaoId, include = {} }) {
+async function validarAtendimento(tx, { id, empresaId, organizacaoId, include = {},lock=false }) {
+  if(lock)await tx.$queryRaw`SELECT "id" FROM "atendimentos_clinicos" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
   const atendimento = await tx.atendimentoClinico.findFirst({
     where: {
       id,
@@ -472,7 +473,7 @@ export async function aplicarVermifugo({ empresaId, organizacaoId, usuarioId, at
 
 export async function solicitarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId,lock:true });
     const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
     if (item && item.tipo !== "SERVICO") throw new Error("ITEM_DEVE_SER_SERVICO");
     const exame = await tx.exameClinico.create({ data: { atendimentoId, itemCatalogoId: item?.id || null, nome: dados.nome, observacoes: dados.observacoes || null } });
@@ -497,7 +498,7 @@ export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, 
 
 export async function adicionarProcedimento({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId,lock:true });
     return criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, ...dados });
   });
 }
