@@ -30,6 +30,7 @@ function erro(error, res, next) {
     PACOTE_NAO_ENCONTRADO: [404, "Pacote do cliente não encontrado."],
     PACOTE_FORA_VIGENCIA: [409, "O pacote ainda não está vigente."],
     PACOTE_EXPIRADO: [409, "O pacote está expirado."],
+    PACOTE_COM_RESERVAS: [409, "Cancele os agendamentos ou atendimentos que reservam este pacote antes de cancelá-lo."],
     PACOTE_NAO_ATIVO: [409, "Somente pacotes ativos podem ser cancelados."],
     PACOTE_PERSONALIZADO_INCOMPLETO: [400, "Pacote personalizado exige nome, valor e itens."],
     ITEM_PACOTE_CLIENTE_NAO_ENCONTRADO: [404, "Crédito do pacote não encontrado ou pacote inativo."],
