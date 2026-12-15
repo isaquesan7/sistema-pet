@@ -26,6 +26,7 @@ function knownError(error, res, next) {
     SERVICO_INDISPONIVEL: [400, "O serviço selecionado não está disponível para agendamento online."],
     HORARIO_INVALIDO: [400, "Escolha um horário futuro válido."],
     HORARIO_INDISPONIVEL: [409, "Este horário não está mais disponível."],
+    CAPACIDADE_NAO_CONFIGURADA:[409,"Agendamento indisponível no momento."],CAPACIDADE_EQUIPE_INSUFICIENTE:[409,"Não há profissional disponível."],SERVICO_SEM_CAPACIDADE:[409,"Serviço indisponível para agendamento."],CAPACIDADE_BANHEIRAS:[409,"Não há vaga neste horário."],CAPACIDADE_MESAS:[409,"Não há vaga neste horário."],PET_HORARIO_OCUPADO:[409,"Este pet já possui agendamento nesse horário."],PERIODO_INVALIDO:[400,"Horário inválido."],
     PERIODO_INVALIDO: [400, "Período inválido."],
     AGENDAMENTO_NAO_ENCONTRADO: [404, "Agendamento não encontrado."],
     AGENDAMENTO_NAO_CANCELAVEL: [409, "Este agendamento não pode mais ser cancelado pelo portal."],

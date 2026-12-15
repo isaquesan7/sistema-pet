@@ -7,6 +7,8 @@ import jwt from "jsonwebtoken";
 import app from "../src/app.js";
 import prisma from "../src/config/prisma.js";
 import {consultarReservaFechamento} from "../src/modules/pdv/pdv-unificado.service.js";
+import {resumo as resumoFinanceiro,fluxo as fluxoFinanceiro} from "../src/modules/financeiro/financeiro.service.js";
+import {fecharCaixa} from "../src/modules/pdv/pdv.service.js";
 
 const CI_URL="postgresql://pointvet_ci:pointvet_ci_only@localhost:5432/pointvet_unified_ci";
 test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay e rollback",async t=>{
@@ -87,6 +89,8 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  ]});
  await prisma.usuarioEmpresa.create({data:{usuarioId:attendant,empresaId:foreignCompany}});
  await prisma.cliente.create({data:{id:client,organizacaoId:org,nome:"Tutor CI"}});
+ const specie=await prisma.especie.create({data:{organizacaoId:org,nome:"Espécie checkout CI"}});
+ const pet=await prisma.pet.create({data:{id:"chk-pet-"+suffix,clienteId:client,especieId:specie.id,nome:"Pet de serviço checkout CI"}});
  await prisma.itemCatalogo.createMany({data:[
   {id:itemId,empresaId:store,nome:"Racao Adulto Granel",tipo:"PRODUTO",precoVenda:"15.00"},
   {id:serviceId,empresaId:service,nome:"Servico Manual",tipo:"SERVICO",precoVenda:"10.00"}
@@ -111,7 +115,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
   const response=await fetch(base+path,{method,redirect:"manual",signal:AbortSignal.timeout(12000),
    headers:{authorization:"Bearer "+token,"x-empresa-id":selectedCompany,accept:"application/json",
     ...(method==="POST"?{"content-type":"application/json"}:{})},
-   ...(method==="POST"?{body:JSON.stringify(body)}:{})});
+   ...(method==="POST"?{body:JSON.stringify(body??{})}:{})});
   const result=await response.json();
   assert.equal(response.status,status,`${method} ${path}: ${JSON.stringify(result)}`);
   assert.equal(result.success,status===200||status===201);
@@ -131,15 +135,31 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  assert.equal(roleEvidence.permissoesEmpresas.find(v=>v.id===store)?.pdvAcessar,true);
  assert.equal(roleEvidence.permissoesEmpresas.find(v=>v.id===store)?.pdvCancelarVenda,false);
  assert.equal(roleEvidence.permissoesEmpresas.find(v=>v.id===service)?.pdvCancelarVenda,false);
+ // Issue #41: pré-flight consulta caixas, ACL e supervisor sem permitir vendas.
+ const pilotBefore=(await request("GET","/api/pdv-unificado/prontidao-piloto",200,null,attendantAuth,service)).dados;
+ assert.equal(pilotBefore.apenasDiagnostico,true);
+ assert.equal(pilotBefore.condicoesTecnicasAtendidas,false);
+ assert.equal(pilotBefore.totalEmpresasAtivas,2);
+ assert.deepEqual(new Set(pilotBefore.empresas.map(e=>e.id)),new Set([store,service]));
+ assert(pilotBefore.empresas.every(e=>e.caixasAbertos===1));
+ assert(pilotBefore.pendencias.includes("SUPERVISOR_ESTORNO_AUSENTE"));
+ assert(pilotBefore.pendencias.includes("CHECKOUT_MANUAL_DESATIVADO"));
+ assert.equal(pilotBefore.empresas.find(e=>e.id===store).supervisorParaEstorno,true);
+ assert.equal(pilotBefore.empresas.find(e=>e.id===service).supervisorParaEstorno,false);
  const supervisorBefore=(await request("GET","/api/pdv-unificado/disponibilidade",200,null,supervisorAuth,service)).dados;
  assert.equal(supervisorBefore.permissoesEmpresas.find(v=>v.id===store)?.pdvCancelarVenda,true);
  assert.equal(supervisorBefore.permissoesEmpresas.find(v=>v.id===service)?.pdvCancelarVenda,false);
  const limitedAccess=(await request("GET","/api/pdv-unificado/disponibilidade",200,null,limitedAuth,store)).dados;
  assert.deepEqual(limitedAccess.permissoesEmpresas.map(v=>v.id),[store]);
+ const pilotLimited=(await request("GET","/api/pdv-unificado/prontidao-piloto",200,null,limitedAuth,store)).dados;
+ assert.equal(pilotLimited.empresasAcessiveis,1);
+ assert.deepEqual(pilotLimited.empresas.map(e=>e.id),[store]);
+ assert(pilotLimited.pendencias.includes("ACESSO_INCOMPLETO_AOS_CNPJS"));
+ await request("GET","/api/pdv-unificado/prontidao-piloto",403,null,limitedAuth,service);
  await request("GET","/api/pdv-unificado/disponibilidade",403,null,limitedAuth,service);
  await request("GET","/api/pdv-unificado/rascunhos-concluidos",403,null,attendantAuth);
  const items=[{empresaId:store,itemCatalogoId:itemId,quantidade:0.333},
-  {empresaId:service,itemCatalogoId:serviceId,quantidade:1}];
+  {empresaId:service,itemCatalogoId:serviceId,quantidade:1,petId:pet.id}];
  const draft=(await request("POST","/api/pdv-unificado/rascunhos",201,
   {clienteId:client,itens:items})).dados;
  assert.equal((await request("GET","/api/pdv-unificado/rascunhos-estornados",200)).dados.length,0,
@@ -194,6 +214,10 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await request("POST",endpoint,403,body);
  await request("POST",endpoint,403,body,attendantAuth); // Segundo CNPJ ainda fora da allowlist.
  process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_COMPANY_IDS=store+","+service;
+ const pilotWithFlags=(await request("GET","/api/pdv-unificado/prontidao-piloto",200,null,auth,store)).dados;
+ assert.equal(pilotWithFlags.empresas.every(e=>e.checkoutHabilitado),true,
+  "O diagnostico reflete as duas allowlists, sem executar cobranca");
+ assert.equal(pilotWithFlags.pendencias.includes("CHECKOUT_MANUAL_DESATIVADO"),false);
  await request("POST",endpoint,403,body,limitedAuth);
  const availability=(await request("GET","/api/pdv-unificado/disponibilidade",200)).dados;
  assert.equal(availability.modoEfetivo,"UNIFICADO_MANUAL");
@@ -275,6 +299,10 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const supervisorAfter=(await request("GET","/api/pdv-unificado/disponibilidade",200,null,supervisorAuth,store)).dados;
  assert.equal(supervisorAfter.permissoesEmpresas.find(v=>v.id===service)?.pdvCancelarVenda,true,
   "Mudança no cargo deve aparecer na mesma sessão autenticada, sem relogin");
+ const pilotAfterSupervisor=(await request("GET","/api/pdv-unificado/prontidao-piloto",200,null,supervisorAuth,store)).dados;
+ assert.equal(pilotAfterSupervisor.empresas.every(e=>e.supervisorParaEstorno),true,
+  "Mudança de cargo deve atualizar o diagnóstico sem relogin");
+ assert.equal(pilotAfterSupervisor.pendencias.includes("SUPERVISOR_ESTORNO_AUSENTE"),false);
  const attendantAfter=(await request("GET","/api/pdv-unificado/disponibilidade",200,null,attendantAuth,store)).dados;
  assert.equal(attendantAfter.permissoesEmpresas.find(v=>v.id===store)?.pdvCancelarVenda,false,
   "Ganho de autorização no outro CNPJ não amplia permissões da Loja");
@@ -389,4 +417,258 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await prisma.cargoPermissao.create({data:{cargoId:roleService.id,permissaoId:cancelPermission.id}});
  assert.equal((await request("GET",roleEndpoint,200,null,supervisorAuth,service)).dados
   .permissoesEmpresas.find(v=>v.id===service)?.pdvCancelarVenda,true);
+
+
+ // S0 / Issue #39: o balcão opera sobre COMANDA tradicional, não apenas um
+ // rascunho já criado no modo unificado. Testar por HTTP até a venda e estorno.
+ // Toda a jornada usa dados fictícios no CI, sem tráfego Railway/produção.
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="0";
+ await request("GET","/api/pdv-unificado/disponibilidade",200);
+ const legacy=(await request("POST","/api/pdv/comandas",201,{clienteId:client})).comanda;
+ const legacyUrl=`/api/pdv/comandas/${legacy.id}`;
+ const oldProduct=(await request("POST",legacyUrl+"/itens",201,{
+  itemCatalogoId:itemId,quantidade:0.100,desconto:0
+ })).item;
+ const oldService=(await request("POST",legacyUrl+"/itens",201,{
+  itemCatalogoId:serviceId,petId:pet.id,quantidade:1,desconto:0
+ })).item;
+ const removed=(await request("POST",legacyUrl+"/itens",201,{
+  itemCatalogoId:itemId,quantidade:0.050,desconto:0
+ })).item;
+ assert.equal(oldProduct.empresaId,store);
+ assert.equal(oldService.empresaId,service);
+ await request("DELETE",legacyUrl+"/itens/"+removed.id,200);
+ const shared=(await request("GET","/api/pdv/comandas/central/"+legacy.id,200)).comanda;
+ assert.equal(shared.itens.length,2,"Cancelado nao pode aparecer na comanda compartilhada");
+ assert.deepEqual(new Set(shared.itens.map(i=>i.empresaId)),new Set([store,service]));
+ assert.equal((await prisma.comandaItem.findUnique({where:{id:removed.id}})).status,"CANCELADO",
+  "Cancelamento fica no banco para auditoria, sem afetar o total");
+ await request("POST",legacyUrl+"/continuar-unificado",403);
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ORG_IDS=org;
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_COMPANY_IDS=store+","+service;
+ const converted=(await request("POST",legacyUrl+"/continuar-unificado",200)).dados;
+ assert.equal(converted.id,legacy.id,"Converter nunca duplica comanda");
+ const convertedUrl=`/api/pdv-unificado/rascunhos/${legacy.id}`;
+ assert.equal((await request("GET","/api/pdv-unificado/rascunhos",200)).dados
+  .some(c=>c.id===legacy.id&&c.itens.length===2),true);
+ assert.equal((await request("GET",convertedUrl+"/pre-fechamento?versao="+converted.versao,200))
+  .dados.pendencias.length,0);
+ const v=converted.versao;
+ const reservada=(await request("POST",convertedUrl+"/reservar",201,{versao:v})).dados;
+ assert.equal(reservada.operacoes.length,2);
+ const alocacaoTradicional={versao:v,alocacoes:[
+  {empresaId:store,sessaoCaixaId:sessionStore.id,pagamentos:[{forma:"PIX",valorCentavos:150}]},
+  {empresaId:service,sessaoCaixaId:sessionService.id,pagamentos:[{forma:"DINHEIRO",valorCentavos:1000}]}
+ ]};
+ assert.equal((await request("POST",convertedUrl+"/conferencia-alocacao",200,alocacaoTradicional))
+  .dados.preConferenciaAprovada,true);
+ await request("POST",convertedUrl+"/preparacao-execucao",201,alocacaoTradicional);
+ const declaracaoTradicional={versao:v,alocacoes:[
+  {empresaId:store,sessaoCaixaId:sessionStore.id,pagamentos:[
+   {forma:"PIX",valorCentavos:150,confirmadoPeloAtendente:true,referencia:"PIX fora do sistema"}]},
+  {empresaId:service,sessaoCaixaId:sessionService.id,pagamentos:[
+   {forma:"DINHEIRO",valorCentavos:1000,confirmadoPeloAtendente:true,referencia:"Dinheiro em caixa"}]}
+ ]};
+ const sell=(await request("POST",convertedUrl+"/fechar-manual",201,declaracaoTradicional)).dados;
+ assert.equal(sell.vendas.length,2,"Uma venda por CNPJ");
+ assert.deepEqual(new Set(sell.vendas.map(x=>x.empresaId)),new Set([store,service]));
+ assert.equal((await request("POST",convertedUrl+"/fechar-manual",200,declaracaoTradicional)).dados.reutilizada,true,
+  "Replay nao deve duplicar venda nem estoque");
+ assert.equal(await prisma.venda.count({where:{comandaId:legacy.id}}),2);
+ assert.equal(await prisma.pagamento.count({where:{venda:{comandaId:legacy.id}}}),2);
+ assert.equal((await prisma.comanda.findUnique({where:{id:legacy.id}})).status,"FECHADA");
+ assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:product.id}})).quantidade),0.900);
+ const returned=(await request("POST",convertedUrl+"/estornar-manual",201,{
+  versao:v,motivo:"Cancelamento de venda conjunta de teste da comanda tradicional",
+  referenciaExterna:"LEGADO_CI_"+suffix,confirmouDevolucaoExterna:true
+ },supervisorAuth)).dados;
+ assert.equal(returned.reutilizada,false);
+ assert.equal((await prisma.comanda.findUnique({where:{id:legacy.id}})).status,"CANCELADA");
+ assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:product.id}})).quantidade),1,
+  "Estorno conjunto deve restaurar estoque do produto no CNPJ da loja");
+ assert.equal(await prisma.venda.count({where:{comandaId:legacy.id,status:"ESTORNADA"}}),2);
+ assert.equal(await prisma.pagamento.count({where:{venda:{comandaId:legacy.id},status:"ESTORNADO"}}),2);
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="0";
+ // Confirma que a auditoria permanece visível mesmo com novas vendas OFF.
+ assert.equal((await request("GET","/api/pdv-unificado/rascunhos-estornados",200)).dados
+  .some(x=>x.comanda?.id===legacy.id),true);
+
+ // Issue #42: real HTTP clinic + grooming + PDV visit; never use production.
+ await prisma.moduloOrganizacao.createMany({data:["CONSULTORIO","BANHO_TOSA"].map(modulo=>({organizacaoId:org,modulo,contratado:true,habilitado:true})),skipDuplicates:true});
+ for(const [codigo,cargoId] of [["consultorio.prontuario",roleStore.id],["banho_tosa.gerenciar",roleService.id],["agenda.gerenciar",roleService.id]]){
+  const perm=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});
+  await prisma.cargoPermissao.createMany({data:[{cargoId,permissaoId:perm.id}],skipDuplicates:true});
+ }
+ const clinicItem="chk-clinic-"+suffix;
+ await prisma.itemCatalogo.create({data:{id:clinicItem,empresaId:store,nome:"Consulta CI",tipo:"SERVICO",precoVenda:"80.00"}});
+ const visit=(await request("POST","/api/pdv/comandas",201,{clienteId:client})).comanda;
+ const otherVisit=(await request("POST","/api/pdv/comandas",201,{clienteId:client})).comanda;
+ const anonymous=(await request("POST","/api/pdv/comandas",201,{})).comanda;
+ const selectorUrl="/api/pdv/comandas/central/vinculaveis?clienteId="+client;
+ const selectable=(await request("GET",selectorUrl,200,null,auth,service)).dados;
+ assert(selectable.some(x=>x.id===visit.id)&&selectable.some(x=>x.id===otherVisit.id));
+ assert(!selectable.some(x=>x.id===anonymous.id||x.id===legacy.id));
+ assert.deepEqual((await request("GET","/api/pdv/comandas/central/vinculaveis?clienteId=outside",200)).dados,[]);
+ await request("GET","/api/pdv/comandas/central/vinculaveis",400);
+ const otherClient=await prisma.cliente.create({data:{organizacaoId:org,nome:"Outro tutor CI"}});
+ const wrongVisit=(await request("POST","/api/pdv/comandas",201,{clienteId:otherClient.id})).comanda;
+ const attendanceBody={clienteId:client,petId:pet.id,comandaId:visit.id,itemConsultaId:clinicItem,lancarComanda:true};
+ await request("POST","/api/consultorio/atendimentos",403,{...attendanceBody,comandaId:wrongVisit.id});
+ const foreignVisit=await prisma.comanda.create({data:{organizacaoId:foreignOrg,empresaOrigemId:foreignCompany}});
+ await request("POST","/api/consultorio/atendimentos",403,{...attendanceBody,comandaId:foreignVisit.id});
+ await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{pdvUnificadoHabilitado:false}});
+ assert(!(await request("GET",selectorUrl,200,null,auth,service)).dados.some(x=>x.id===visit.id));
+ await request("POST","/api/banho-tosa/ordens",403,{clienteId:client,petId:pet.id,comandaId:visit.id,itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service);
+ await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{pdvUnificadoHabilitado:true}});
+ const clinic=(await request("POST","/api/consultorio/atendimentos",201,attendanceBody)).atendimento;
+ assert.equal(clinic.comandaId,visit.id);
+ await request("POST","/api/banho-tosa/agenda",409,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service);
+ const employee=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Profissional CI",empresas:{create:{empresaId:service,ativo:true}}}});
+ await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:{banheiras:1,mesas:1,equipe:[{id:employee.id,habilidades:["BANHO","TOSA"]}],servicos:[{id:serviceId,recursos:["BANHO"]}]}}}}});
+ const agenda=(await request("POST","/api/banho-tosa/agenda",201,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).agendamento;
+ const checkinPath="/api/banho-tosa/agenda/"+agenda.id+"/checkin";
+ const checkinBody={comandaId:visit.id,itens:[{itemCatalogoId:serviceId,quantidade:1}]};
+ // Two simultaneous HTTP attempts must produce one OS, one item, one conflict.
+ const concurrent=await Promise.all([1,2].map(()=>fetch(base+checkinPath,{method:"POST",headers:{authorization:"Bearer "+auth,"x-empresa-id":service,"content-type":"application/json"},body:JSON.stringify(checkinBody),signal:AbortSignal.timeout(12000)}).then(async r=>({status:r.status,body:await r.json()}))));
+ assert.deepEqual(concurrent.map(x=>x.status).sort(),[201,409],JSON.stringify(concurrent));
+ const os=concurrent.find(x=>x.status===201).body.ordem;
+ assert.equal(os.comandaId,visit.id);
+ assert.equal(await prisma.ordemServicoBanhoTosa.count({where:{agendamentoId:agenda.id}}),1);
+ await request("POST","/api/pdv/comandas/"+visit.id+"/itens",201,{itemCatalogoId:itemId,quantidade:0.100,desconto:0});
+ const detailVisit=(await request("GET","/api/pdv/comandas/central/"+visit.id,200)).comanda;
+ assert.equal(detailVisit.itens.length,3);
+ assert.equal(detailVisit.itens.reduce((sum,i)=>sum+Math.round(Number(i.valorTotal)*100),0),9150);
+ assert.equal((await request("GET","/api/pdv/comandas/central/"+otherVisit.id,200)).comanda.itens.length,0);
+ const packageRecord=await prisma.pacoteCliente.create({data:{organizacaoId:org,empresaId:service,clienteId:client,petId:pet.id,tipo:"FIXO",nome:"Pacote CI",valorPacote:10,inicioValidade:new Date("2020-01-01"),itens:{create:{itemCatalogoId:serviceId,quantidadeTotal:1}}},include:{itens:true}});
+ const packageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
+ assert.equal(packageOrder.comandaId,null);
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
+ assert.equal(await prisma.comandaItem.count({where:{comandaId:visit.id,status:"ATIVO"}}),3);
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
+ process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ENABLED="1";
+ process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ORG_IDS=org;
+ process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_COMPANY_IDS=store+","+service;
+ const integrated=(await request("POST","/api/pdv/comandas/"+visit.id+"/continuar-unificado",200)).dados;
+ assert.equal(integrated.id,visit.id);
+ assert(!(await request("GET",selectorUrl,200,null,auth,service)).dados.some(x=>x.id===visit.id));
+ await request("POST","/api/consultorio/atendimentos/"+clinic.id+"/procedimentos",409,{itemCatalogoId:clinicItem,quantidade:1,lancarComanda:true});
+ assert.equal(await prisma.procedimentoClinico.count({where:{atendimentoId:clinic.id}}),1,"Procedimento rejeitado não persiste");
+ // OS cancellation during checkout must not alter the prepared snapshot.
+ const cancelOs=await fetch(base+"/api/banho-tosa/ordens/"+os.id+"/status",{method:"PATCH",headers:{authorization:"Bearer "+auth,"x-empresa-id":service,"content-type":"application/json"},body:JSON.stringify({status:"CANCELADO"})});
+ assert.equal(cancelOs.status,409,await cancelOs.text());
+ const integratedUrl="/api/pdv-unificado/rascunhos/"+visit.id;
+ const iv=integrated.versao;
+ await request("POST",integratedUrl+"/reservar",201,{versao:iv});
+ const integratedAllocation={versao:iv,alocacoes:[{empresaId:store,sessaoCaixaId:sessionStore.id,pagamentos:[{forma:"PIX",valorCentavos:8150}]},{empresaId:service,sessaoCaixaId:sessionService.id,pagamentos:[{forma:"PIX",valorCentavos:1000}]}]};
+ await request("POST",integratedUrl+"/preparacao-execucao",201,integratedAllocation);
+ const integratedReceipt={...integratedAllocation,alocacoes:integratedAllocation.alocacoes.map(a=>({...a,pagamentos:a.pagamentos.map(p=>({...p,confirmadoPeloAtendente:true}))}))};
+ const integratedSale=(await request("POST",integratedUrl+"/fechar-manual",201,integratedReceipt)).dados;
+ assert.equal(integratedSale.vendas.length,2);
+ const actualSales=await prisma.venda.findMany({where:{comandaId:visit.id}});
+ assert.equal(Number(actualSales.find(x=>x.empresaId===store).valorTotal),81.5);
+ assert.equal(Number(actualSales.find(x=>x.empresaId===service).valorTotal),10);
+ assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:product.id}})).quantidade),0.9);
+ await request("POST",integratedUrl+"/estornar-manual",201,{versao:iv,motivo:"Estorno integral de visita integrada CI",confirmouDevolucaoExterna:true},supervisorAuth);
+ assert.equal(await prisma.venda.count({where:{comandaId:visit.id,status:"ESTORNADA"}}),2);
+ assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:product.id}})).quantidade),1);
+ assert.equal((await prisma.atendimentoClinico.findUnique({where:{id:clinic.id}})).comandaId,visit.id);
+ assert.equal((await prisma.ordemServicoBanhoTosa.findUnique({where:{id:os.id}})).comandaId,visit.id);
+ process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="0";
+
+ // S3 — agenda/pacotes: concurrent appointment and same-credit debit; exhausted but unpaid can be received.
+ const appointmentBody={clienteId:client,petId:pet.id,profissionalId:employee.id,inicio:new Date(Date.now()+86400000).toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]};
+ async function concurrentPost(path,body,selectedCompany=service){const response=await fetch(base+path,{method:"POST",headers:{authorization:"Bearer "+auth,"x-empresa-id":selectedCompany,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});return {status:response.status,body:await response.json()};}
+ const appointmentRace=await Promise.all([1,2].map(()=>concurrentPost("/api/banho-tosa/agenda",appointmentBody)));
+ assert.deepEqual(appointmentRace.map(r=>r.status).sort(),[201,409],JSON.stringify(appointmentRace));
+ assert.equal(await prisma.agendamentoBanhoTosa.count({where:{profissionalId:employee.id,inicio:new Date(appointmentBody.inicio)}}),1);
+ const otherPetCapacity=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet capacidade CI"}});
+ await request("POST","/api/banho-tosa/agenda",409,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:null},auth,service);
+ const employee2=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Segundo profissional CI",empresas:{create:{empresaId:service,ativo:true}}}});
+ const capacityFixture={banheiras:1,mesas:1,equipe:[{id:employee.id,habilidades:["BANHO","TOSA"]},{id:employee2.id,habilidades:["BANHO","TOSA"]}],servicos:[{id:serviceId,recursos:["BANHO"]}]};
+ await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:capacityFixture}}}});
+ await request("POST","/api/banho-tosa/agenda",409,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:employee2.id},auth,service);
+ capacityFixture.banheiras=2;
+ await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:capacityFixture}}}});
+ const secondBooking=(await request("POST","/api/banho-tosa/agenda",201,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:null},auth,service)).agendamento;
+ assert.equal(secondBooking.profissionalId,employee2.id);
+ const thirdPetCapacity=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Terceiro pet capacidade CI"}});
+ const trimId="chk-trim-"+suffix;
+ await prisma.itemCatalogo.create({data:{id:trimId,empresaId:service,nome:"Tosa CI",tipo:"SERVICO",precoVenda:30}});
+ capacityFixture.servicos.push({id:trimId,recursos:["TOSA"]});
+ capacityFixture.equipe[1].habilidades=["TOSA"];
+ await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:capacityFixture}}}});
+ const laterBody={...appointmentBody,inicio:new Date(Date.now()+172800000).toISOString()};
+ await request("POST","/api/banho-tosa/agenda",201,laterBody,auth,service);
+ await request("POST","/api/banho-tosa/agenda",409,{...laterBody,petId:thirdPetCapacity.id,profissionalId:employee2.id},auth,service);
+ const trimBooking=(await request("POST","/api/banho-tosa/agenda",201,{...laterBody,petId:thirdPetCapacity.id,profissionalId:null,itens:[{itemCatalogoId:trimId,quantidade:1}]},auth,service)).agendamento;
+ assert.equal(trimBooking.profissionalId,employee2.id);
+ // Cancel an existing booking without deleting history or altering billing.
+ async function patchBooking(id,status,body,selectedCompany=service,token=auth){const response=await fetch(base+"/api/banho-tosa/agenda/"+id,{method:"PATCH",headers:{authorization:"Bearer "+token,"x-empresa-id":selectedCompany,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result;}
+ await patchBooking(os.agendamentoId||agenda.id,409,{status:"CANCELADO"});
+ const canceledBooking=(await patchBooking(secondBooking.id,200,{status:"CANCELADO"})).agendamento;
+ assert.equal(canceledBooking.status,"CANCELADO");assert.equal(canceledBooking.profissionalId,employee2.id);assert.equal(canceledBooking.itens.length,1);
+ await patchBooking(secondBooking.id,409,{status:"CONFIRMADO"});
+ await request("POST","/api/banho-tosa/agenda/"+secondBooking.id+"/checkin",409,{},auth,service);
+ // Earlier bath/tosa skills changed, so reuse the exact canceled slot with a trim.
+ const reused=(await request("POST","/api/banho-tosa/agenda",201,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:employee2.id,itens:[{itemCatalogoId:trimId,quantidade:1}]},auth,service)).agendamento;
+ assert.equal(reused.profissionalId,employee2.id);assert.notEqual(reused.id,secondBooking.id);
+ await prisma.agendamentoBanhoTosa.update({where:{id:reused.id},data:{pagamentoConfirmadoEm:new Date()}});
+ await patchBooking(reused.id,409,{status:"CANCELADO"});
+ assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:reused.id}})).status,"CONFIRMADO");
+ for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
+ const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
+ const creditId=packageCreated.itens[0].id;
+ const wrongPet=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet CI"}});
+ await request("POST","/api/pacotes/clientes/itens/"+creditId+"/consumir",404,{petId:wrongPet.id,quantidade:1},auth,service);
+ const consumePath="/api/pacotes/clientes/itens/"+creditId+"/consumir";
+ const debitRace=await Promise.all([concurrentPost(consumePath,{petId:pet.id,quantidade:1}),concurrentPost("/api/banho-tosa/ordens",{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:creditId}]})]);
+ assert.equal(debitRace.filter(r=>r.status===201).length,1,JSON.stringify(debitRace));assert(debitRace.every(r=>[201,404,409].includes(r.status)));
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:creditId}})).quantidadeConsumida),1);
+ assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:creditId}}),1);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).status,"ESGOTADO");
+ assert((await request("GET","/api/pdv/pacotes-pendentes",200,null,auth,service)).dados.some(p=>p.id===packageCreated.id));
+ const receivePath="/api/pdv/pacotes/"+packageCreated.id+"/receber",receiveBody={sessaoCaixaId:sessionService.id,pagamentos:[{forma:"PIX",valor:25}]};
+ const paymentRace=await Promise.all([1,2].map(()=>concurrentPost(receivePath,receiveBody)));
+ assert.equal(paymentRace.filter(r=>r.status===201).length,1,JSON.stringify(paymentRace));assert(paymentRace.every(r=>[201,404,409].includes(r.status)));
+ const packageSale=paymentRace.find(r=>r.status===201).body.venda;
+ assert.equal(await prisma.pagamento.count({where:{vendaId:packageSale.id}}),1);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).vendaId,packageSale.id);
+ assert(!(await request("GET","/api/pdv/pacotes-pendentes",200,null,auth,service)).dados.some(p=>p.id===packageCreated.id));
+ await request("POST","/api/pdv/vendas/"+packageSale.id+"/cancelar",200,{motivo:"Cancelamento de pacote CI"},supervisorAuth,service);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).vendaId,null);
+ assert.equal(await prisma.pagamento.count({where:{vendaId:packageSale.id,status:"ESTORNADO"}}),1);
+
+ // Gate pos-estorno: os relatorios e o fechamento dos DOIS CNPJs devem
+ // neutralizar a venda integral, sem gerar saida duplicada de dinheiro.
+ // Permissao financeira concedida SOMENTE ao tenant CI descartavel.
+ const financePermission=await prisma.permissao.upsert({
+  where:{codigo:"financeiro.visualizar"},update:{},
+  create:{codigo:"financeiro.visualizar",nome:"Visualizar financeiro"}
+ });
+ await prisma.cargoPermissao.createMany({
+  data:[roleStore.id,roleService.id].map(cargoId=>({cargoId,permissaoId:financePermission.id})),
+  skipDuplicates:true
+ });
+ for(const [company,session] of [[store,sessionStore],[service,sessionService]]){
+  const scope={organizacaoId:org,empresaId:company,usuarioId:supervisor,
+   escopo:"empresa",dataInicio:"2020-01-01",dataFim:"2099-12-31"};
+  const summary=await resumoFinanceiro(scope);
+  assert.equal(summary.vendas,0,"Estorno nao deixa venda FINALIZADA no CNPJ");
+  assert.equal(summary.faturamento,0,"Faturamento nao pode incluir venda estornada");
+  assert.equal(summary.receitasRealizadas,0,"Pagamento estornado nao pode ser receita");
+  assert.equal(summary.saldoPeriodo,0,"Estorno nao duplica receita/despesa");
+  assert.equal(summary.empresas.length,1,"Financeiro deve ser restrito ao CNPJ");
+  assert.equal(summary.empresas[0].id,company);
+  assert.equal(summary.empresas[0].faturamento,0);
+  assert.equal(summary.empresas[0].receitas,0);
+  assert.equal((await fluxoFinanceiro(scope)).filter(x=>x.origem==="VENDA").length,0,
+   "O fluxo nao pode incluir pagamento estornado");
+  const fechamento=await fecharCaixa({empresaId:company,usuarioId:supervisor,
+   sessaoId:session.id,dados:{valorFechamento:0}});
+  assert.equal(Number(fechamento.valorEsperado),0,
+   "Caixa sem pagamento aprovado tem esperado zero, inclusive apos auditoria do estorno");
+  assert.equal(Number(fechamento.diferencaFechamento),0,
+   "Caixa de teste fecha sem divergencia de estorno");
+ }
 });

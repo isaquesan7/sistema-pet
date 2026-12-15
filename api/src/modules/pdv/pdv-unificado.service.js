@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import prisma from "../../config/prisma.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 const itemSchema=z.object({empresaId:z.string().min(1),itemCatalogoId:z.string().min(1),petId:z.string().nullable().optional(),quantidade:z.number().positive().max(10000)}).strict();
-export const previewSchema=z.object({clienteId:z.string().min(1),itens:z.array(itemSchema).min(1).max(100)}).strict();
+export const previewSchema=z.object({clienteId:z.string().min(1).nullable().optional(),itens:z.array(itemSchema).min(1).max(100)}).strict();
 const cents=v=>Math.round(Number(v)*100);
 const serialize=amount=>(amount/100).toFixed(2);
 async function empresasAutorizadas({organizacaoId,usuarioId},db=prisma){
@@ -23,8 +23,8 @@ export async function buscarCatalogo({organizacaoId,usuarioId,empresaId,busca=""
  return items.map(({produto,...x})=>({...x,unidade:produto?.unidade||null,precoVenda:Number(x.precoVenda),empresa:byCompany.get(x.empresaId)}));
 }
 export async function simularComanda({organizacaoId,usuarioId,empresaId,clienteId,itens},db=prisma){
- const cliente=await db.cliente.findFirst({where:{id:clienteId,organizacaoId,ativo:true},select:{id:true,nome:true}});
- if(!cliente)throw Error("CLIENTE_NAO_ENCONTRADO");
+ const cliente=clienteId?await db.cliente.findFirst({where:{id:clienteId,organizacaoId,ativo:true},select:{id:true,nome:true}}):null;
+ if(clienteId&&!cliente)throw Error("CLIENTE_NAO_ENCONTRADO");
  const companies=await empresasAutorizadas({organizacaoId,usuarioId,empresaId},db);
  const allowed=new Map(companies.map(c=>[c.id,c]));
  if(itens.some(x=>!allowed.has(x.empresaId)))throw Error("EMPRESA_SEM_ACESSO");
@@ -37,7 +37,9 @@ export async function simularComanda({organizacaoId,usuarioId,empresaId,clienteI
  const rows=itens.map(input=>{
   const item=map.get(input.itemCatalogoId);
   if(!item||item.empresaId!==input.empresaId)throw Error("ITEM_INVALIDO");
+  if(item.tipo==="SERVICO"&&!clienteId)throw Error("CLIENTE_OBRIGATORIO_SERVICO");
   if(item.tipo==="SERVICO"&&!input.petId)throw Error("PET_OBRIGATORIO");
+  if(!clienteId&&input.petId)throw Error("PET_INVALIDO");
   if(item.tipo==="SERVICO"&&(!Number.isInteger(input.quantidade)||input.quantidade<1))throw Error("QUANTIDADE_INVALIDA");
   // money in integer cents, quantities up to 3 fractional digits.
   const quantityMilli=Math.round(input.quantidade*1000);
@@ -64,23 +66,23 @@ export async function salvarRascunho(args,{id=null,versao=null}={}){
   const previa=await simularComanda(args,tx);
   let comanda;
   if(id){
-   const atual=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,cliente:{organizacaoId:args.organizacaoId}},include:{itens:true,vendas:{select:{id:true}}}});
+   const atual=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId:args.organizacaoId},include:{itens:true,vendas:{select:{id:true}}}});
    if(!atual)throw Error("RASCUNHO_NAO_ENCONTRADO");
    if(atual.status!=="ABERTA"||atual.vendas?.length)throw Error("RASCUNHO_BLOQUEADO");
    if(atual.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
-   if(atual.clienteId!==args.clienteId)throw Error("RASCUNHO_CLIENTE_IMUTAVEL");
+   if(atual.clienteId&&(atual.clienteId!==(args.clienteId||null)))throw Error("RASCUNHO_CLIENTE_IMUTAVEL");
    const ativa=await tx.reservaFechamentoUnificado.findFirst({where:{comandaId:id,status:"RESERVADA"},select:{id:true}});
    if(ativa)throw Error("RASCUNHO_RESERVADO");
    const empresaIds=[...new Set(atual.itens.map(x=>x.empresaId))];
    const acessiveis=await empresasAutorizadas(args,tx);
    if(empresaIds.some(e=>!acessiveis.some(a=>a.id===e)))throw Error("EMPRESA_SEM_ACESSO");
-   const updated=await tx.comanda.updateMany({where:{id,rascunhoUnificado:true,status:"ABERTA",versaoRascunho:versao},data:{versaoRascunho:{increment:1}}});
+   const updated=await tx.comanda.updateMany({where:{id,rascunhoUnificado:true,status:"ABERTA",versaoRascunho:versao},data:{versaoRascunho:{increment:1},clienteId:args.clienteId||null}});
    if(updated.count!==1)throw Error("RASCUNHO_DESATUALIZADO");
    // Replaced lines are only draft lines. No comanda has been invoiced.
    await tx.comandaItem.deleteMany({where:{comandaId:id,status:"ATIVO"}});
    comanda=await tx.comanda.findUnique({where:{id}});
   }else{
-   comanda=await tx.comanda.create({data:{organizacaoId:args.organizacaoId,clienteId:args.clienteId,rascunhoUnificado:true,status:"ABERTA"}});
+   comanda=await tx.comanda.create({data:{organizacaoId:args.organizacaoId,empresaOrigemId:args.empresaId,clienteId:args.clienteId||null,rascunhoUnificado:true,status:"ABERTA"}});
   }
   const linhas=previa.empresas.flatMap(g=>g.itens.map(l=>({
     comandaId:comanda.id,empresaId:l.empresaId,itemCatalogoId:l.itemCatalogoId,petId:l.petId,
@@ -93,7 +95,7 @@ export async function salvarRascunho(args,{id=null,versao=null}={}){
 export async function listarRascunhos({organizacaoId,usuarioId,empresaId,somenteConcluidas=false}){
  const acessiveis=await empresasAutorizadas({organizacaoId,usuarioId,empresaId});
  const allowed=new Map(acessiveis.map(a=>[a.id,a]));
- const list=await prisma.comanda.findMany({where:{rascunhoUnificado:true,status:somenteConcluidas?"FECHADA":"ABERTA",cliente:{organizacaoId}},select:{id:true,numero:true,status:true,versaoRascunho:true,createdAt:true,cliente:{select:{id:true,nome:true}},itens:{select:{id:true,empresaId:true,itemCatalogoId:true,petId:true,quantidade:true,descricao:true,valorUnitario:true,valorTotal:true,status:true,itemCatalogo:{select:{tipo:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}}}}},orderBy:{createdAt:"desc"},take:100});
+ const list=await prisma.comanda.findMany({where:{rascunhoUnificado:true,status:somenteConcluidas?"FECHADA":"ABERTA",organizacaoId},select:{id:true,numero:true,status:true,versaoRascunho:true,createdAt:true,cliente:{select:{id:true,nome:true}},itens:{where:{status:{not:"CANCELADO"}},select:{id:true,empresaId:true,itemCatalogoId:true,petId:true,quantidade:true,descricao:true,valorUnitario:true,valorTotal:true,status:true,itemCatalogo:{select:{tipo:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}}}}},orderBy:{createdAt:"desc"},take:100});
  // A linha salva é a fonte da retomada; buscas de catálogo podem estar filtradas,
  // ter sido renomeadas ou não devolver um item desativado. Pre-close revalida tudo.
  return list.filter(x=>x.itens.length&&x.itens.every(i=>allowed.has(i.empresaId))).slice(0,50).map(x=>({...x,itens:x.itens.map(({itemCatalogo,...i})=>({...i,quantidade:Number(i.quantidade),valorUnitario:Number(i.valorUnitario),valorTotal:Number(i.valorTotal),empresaNome:allowed.get(i.empresaId).nomeFantasia,tipo:itemCatalogo?.tipo,unidade:itemCatalogo?.produto?.unidade||null,exigePet:Boolean(itemCatalogo?.servico?.exigePet)}))}));
@@ -108,7 +110,7 @@ export async function listarEstornosUnificados({organizacaoId,usuarioId,empresaI
  const acessiveis=await empresasAutorizadas({organizacaoId,usuarioId,empresaId});
  const allowed=new Set(acessiveis.map(empresa=>empresa.id));
  const registros=await prisma.estornoFechamentoManualUnificado.findMany({
-  where:{reserva:{comanda:{rascunhoUnificado:true,status:"CANCELADA",cliente:{organizacaoId}}}},
+  where:{reserva:{comanda:{rascunhoUnificado:true,status:"CANCELADA",organizacaoId}}},
   select:{id:true,createdAt:true,reserva:{select:{valorTotal:true,
    comanda:{select:{id:true,numero:true,status:true,cliente:{select:{id:true,nome:true}}}},
    operacoes:{select:{empresaId:true,valorTotal:true,empresa:{select:{nomeFantasia:true}}}}}}},
@@ -129,11 +131,11 @@ export async function listarEstornosUnificados({organizacaoId,usuarioId,empresaI
  * All seller allocations are evaluated from persisted draft rows, not client totals.
  */
 export async function conferirPreFechamento({organizacaoId,usuarioId,empresaId,id,versao},db=prisma){
- const draft=await db.comanda.findFirst({where:{id,rascunhoUnificado:true,cliente:{organizacaoId}},
+ const draft=await db.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId},
   include:{cliente:{select:{id:true,nome:true,ativo:true}},itens:{where:{status:"ATIVO"},include:{itemCatalogo:{select:{id:true,ativo:true,precoVenda:true,empresaId:true,servico:{select:{exigePet:true}}}},pet:{select:{id:true,clienteId:true,ativo:true}}}},vendas:{select:{id:true}}}});
  if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
  if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
- if(draft.status!=="ABERTA"||draft.vendas.length||!draft.cliente.ativo||!draft.itens.length)throw Error("RASCUNHO_BLOQUEADO");
+ if(draft.status!=="ABERTA"||draft.vendas.length||(draft.cliente&&!draft.cliente.ativo)||!draft.itens.length)throw Error("RASCUNHO_BLOQUEADO");
  const acessiveis=await empresasAutorizadas({organizacaoId,usuarioId,empresaId},db);
  const allowed=new Map(acessiveis.map(e=>[e.id,e]));
  if(draft.itens.some(i=>!allowed.has(i.empresaId)))throw Error("EMPRESA_SEM_ACESSO");
@@ -142,6 +144,7 @@ export async function conferirPreFechamento({organizacaoId,usuarioId,empresaId,i
   const cat=line.itemCatalogo;
   if(!cat?.ativo||cat.empresaId!==line.empresaId)issues.push({itemId:line.id,codigo:"ITEM_INDISPONIVEL"});
   if(line.petId&&(!line.pet?.ativo||line.pet.clienteId!==draft.clienteId))issues.push({itemId:line.id,codigo:"PET_INVALIDO"});
+  if(cat?.tipo==="SERVICO"&&!draft.clienteId)issues.push({itemId:line.id,codigo:"CLIENTE_OBRIGATORIO"});
   if(cat?.tipo==="SERVICO"&&!line.petId)issues.push({itemId:line.id,codigo:"PET_OBRIGATORIO"});
   if(cat?.tipo==="SERVICO"&&!Number.isInteger(Number(line.quantidade)))issues.push({itemId:line.id,codigo:"QUANTIDADE_INVALIDA"});
   const unit=cents(line.valorUnitario),qty=Math.round(Number(line.quantidade)*1000);
@@ -188,7 +191,7 @@ async function empresasComPermissao({organizacaoId,usuarioId,codigo},db=prisma){
 export async function reservarOperacoesFechamento({organizacaoId,usuarioId,empresaId,id,versao}){
  return prisma.$transaction(async tx=>{
   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} FOR UPDATE`;
-  const draft=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,cliente:{organizacaoId}},select:{id:true,clienteId:true,status:true,versaoRascunho:true}});
+  const draft=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId},select:{id:true,clienteId:true,status:true,versaoRascunho:true}});
   if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
   if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
   if(draft.status!=="ABERTA")throw Error("RASCUNHO_BLOQUEADO");
@@ -227,7 +230,7 @@ function normalizarReserva(reserva,reutilizada){
 }
 /** Tenant and all-company authorization required even for reading a reservation. */
 export async function consultarReservaFechamento({organizacaoId,usuarioId,empresaId,id,versao},db=prisma){
- const comanda=await db.comanda.findFirst({where:{id,rascunhoUnificado:true,cliente:{organizacaoId}},
+ const comanda=await db.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId},
   select:{id:true,itens:{select:{empresaId:true}}}});
  if(!comanda)throw Error("RASCUNHO_NAO_ENCONTRADO");
  const acessiveis=await empresasAutorizadas({organizacaoId,usuarioId,empresaId},db);
@@ -246,7 +249,7 @@ export async function consultarReservaFechamento({organizacaoId,usuarioId,empres
 export async function cancelarReservaFechamento({organizacaoId,usuarioId,empresaId,id,versao,motivo}){
  return prisma.$transaction(async tx=>{
   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} FOR UPDATE`;
-  const draft=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,cliente:{organizacaoId}},select:{id:true,versaoRascunho:true}});
+  const draft=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId},select:{id:true,versaoRascunho:true}});
   if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
   if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
   const reserva=await tx.reservaFechamentoUnificado.findUnique({
@@ -273,5 +276,58 @@ export async function cancelarReservaFechamento({organizacaoId,usuarioId,empresa
   const result=await tx.reservaFechamentoUnificado.findUnique({where:{id:reserva.id},
    include:{operacoes:{include:{empresa:{select:{nomeFantasia:true,cnpj:true}}}}}});
   return normalizarReserva(result,false);
+ },{isolationLevel:"Serializable",maxWait:5000,timeout:15000});
+}
+
+/** Desistência antes de qualquer recebimento. Não é estorno e não apaga
+ * itens, auditoria nem reservas. Mesmo lock do fechamento manual. */
+export async function cancelarComandaUnificadaSemPagamento(args){return cancelarComandaSemPagamento(args,true);}
+export async function cancelarComandaComumSemPagamento(args){return cancelarComandaSemPagamento(args,false);}
+async function cancelarComandaSemPagamento({organizacaoId,usuarioId,empresaId,id,versao,motivo,confirmouSemPagamento,atualizadaEm,itensAtivos},rascunhoUnificado){
+ const reason=typeof motivo==="string"?motivo.trim():"";
+ if(confirmouSemPagamento!==true||!Number.isSafeInteger(versao)||versao<1||reason.length<5||reason.length>250||(!rascunhoUnificado&&(!Number.isFinite(Date.parse(atualizadaEm))||!Array.isArray(itensAtivos)||itensAtivos.some(i=>typeof i!=="string")||new Set(itensAtivos).size!==itensAtivos.length)))
+  throw Error("CANCELAMENTO_COMANDA_INVALIDO");
+ return prisma.$transaction(async tx=>{
+  const config=await tx.configuracaoOrganizacao.findUnique({where:{organizacaoId},select:{pdvUnificadoHabilitado:true}});
+  if(rascunhoUnificado&&!config?.pdvUnificadoHabilitado)throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+  const draft=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado},select:{
+   id:true,numero:true,status:true,versaoRascunho:true,empresaOrigemId:true,updatedAt:true,
+   itens:{select:{id:true,empresaId:true,status:true}},vendas:{select:{id:true}},
+   atendimentosClinicos:{select:{id:true},take:1},ordensBanhoTosa:{select:{id:true},take:1},
+   conversaoOrcamentoPdv:{select:{id:true}},
+   reservasFechamento:{select:{id:true,status:true,operacoes:{select:{
+    empresaId:true,status:true,vendaId:true,intencoesAutorizacao:{select:{id:true},take:1},recebimentosManuais:{select:{id:true},take:1}
+   }},recebimentoManual:{select:{id:true}},estornoManual:{select:{id:true}}}}
+  }});
+  if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
+  if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
+  const empresas=new Set([empresaId,draft.empresaOrigemId,...draft.itens.map(i=>i.empresaId),...draft.reservasFechamento.flatMap(r=>r.operacoes.map(o=>o.empresaId))].filter(Boolean));
+  if(!draft.empresaOrigemId&&!draft.itens.length)throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  if(!config?.pdvUnificadoHabilitado&&[...empresas].some(e=>e!==empresaId))throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  const permitidos=new Set((await empresasAutorizadas({organizacaoId,usuarioId,empresaId},tx)).map(e=>e.id));
+  const canceladores=await empresasComPermissao({organizacaoId,usuarioId,codigo:"pdv.cancelar_venda"},tx);
+  if([...empresas].some(e=>!permitidos.has(e)||!canceladores.has(e)))throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  if(draft.vendas.length||draft.itens.some(i=>i.status==="FATURADO")||draft.reservasFechamento.some(r=>r.recebimentoManual||r.estornoManual||r.operacoes.some(o=>o.vendaId||!["RESERVADA","CANCELADA"].includes(o.status)||o.intencoesAutorizacao.length||o.recebimentosManuais.length)))
+   throw Error("CANCELAMENTO_COMANDA_COM_RECEBIMENTO");
+  if(draft.atendimentosClinicos.length||draft.ordensBanhoTosa.length||draft.conversaoOrcamentoPdv)
+   throw Error("CANCELAMENTO_COMANDA_VINCULADA");
+  if(draft.status==="CANCELADA"){
+   const previous=await tx.auditoria.findFirst({where:{organizacaoId,entidade:"Comanda",entidadeId:id,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO"},select:{id:true}});
+   if(previous)return {id,numero:draft.numero,status:"CANCELADA",reutilizada:true};
+  }
+  if(draft.status!=="ABERTA")throw Error("RASCUNHO_BLOQUEADO");
+  if(!rascunhoUnificado&&(draft.updatedAt.toISOString()!==new Date(atualizadaEm).toISOString()||JSON.stringify(draft.itens.filter(i=>i.status==="ATIVO").map(i=>i.id).sort())!==JSON.stringify([...itensAtivos].sort())))throw Error("RASCUNHO_DESATUALIZADO");
+  const now=new Date(),reservas=draft.reservasFechamento.filter(r=>r.status==="RESERVADA").map(r=>r.id);
+  if(reservas.length){
+   await tx.criacaoPreparacaoUnificada.updateMany({where:{reservaId:{in:reservas},status:"PREPARADA"},data:{status:"INVALIDADA",invalidadaEm:now}});
+   await tx.reservaOperacaoUnificada.updateMany({where:{reservaId:{in:reservas},status:"RESERVADA"},data:{status:"CANCELADA"}});
+   await tx.reservaFechamentoUnificado.updateMany({where:{id:{in:reservas},status:"RESERVADA"},data:{status:"CANCELADA",canceladaEm:now,motivoCancelamento:reason,canceladoPorId:usuarioId}});
+  }
+  await tx.comandaItem.updateMany({where:{comandaId:id,status:"ATIVO"},data:{status:"CANCELADO"}});
+  const updated=await tx.comanda.updateMany({where:{id,organizacaoId,rascunhoUnificado,status:"ABERTA",versaoRascunho:versao},data:{status:"CANCELADA",fechadaEm:now}});
+  if(updated.count!==1)throw Error("RASCUNHO_DESATUALIZADO");
+  await tx.auditoria.create({data:{organizacaoId,empresaId,usuarioId,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO",entidade:"Comanda",entidadeId:id,dadosAnteriores:{status:"ABERTA",versao},dadosNovos:{status:"CANCELADA",motivo:reason,confirmouSemPagamento:true,empresas:[...empresas],reservasCanceladas:reservas}}});
+  return {id,numero:draft.numero,status:"CANCELADA",reutilizada:false};
  },{isolationLevel:"Serializable",maxWait:5000,timeout:15000});
 }

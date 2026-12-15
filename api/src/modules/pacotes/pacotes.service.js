@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import {lockPacote,lockPacotePorItem} from "./pacote-lock.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 
 function data(valor) {
@@ -333,12 +334,13 @@ export async function criarPacoteCliente(organizacaoId, empresaId, dados) {
 
 export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItemId, dados }) {
   return prisma.$transaction(async (tx) => {
+    await lockPacotePorItem(tx,{itemId:pacoteItemId,organizacaoId,empresaId});
     const item = await tx.pacoteClienteItem.findFirst({
       where: {
         id: pacoteItemId,
         pacoteCliente: { organizacaoId, empresaId, status: "ATIVO" },
       },
-      include: { pacoteCliente: true },
+      include: { pacoteCliente: true,itemCatalogo:{select:{tipo:true}} },
     });
     if (!item) throw new Error("ITEM_PACOTE_CLIENTE_NAO_ENCONTRADO");
 
@@ -364,6 +366,9 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
     const quantidade = Number(dados.quantidade);
     if (consumido + quantidade > total) throw new Error("SALDO_PACOTE_INSUFICIENTE");
 
+    if(item.pacoteCliente.petId&&dados.petId&&item.pacoteCliente.petId!==dados.petId)throw Error("PET_NAO_ENCONTRADO");
+    if (!Number.isFinite(quantidade)||quantidade<=0)throw Error("QUANTIDADE_INVALIDA");
+    if(item.itemCatalogo.tipo==="SERVICO"&&!Number.isSafeInteger(quantidade))throw Error("QUANTIDADE_SERVICO_INTEIRA");
     if (dados.petId) {
       const pet = await tx.pet.findFirst({
         where: {
@@ -386,8 +391,9 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
         usuarioId,
         petId: dados.petId || item.pacoteCliente.petId || null,
         quantidade,
-        origemTipo: dados.origemTipo || null,
-        origemId: dados.origemId || null,
+        // Manual consumption may not impersonate OS-linked debits.
+        origemTipo: "MANUAL",
+        origemId: null,
         observacao: dados.observacao || null,
       },
     });
@@ -411,16 +417,19 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
 }
 
 export async function cancelarPacoteCliente({ organizacaoId, empresaId, id }) {
-  const pacote = await prisma.pacoteCliente.findFirst({
+ return prisma.$transaction(async tx=>{
+  await lockPacote(tx,{pacoteId:id,organizacaoId,empresaId});
+  const pacote = await tx.pacoteCliente.findFirst({
     where: { id, organizacaoId, empresaId },
   });
 
   if (!pacote) throw new Error("PACOTE_NAO_ENCONTRADO");
   if (pacote.status !== "ATIVO") throw new Error("PACOTE_NAO_ATIVO");
 
-  return prisma.pacoteCliente.update({
+  return tx.pacoteCliente.update({
     where: { id },
     data: { status: "CANCELADO" },
     include: pacoteClienteInclude,
   });
+ });
 }

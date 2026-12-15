@@ -2,8 +2,10 @@ import {
   abrirCaixaSchema,
   caixaSchema,
   cancelarVendaSchema,
+  cancelarComandaSemPagamentoSchema,
   comandaItemSchema,
   comandaSchema,
+  atribuirClienteComandaSchema,
   fecharCaixaSchema,
   fecharComandaSchema,
   movimentacaoCaixaSchema,
@@ -11,6 +13,9 @@ import {
   vendaSchema,
 } from "./pdv.schema.js";
 import * as service from "./pdv.service.js";
+import {cancelarComandaComumSemPagamento} from "./pdv-unificado.service.js";
+import prisma from "../../config/prisma.js";
+import {listarComandasVinculaveis} from "./pdv-comanda-vinculo-servico.js";
 
 function parse(schema, body, res) {
   const result = schema.safeParse(body);
@@ -49,9 +54,24 @@ function mapError(error, res, next) {
     VENDA_POSSUI_DOCUMENTO_FISCAL: [409, "Esta venda possui documento fiscal autorizado. Cancele o documento no módulo Fiscal antes de cancelar a venda."],
     COMANDA_NAO_ENCONTRADA: [404, "Comanda não encontrada."],
     COMANDA_FECHADA: [409, "Esta comanda está fechada ou cancelada."],
+    RASCUNHO_NAO_ENCONTRADO:[404,"Comanda não encontrada."],
+    RASCUNHO_DESATUALIZADO:[409,"A comanda mudou. Atualize antes de cancelar."],
+    RASCUNHO_BLOQUEADO:[409,"A comanda não está aberta."],
+    CANCELAMENTO_SEM_PERMISSAO:[403,"O cancelamento exige acesso e permissão em todas as empresas participantes."],
+    CANCELAMENTO_COMANDA_INVALIDO:[400,"Informe o motivo e confirme que nenhum pagamento foi recebido."],
+    CANCELAMENTO_COMANDA_COM_RECEBIMENTO:[409,"Existe venda ou recebimento vinculado. Solicite revisão."],
+    CANCELAMENTO_COMANDA_VINCULADA:[409,"Comanda vinculada a atendimento, ordem de serviço ou orçamento. Revise o vínculo antes de cancelar."],
+    COMANDA_TUTOR_IMUTAVEL: [409, "O tutor desta comanda já foi definido. Não é possível trocá-lo por esse fluxo."],
     COMANDA_RASCUNHO_UNIFICADO: [409, "Rascunho multiempresa: o fechamento só estará disponível após homologação."],
-    ITEM_COMANDA_NAO_ENCONTRADO: [404, "Item ativo da comanda não encontrado para esta empresa."],
+    ITEM_COMANDA_NAO_ENCONTRADO: [404, "Item ativo da comanda não encontrado."],
+    EMPRESA_SEM_ACESSO: [403, "Você não tem permissão no CNPJ deste item."],
+    PDV_UNIFICADO_DESATIVADO: [403, "Ative o PDV unificado da organização para gerenciar itens de outros CNPJs."],
     COMANDA_SEM_ITENS_EMPRESA: [409, "A comanda não possui itens pendentes do CNPJ selecionado."],
+    COMANDA_EXIGE_FECHAMENTO_UNIFICADO: [409, "Esta comanda possui itens de mais de um CNPJ. Para evitar fechamento parcial, use Revisar e finalizar comanda inteira."],
+    CHECKOUT_MANUAL_DESATIVADO: [403, "Fechamento conjunto ainda não está habilitado para esta organização e empresa."],
+    COMANDA_COM_HISTORICO_FINANCEIRO: [409, "Esta comanda já possui fechamento ou venda e não pode ser convertida automaticamente."],
+    COMANDA_CONVERSAO_INVALIDA: [409, "A comanda não possui itens pendentes aptos a converter."],
+    COMANDA_REVISAR_VALORES: [409, "Os preços mudaram ou há divergência: revise os itens antes do fechamento conjunto."],
     PACOTE_NAO_ENCONTRADO_PDV: [404, "Pacote pendente de recebimento não encontrado neste CNPJ."],
   };
 
@@ -69,6 +89,7 @@ function mapError(error, res, next) {
     });
   }
 
+  if(error.code==="P2034")return res.status(409).json({success:false,message:"Conflito simultâneo. Atualize a comanda."});
   const mapped = messages[error.message];
   if (mapped) return res.status(mapped[0]).json({ success: false, message: mapped[1] });
   next(error);
@@ -202,10 +223,44 @@ export async function cancelarVenda(req, res, next) {
   } catch (error) { mapError(error, res, next); }
 }
 
+export async function listarOrcamentosPdv(req,res,next){
+ try{
+  const dados=await service.listarOrcamentosPdv({organizacaoId:req.organizacao.id,empresaId:req.empresa.id});
+  return res.json({success:true,dados});
+ }catch(error){next(error);}
+}
+
+// Central compartilhada: lista somente dados de CNPJs efetivamente autorizados
+// para o usuario, enquanto fechamento/caixa permanecem isolados por empresa.
+export async function listarCatalogoCentral(req,res,next){
+ try{
+  if(req.organizacao?.configuracao?.pdvUnificadoHabilitado!==true)
+   return res.status(403).json({success:false,message:"PDV unificado não habilitado nesta organização."});
+  const dados=await service.listarCatalogoCentral({
+   organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,
+   busca:String(req.query.busca||"").trim().slice(0,100)
+  });
+  return res.set("Cache-Control","no-store").json({success:true,dados});
+ }catch(error){mapError(error,res,next);}
+}
+export async function listarComandasCentral(req,res,next){
+ try{
+  const dados=await service.listarComandasCentral({organizacaoId:req.organizacao.id,usuarioId:req.usuario.id});
+  return res.json({success:true,dados});
+ }catch(error){next(error);}
+}
+export async function buscarComandaCentral(req,res,next){
+ try{
+  const comanda=await service.buscarComandaCentral({organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,id:req.params.id});
+  return res.json({success:true,comanda});
+ }catch(error){mapError(error,res,next);}
+}
+
 export async function listarComandas(req, res, next) {
   try {
     const dados = await service.listarComandas({
       organizacaoId: req.organizacao.id,
+      empresaId: req.empresa.id,
       busca: req.query.busca?.trim(),
       status: req.query.status || undefined,
     });
@@ -216,28 +271,33 @@ export async function listarComandas(req, res, next) {
 export async function criarComanda(req, res, next) {
   try {
     const dados = parse(comandaSchema, req.body, res); if (!dados) return;
-    const comanda = await service.criarComanda({ organizacaoId: req.organizacao.id, dados });
+    const comanda = await service.criarComanda({ organizacaoId: req.organizacao.id, empresaId: req.empresa.id, dados });
     return res.status(201).json({ success: true, comanda });
   } catch (error) { mapError(error, res, next); }
 }
 
-export async function atualizarClienteComanda(req, res, next) {
-  try {
-    const dados = parse(comandaSchema, req.body, res); if (!dados) return;
-    if (!Object.hasOwn(dados,"clienteId")) {
-      return res.status(400).json({success:false,message:"Informe o tutor a vincular à comanda."});
-    }
-    const comanda = await service.atualizarClienteComanda({
-      organizacaoId:req.organizacao.id,id:req.params.id,clienteId:dados.clienteId
-    });
-    return res.json({success:true,comanda});
-  } catch (error) { mapError(error,res,next); }
-}
-
 export async function buscarComanda(req, res, next) {
   try {
-    return res.json({ success: true, comanda: await service.buscarComanda({ organizacaoId: req.organizacao.id, id: req.params.id }) });
+    return res.json({ success: true, comanda: await service.buscarComanda({ organizacaoId: req.organizacao.id, empresaId: req.empresa.id, id: req.params.id }) });
   } catch (error) { mapError(error, res, next); }
+}
+
+export async function atribuirTutorComanda(req,res,next){
+ try{
+  const dados=parse(atribuirClienteComandaSchema,req.body,res);if(!dados)return;
+  const comanda=await service.atribuirTutorComanda({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,id:req.params.id,clienteId:dados.clienteId});
+  return res.json({success:true,comanda});
+ }catch(error){mapError(error,res,next);}
+}
+
+export async function converterComandaParaUnificada(req,res,next){
+ try{
+  const dados=await service.converterComandaParaUnificada({
+   organizacao:req.organizacao,organizacaoId:req.organizacao.id,
+   empresaId:req.empresa.id,usuarioId:req.usuario.id,id:req.params.id
+  });
+  return res.json({success:true,dados});
+ }catch(error){mapError(error,res,next);}
 }
 
 export async function adicionarItemComanda(req, res, next) {
@@ -249,6 +309,8 @@ export async function adicionarItemComanda(req, res, next) {
     const item = await service.adicionarItemComanda({
       empresaId: req.empresa.id,
       organizacaoId: req.organizacao.id,
+      usuarioId: req.usuario.id,
+      pdvUnificadoHabilitado: req.organizacao.configuracao?.pdvUnificadoHabilitado === true,
       comandaId: req.params.id,
       dados,
     });
@@ -261,6 +323,8 @@ export async function cancelarItemComanda(req, res, next) {
     const item = await service.cancelarItemComanda({
       empresaId: req.empresa.id,
       organizacaoId: req.organizacao.id,
+      usuarioId: req.usuario.id,
+      pdvUnificadoHabilitado: req.organizacao.configuracao?.pdvUnificadoHabilitado === true,
       comandaId: req.params.id,
       itemId: req.params.itemId,
     });
@@ -309,3 +373,18 @@ export async function receberPacote(req, res, next) {
     return res.status(201).json({ success: true, venda });
   } catch (error) { mapError(error, res, next); }
 }
+
+export async function cancelarComandaAberta(req,res,next){
+ try{
+  const dados=parse(cancelarComandaSemPagamentoSchema,req.body,res);if(!dados)return;
+  const result=await cancelarComandaComumSemPagamento({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,usuarioId:req.usuario.id,id:req.params.id,...dados});
+  return res.set("Cache-Control","no-store").json({success:true,dados:result});
+ }catch(error){mapError(error,res,next);}
+}
+
+export async function listarComandasParaServico(req,res,next){try{
+ const clienteId=req.query.clienteId;
+ if(typeof clienteId!=="string"||!clienteId.trim()||clienteId.length>100)return res.status(400).json({success:false,message:"Selecione um tutor válido."});
+ const dados=await listarComandasVinculaveis(prisma,{organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,clienteId});
+ return res.set("Cache-Control","no-store").json({success:true,dados});
+}catch(error){mapError(error,res,next);}}
