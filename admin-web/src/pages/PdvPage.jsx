@@ -29,6 +29,8 @@ import {
   Store,
   Trash2,
   WalletCards,
+  LockKeyhole,
+  History,
   XCircle,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
@@ -42,6 +44,7 @@ import UnifiedCommandCheckoutModal from "../components/UnifiedCommandCheckoutMod
 import PdvUnifiedClosedSaleModal,{PdvClosedSaleModal} from "../components/PdvClosedSaleModal.jsx";
 import {commandReviewMatches} from "../lib/unifiedModalCheckout.js";
 import {pdvItemIconKind} from "../lib/pdvServiceIcon.js";
+import {buildPdvHistoryRows} from "../lib/pdvHistoryRows.js";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../pdv.css";
@@ -375,7 +378,7 @@ export default function PdvPage() {
     retry:false,refetchOnMount:"always",
   });
   const unifiedReversalPermissions=unifiedStatus.data?.permissoesEmpresas||[];
-  const missingReversalCompanies=unifiedReversalPermissions.filter(x=>x.pdvAcessar&&!x.pdvCancelarVenda);
+
   const pendingPackagesQuery = useQuery({
     queryKey: ["pdv-pending-packages", selectedCompany?.id],
     queryFn: async () => (await api.get("/pdv/pacotes-pendentes")).data.dados || [],
@@ -410,6 +413,7 @@ export default function PdvPage() {
   const clients = clientsQuery.data || [];
   const selectedClient = clients.find((client) => client.id === clientId) || null;
   const sales = salesQuery.data || [];
+  const historyRows=useMemo(()=>buildPdvHistoryRows(sales,unifiedCompletedQuery.isError?[]:unifiedCompletedQuery.data||[]),[sales,unifiedCompletedQuery.data,unifiedCompletedQuery.isError]);
   const commands = commandsQuery.data || [];
   const pendingPackages = pendingPackagesQuery.data || [];
   const commandDetail = commandDetailQuery.data || null;
@@ -964,54 +968,43 @@ export default function PdvPage() {
 
       {tab === "CAIXA" ? (
         <section className="pdv-cash-layout">
-          <div className="panel pdv-cash-status">
-            <div className="panel__heading"><div><span>Sessão atual</span><h2>{openSession ? openSession.caixa?.nome : "Nenhum caixa aberto"}</h2></div><Store size={19} /></div>
+          <div className="panel pdv-cash-status pdv-cash-polish">
+            <div className="pdv-cash-hero"><span className="pdv-review-icon"><WalletCards size={26}/></span><div><small>FINANCEIRO / CAIXA ATUAL</small><h2>{openSession ? openSession.caixa?.nome : "Nenhum caixa aberto"}</h2><p>{selectedCompany?.nomeFantasia||"CNPJ selecionado"}</p></div><span className={`pdv-history-status ${openSession?"is-completed":""}`}>{openSession?"Aberto":"Fechado"}</span></div>
             {openSession ? (
               <>
-                <div className="pdv-cash-metrics"><div><span>Aberto em</span><strong>{formatDateTime(openSession.dataAbertura)}</strong></div><div><span>Valor inicial</span><strong>{formatCurrency(openSession.valorAbertura)}</strong></div><div><span>Operador</span><strong>{openSession.usuarioAbertura?.nome || "—"}</strong></div></div>
-                <div className="pdv-cash-actions"><button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Suprimento de caixa" }); setCashModal("SUPPLY"); }}><ArrowDownCircle size={16} /> Suprimento</button><button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Sangria de caixa" }); setCashModal("WITHDRAW"); }}><ArrowUpCircle size={16} /> Sangria</button><button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CLOSE"); }}>Fechar caixa</button></div>
+                <div className="pdv-cash-metrics"><div><CalendarClock size={19}/><span>Aberto em</span><strong>{formatDateTime(openSession.dataAbertura)}</strong></div><div><Banknote size={19}/><span>Valor inicial</span><strong>{formatCurrency(openSession.valorAbertura)}</strong></div><div><UserRound size={19}/><span>Operador</span><strong>{openSession.usuarioAbertura?.nome || "—"}</strong></div></div>
+                <div className="pdv-cash-actions"><button className="ghost-button pdv-cash-supply" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Suprimento de caixa" }); setCashModal("SUPPLY"); }}><ArrowDownCircle size={16} /> Suprimento</button><button className="ghost-button pdv-cash-withdraw" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Sangria de caixa" }); setCashModal("WITHDRAW"); }}><ArrowUpCircle size={16} /> Sangria</button><button className="primary-button pdv-cash-close" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CLOSE"); }}><LockKeyhole size={17}/> Fechar caixa</button></div>
               </>
             ) : (
               <div className="empty-state pdv-cash-empty"><Store size={30} /><strong>Caixa fechado</strong><p>Selecione um caixa cadastrado para iniciar as vendas.</p>{cashes.length ? <button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: cashes[0].id, valor: "0", descricao: "" }); setCashModal("OPEN"); }}>Abrir caixa</button> : canManageCash ? <button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Caixa principal" }); setCashModal("CREATE"); }}>Criar primeiro caixa</button> : null}</div>
             )}
           </div>
           <div className="panel">
-            <div className="panel__heading"><div><span>Cadastros</span><h2>Caixas deste CNPJ</h2></div>{canManageCash ? <button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CREATE"); }}><Plus size={14} /> Novo caixa</button> : null}</div>
-            <div className="pdv-cash-list">{cashes.map((cash) => <div className="pdv-cash-row" key={cash.id}><div><strong>{cash.nome}</strong><span>{cash.descricao || "Sem descrição"}</span></div><span className={`badge ${cash.sessoes?.length ? "badge--success" : "badge--muted"}`}>{cash.sessoes?.length ? "Aberto" : "Fechado"}</span></div>)}</div>
+            <div className="panel__heading pdv-cash-list-heading"><span className="pdv-review-icon"><Store size={22}/></span><div><span>CADASTROS</span><h2>Caixas deste CNPJ</h2></div>{canManageCash ? <button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CREATE"); }}><Plus size={14} /> Novo caixa</button> : null}</div>
+            <div className="pdv-cash-list">{cashes.map((cash) => <div className="pdv-cash-row" key={cash.id}><span className="pdv-history-icon"><WalletCards size={19}/></span><div><strong>{cash.nome}</strong><span>{cash.descricao || "Sem descrição"}</span></div><span className={`badge ${cash.sessoes?.length ? "badge--success" : "badge--muted"}`}>{cash.sessoes?.length ? "Aberto" : "Fechado"}</span></div>)}</div>
           </div>
         </section>
       ) : null}
 
       {tab === "HISTORICO" ? (
-        <>
-        {intelligentPreference&&<section className="panel table-panel pdv-unified-history-main" aria-label="Histórico de vendas unificadas">
-          <div className="toolbar"><div>
-           <strong className="table-main-text">Vendas unificadas concluídas</strong>
-           <div className="table-subtext">Uma comanda pode conter vendas de vários CNPJs. Para estornar, abra a comanda original e faça o estorno integral.</div>
-          </div><span className="toolbar__count">{(unifiedCompletedQuery.data||[]).length} comandas</span></div>
-          {!canCancel&&<InlineNotice tone="error">Este operador não possui pdv.cancelar_venda no CNPJ selecionado. Confira a permissão em todos os CNPJs participantes.</InlineNotice>}
-          {missingReversalCompanies.length>0&&<InlineNotice tone="error">Para estornar uma comanda unificada, é necessária a permissão pdv.cancelar_venda em todas as empresas. Revise: {missingReversalCompanies.map(c=>c.nomeFantasia).join(", ")}.</InlineNotice>}
-          {!unifiedStatus.data?.estornoUnificadoDisponivel&&<InlineNotice tone="error">O estorno integral está desabilitado para o CNPJ selecionado. A venda continua registrada; não cancele as vendas-filhas individualmente.</InlineNotice>}
-          {unifiedCompletedQuery.isLoading&&<div className="loading-state">Consultando vendas unificadas...</div>}
-          {unifiedCompletedQuery.isError&&<InlineNotice tone="error">Não foi possível consultar as comandas concluídas: {getApiErrorMessage(unifiedCompletedQuery.error)}</InlineNotice>}
-          {!unifiedCompletedQuery.isLoading&&!unifiedCompletedQuery.isError&&canCancel&&unifiedStatus.data?.estornoUnificadoDisponivel&&!(unifiedCompletedQuery.data||[]).length&&
-           <div className="table-subtext pdv-unified-history-empty">Nenhuma comanda unificada concluída disponível para este operador. Verifique se ele possui acesso e permissão de estorno nos dois CNPJs.</div>}
-          {(unifiedCompletedQuery.data||[]).length>0&&<div className="pdv-unified-history-cards">
-           {unifiedCompletedQuery.data.map(order=><div key={order.id} className="pdv-unified-history-row">
-            <div><strong>Comanda unificada #{order.numero}</strong>
-             <small>{order.cliente?.nome||"Consumidor não identificado"} · {formatDateTime(order.createdAt)}</small>
-             <small>Operação conjunta — não cancelar as vendas de cada CNPJ separadamente.</small>
-            </div>
-            <strong>{formatCurrency((order.itens||[]).reduce((sum,item)=>sum+money(item.valorTotal),0))}</strong>
-            <button className="ghost-button" type="button" onClick={()=>setClosedUnifiedOrder(order)}><Eye size={16}/> Ver comanda</button>
-           </div>)}
-          </div>}
-        </section>}
-        <section className="panel table-panel">
-          <div className="toolbar"><strong className="table-main-text">Últimas vendas do CNPJ selecionado</strong><span className="toolbar__count">{sales.length} registros</span></div>
-          <div className="table-scroll"><table><thead><tr><th>Venda</th><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th>Total</th><th>Status</th><th>Ações</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>#{sale.numero}</td><td>{formatDateTime(sale.createdAt)}</td><td>{sale.cliente?.nome || "Consumidor"}</td><td>{sale._count?.itens || 0}</td><td>{sale.pagamentos?.map((p) => paymentLabels[p.forma]).join(" + ") || "—"}</td><td><strong>{formatCurrency(sale.valorTotal)}</strong></td><td><span className={`badge ${sale.status === "FINALIZADA" ? "badge--success" : "badge--muted"}`}>{saleStatusLabel(sale.status)}</span></td><td><button className="icon-button table-action" type="button" onClick={() => setSaleDetailId(sale.id)}><Eye size={15} /></button></td></tr>)}</tbody></table></div>
+        <section className="panel table-panel pdv-history-polish" aria-label="Histórico de vendas">
+          <div className="pdv-history-heading"><span className="pdv-review-icon"><History size={24}/></span><div><span>OPERAÇÃO / HISTÓRICO</span><h2>Histórico de vendas</h2><p>Consulte vendas e comandas concluídas. Abra os detalhes para conferir os recebimentos e as ações disponíveis.</p></div><span className="pdv-history-count">{historyRows.length} registros</span></div>
+          <div className="pdv-history-scope"><Store size={16}/><span>{selectedCompany?.nomeFantasia||"CNPJ selecionado"} · Vendas recentes e comandas conjuntas autorizadas</span></div>
+          {salesQuery.isError&&<InlineNotice tone="error">{getApiErrorMessage(salesQuery.error)}</InlineNotice>}
+          {unifiedCompletedQuery.isError&&<InlineNotice tone="error">Não foi possível consultar as comandas conjuntas. As vendas do CNPJ continuam disponíveis; estornos individuais de origem não confirmada permanecem bloqueados.</InlineNotice>}
+          {salesQuery.isLoading||unifiedCompletedQuery.isLoading?<div className="loading-state">Consultando histórico...</div>:!historyRows.length?<div className="pdv-orders-empty"><ReceiptText size={28}/><strong>Nenhuma venda encontrada</strong><p>As operações registradas aparecerão aqui.</p></div>:
+          <div className="table-scroll"><table className="pdv-history-table"><thead><tr><th>Operação</th><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento / empresa</th><th>Total</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+           {historyRows.map(row=><tr key={row.key}>
+            <td><div className="pdv-history-identity"><span className="pdv-history-icon">{row.kind==="UNIFICADA"?<ClipboardList size={18}/>:<ReceiptText size={18}/>}</span><div><strong>{row.kind==="UNIFICADA"?"Comanda":"Venda"} #{row.number}</strong><small>{row.kind==="UNIFICADA"?"Operação conjunta":"Venda do CNPJ"}</small></div></div></td>
+            <td><div className="pdv-history-meta"><CalendarClock size={14}/><span>{formatDateTime(row.date)}<small>{row.dateKind==="Abertura"?"Abertura da comanda":"Registro da venda"}</small></span></div></td>
+            <td><div className="pdv-history-meta"><UserRound size={15}/><span>{row.client}</span></div></td><td>{row.items}</td>
+            <td>{row.kind==="UNIFICADA"?<div className="pdv-history-meta"><Store size={15}/><span>{row.companies.join(" + ")||"Empresas participantes"}<small>Recebimentos nos detalhes</small></span></div>:<div className="pdv-history-meta"><CreditCard size={15}/><span>{row.sale.pagamentos?.map(p=>paymentLabels[p.forma]||p.forma).join(" + ")||"—"}</span></div>}</td>
+            <td><strong className="pdv-history-value">{formatCurrency(row.total)}</strong></td>
+            <td><span className={`pdv-history-status ${["FINALIZADA","FECHADA"].includes(row.status)?"is-completed":["CANCELADA","ESTORNADA"].includes(row.status)?"is-reversed":""}`}>{row.status==="FECHADA"?"Concluída":saleStatusLabel(row.status)}</span></td>
+            <td><button className="ghost-button pdv-history-open" type="button" aria-label={`Ver ${row.kind==="UNIFICADA"?"comanda":"venda"} #${row.number}`} onClick={()=>{if(row.kind==="UNIFICADA"){setSaleDetailId(null);setClosedUnifiedOrder(row.order);}else{setClosedUnifiedOrder(null);setSaleDetailId(row.sale.id);}}}><Eye size={16}/> Ver</button></td>
+           </tr>)}
+          </tbody></table></div>}
         </section>
-        </>
       ) : null}
 
       <Modal open={Boolean(cashModal)} title={{ CREATE: "Novo caixa", OPEN: "Abrir caixa", SUPPLY: "Suprimento", WITHDRAW: "Sangria", CLOSE: "Fechar caixa" }[cashModal]} onClose={() => setCashModal(null)} footer={<><button className="ghost-button" type="button" onClick={() => setCashModal(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => cashMutation.mutate()} disabled={cashMutation.isPending}>Confirmar</button></>}>

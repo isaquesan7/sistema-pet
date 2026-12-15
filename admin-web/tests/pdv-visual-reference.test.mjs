@@ -220,3 +220,11 @@ test("preparação recuperada preserva valores e não supõe parcelas do crédit
  assert.throws(()=>formsFromSavedPreparation({...prep,versao:3},reservation,2));
  assert.throws(()=>formsFromSavedPreparation({...prep,operacoes:[{...prep.operacoes[0],pagamentos:[{forma:"PIX",valorCentavos:4900}]}]},reservation,2));
 });
+
+test("caixa mantém ações existentes com hierarquia e ícones próprios",()=>{
+ for(const marker of ["pdv-cash-hero","pdv-cash-supply","pdv-cash-withdraw","pdv-cash-close","LockKeyhole"])assert.ok(page.includes(marker),marker);
+ for(const marker of ["pdv-cash-supply","pdv-cash-withdraw","pdv-cash-close","LockKeyhole"])assert.ok(home.includes(marker),marker);
+ assert.match(page,/setCashModal\("SUPPLY"\)/);
+ assert.match(page,/setCashModal\("WITHDRAW"\)/);
+ assert.match(page,/setCashModal\("CLOSE"\)/);
+});
