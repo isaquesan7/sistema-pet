@@ -21,9 +21,17 @@ async function validarItens(empresaId, itens, db = prisma) {
   const ids = [...new Set(itens.map((item) => item.itemCatalogoId))];
   const encontrados = await db.itemCatalogo.findMany({
     where: { id: { in: ids }, empresaId, ativo: true },
-    select: { id: true },
+    select: { id: true, tipo: true },
   });
   if (encontrados.length !== ids.length) throw new Error("ITEM_PACOTE_INVALIDO");
+  const tipos = new Map(encontrados.map(item => [item.id, item.tipo]));
+  for (const item of itens) {
+    const quantidade = Number(item.quantidade);
+    if (tipos.get(item.itemCatalogoId) === "SERVICO" &&
+        (!Number.isSafeInteger(quantidade) || quantidade < 1)) {
+      throw new Error("QUANTIDADE_SERVICO_INTEIRA");
+    }
+  }
 }
 
 export async function listarModelos(organizacaoId, empresaId) {
@@ -275,7 +283,10 @@ export async function criarPacoteCliente(organizacaoId, empresaId, dados) {
       throw new Error("MODELO_FORA_VIGENCIA");
     }
 
-    return prisma.pacoteCliente.create({
+    return prisma.$transaction(async tx => {
+      await travarUnidadesProdutos(tx, modelo.itens.map(item => item.itemCatalogoId));
+      await validarItens(empresaId, modelo.itens, tx);
+      return tx.pacoteCliente.create({
       data: {
         organizacaoId,
         empresaId,
@@ -300,6 +311,7 @@ export async function criarPacoteCliente(organizacaoId, empresaId, dados) {
         },
       },
       include: pacoteClienteInclude,
+      });
     });
   }
 
@@ -307,9 +319,10 @@ export async function criarPacoteCliente(organizacaoId, empresaId, dados) {
     throw new Error("PACOTE_PERSONALIZADO_INCOMPLETO");
   }
 
-  await validarItens(empresaId, dados.itens);
-
-  return prisma.pacoteCliente.create({
+  return prisma.$transaction(async tx => {
+    await travarUnidadesProdutos(tx, dados.itens.map(item => item.itemCatalogoId));
+    await validarItens(empresaId, dados.itens, tx);
+    return tx.pacoteCliente.create({
     data: {
       organizacaoId,
       empresaId,
@@ -329,6 +342,7 @@ export async function criarPacoteCliente(organizacaoId, empresaId, dados) {
       },
     },
     include: pacoteClienteInclude,
+    });
   });
 }
 
