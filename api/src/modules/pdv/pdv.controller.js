@@ -14,6 +14,8 @@ import {
 } from "./pdv.schema.js";
 import * as service from "./pdv.service.js";
 import {cancelarComandaComumSemPagamento} from "./pdv-unificado.service.js";
+import prisma from "../../config/prisma.js";
+import {listarComandasVinculaveis} from "./pdv-comanda-vinculo-servico.js";
 
 function parse(schema, body, res) {
   const result = schema.safeParse(body);
@@ -379,3 +381,10 @@ export async function cancelarComandaAberta(req,res,next){
   return res.set("Cache-Control","no-store").json({success:true,dados:result});
  }catch(error){mapError(error,res,next);}
 }
+
+export async function listarComandasParaServico(req,res,next){try{
+ const clienteId=req.query.clienteId;
+ if(typeof clienteId!=="string"||!clienteId.trim()||clienteId.length>100)return res.status(400).json({success:false,message:"Selecione um tutor válido."});
+ const dados=await listarComandasVinculaveis(prisma,{organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,clienteId});
+ return res.set("Cache-Control","no-store").json({success:true,dados});
+}catch(error){mapError(error,res,next);}}

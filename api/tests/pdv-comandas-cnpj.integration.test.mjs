@@ -4,6 +4,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/prisma.js";
+import {criarAtendimento} from "../src/modules/consultorio/consultorio.service.js";
+import {criarOrdemDireta} from "../src/modules/banho-tosa/banho-tosa.service.js";
+import {listarComandasVinculaveis} from "../src/modules/pdv/pdv-comanda-vinculo-servico.js";
 import {cancelarComandaComumSemPagamento} from "../src/modules/pdv/pdv-unificado.service.js";
 import {criarComanda,listarComandas,buscarComanda,listarComandasCentral,buscarComandaCentral,listarCatalogoCentral,adicionarItemComanda,cancelarItemComanda,converterComandaParaUnificada,fecharComandaEmpresa} from "../src/modules/pdv/pdv.service.js";
 
@@ -206,6 +209,34 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   assert.equal((await cancelarComandaComumSemPagamento(mixedArgs)).status,"CANCELADA");
   assert.equal(await prisma.comandaItem.count({where:{comandaId:mista.id,status:"CANCELADO"}}),2);
   assert.equal(await prisma.venda.count({where:{comandaId:mista.id}}),0);
+  // Issue #42: real service APIs must share the explicitly chosen command.
+  const shared=await criarComanda({organizacaoId:org,empresaId:co1,dados:{clienteId:cliente}});criadas.push(shared.id);
+  const other=await criarComanda({organizacaoId:org,empresaId:co1,dados:{clienteId:cliente}});criadas.push(other.id);
+  const consulta="ci-consulta-"+suffix,banho="ci-banho-"+suffix;
+  await prisma.itemCatalogo.createMany({data:[{id:consulta,empresaId:co1,nome:"Consulta CI",tipo:"SERVICO",precoVenda:80},{id:banho,empresaId:co2,nome:"Banho CI",tipo:"SERVICO",precoVenda:50}]});
+  const optionsArgs={organizacaoId:org,usuarioId,empresaId:co2,clienteId:cliente};
+  const options=await listarComandasVinculaveis(prisma,optionsArgs);
+  assert.ok(options.some(o=>o.id===shared.id));assert.ok(options.some(o=>o.id===other.id));assert.ok(!options.some(o=>o.id===vazia.id||o.id===a.id));
+  assert.deepEqual(await listarComandasVinculaveis(prisma,{...optionsArgs,clienteId:"outro-tutor"}),[]);
+  await prisma.usuarioEmpresa.update({where:{usuarioId_empresaId:{usuarioId,empresaId:co1}},data:{ativo:false}});
+  assert.ok(!(await listarComandasVinculaveis(prisma,optionsArgs)).some(o=>o.id===shared.id));
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_SEM_ACESSO/);
+  await prisma.usuarioEmpresa.update({where:{usuarioId_empresaId:{usuarioId,empresaId:co1}},data:{ativo:true}});
+  const countBefore=await prisma.comanda.count({where:{organizacaoId:org}});
+  await adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,comandaId:shared.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}});
+  const clinic=await criarAtendimento({organizacaoId:org,empresaId:co1,usuarioId,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itemConsultaId:consulta,lancarComanda:true}});
+  const order=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
+  assert.equal(clinic.comandaId,shared.id);assert.equal(order.comandaId,shared.id);
+  assert.equal(await prisma.comanda.count({where:{organizacaoId:org}}),countBefore);
+  const linked=await buscarComandaCentral({organizacaoId:org,usuarioId,id:shared.id});
+  assert.equal(linked.itens.length,3);assert.equal(linked.itens.reduce((sum,i)=>sum+Number(i.valorTotal),0),140);
+  assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:other.id})).itens.length,0);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:vazia.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
+  const independent=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
+  criadas.push(independent.comandaId);assert.notEqual(independent.comandaId,shared.id);assert.notEqual(independent.comandaId,other.id);
+  assert.equal((await converterComandaParaUnificada({...scope,id:shared.id})).id,shared.id);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
+
 
 
  }finally{
