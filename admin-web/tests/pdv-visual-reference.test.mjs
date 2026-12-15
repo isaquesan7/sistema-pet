@@ -38,7 +38,7 @@ test("workspace tem painel de itens e identificacao com resumo por CNPJ",()=>{
  assert.doesNotMatch(page,/Distribuição por empresa/);
  assert.match(page,/Itens pendentes deste CNPJ/);
  assert.match(page,/commandPaymentsTotal===currentCompanyCommandTotal/);
- assert.match(page,/commandReadyToClose=currentCompanyCommandItems\.length>0/);
+ assert.match(page,/commandReadyToClose=!groomingWaiting&&currentCompanyCommandItems\.length>0/);
  assert.match(page,/commandPaymentsTotal===currentCompanyCommandTotal/);
  assert.doesNotMatch(page,/commandModal|setCommandModal|commandClientId|setCommandClientId/);
  assert.equal((page.match(/<PdvOrdersHome\b/g)||[]).length,1);
