@@ -53,6 +53,7 @@ const columns = [
   { key: "AGUARDANDO_RETIRADA", label: "Prontos", icon: CheckCircle2 },
 ];
 
+const cancellableOrderStatuses=["AGUARDANDO","EM_BANHO","EM_SECAGEM","EM_TOSA"];
 const nextStatus = {
   AGUARDANDO: "EM_BANHO",
   EM_BANHO: "EM_SECAGEM",
@@ -110,6 +111,8 @@ export default function BanhoTosaPage() {
   const [capacityOpen,setCapacityOpen]=useState(false);
   const [cancelAppointment,setCancelAppointment]=useState(null);
   const [cancelError,setCancelError]=useState("");
+  const [cancelReason,setCancelReason]=useState("");
+  const [cancelResult,setCancelResult]=useState("");
   const cancelLock=useRef(false);
   const [appointmentForm, setAppointmentForm] = useState({ ...blankAppointment });
   const [detailId, setDetailId] = useState(null);
@@ -204,11 +207,27 @@ export default function BanhoTosaPage() {
     onSuccess: async()=>{await refresh();setError("");},
     onError: (e) => setError(getApiErrorMessage(e)),
   });
+  const cancelIsOrder=cancelAppointment?.kind==="OS";
+  const cancelAllowed=cancelIsOrder?canManage:canSchedule;
   const cancelMutation=useMutation({retry:false,mutationFn:async target=>{
-    if(!canSchedule||target.companyId!==selectedCompany?.id||target.orgId!==selectedOrganization?.id)throw Error("Confira a empresa selecionada antes de cancelar.");
+    const isOrder=target.kind==="OS";
+    if(!(isOrder?canManage:canSchedule)||target.companyId!==selectedCompany?.id||target.orgId!==selectedOrganization?.id)throw Error("Confira a empresa selecionada antes de cancelar.");
+    if(isOrder){
+      if(target.reason.trim().length<5)throw Error("Informe o motivo do cancelamento.");
+      return (await api.patch(`/banho-tosa/ordens/${target.id}/status`,{status:"CANCELADO",motivoCancelamento:target.reason.trim()})).data.ordem;
+    }
     return (await api.patch(`/banho-tosa/agenda/${target.id}`,{status:"CANCELADO"})).data.agendamento;
-  },onSuccess:async()=>{await refresh();setCancelAppointment(null);setCancelError("");setError("");},onError:e=>setCancelError(getApiErrorMessage(e)),onSettled:()=>{cancelLock.current=false;}});
-  function confirmCancel(){if(cancelLock.current||!cancelAppointment||!canSchedule)return;cancelLock.current=true;cancelMutation.mutate(cancelAppointment);}
+  },onSuccess:async(result,target)=>{
+    await refresh();setCancelAppointment(null);setCancelError("");setError("");
+    if(target.kind==="OS")setCancelResult(result.comanda?.status==="CANCELADA"?"Atendimento, OS e comanda cancelados.":result.comanda?.status==="ABERTA"?"Atendimento e OS cancelados. A comanda permanece aberta para os demais itens ou atendimentos.":"Atendimento e OS cancelados.");
+  },onError:e=>setCancelError(getApiErrorMessage(e)),onSettled:()=>{cancelLock.current=false;}});
+  function confirmCancel(){if(cancelLock.current||!cancelAppointment||!cancelAllowed||(cancelIsOrder&&cancelReason.trim().length<5))return;cancelLock.current=true;cancelMutation.mutate({...cancelAppointment,reason:cancelReason});}
+  function canCancelOrder(o){return Boolean(canManage&&o&&cancellableOrderStatuses.includes(o.status)&&(!o.agendamento||o.agendamento.status==="EM_ATENDIMENTO"||o.agendamento.status==="CHECK_IN")&&(!o.comanda||o.comanda.status==="ABERTA"));}
+  function openCancelOrder(o){
+    if(!canCancelOrder(o)||cancelLock.current||statusMutation.isPending)return;
+    setDetailId(null);setCancelError("");setCancelResult("");setCancelReason("");
+    setCancelAppointment({kind:"OS",id:o.id,numero:o.numero,pet:o.pet.nome,tutor:o.cliente.nome,inicio:o.entrada||o.agendamento?.inicio,comandaNumero:o.comanda?.numero,companyId:selectedCompany?.id,orgId:selectedOrganization?.id});
+  }
   const canCancelBooking=a=>["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(a.status)&&(!a.ordem||a.ordem.status==="AGUARDANDO");
 
   const checkinBillable=checkinItems.some(i=>!i.pacoteClienteItemId);
@@ -322,6 +341,7 @@ export default function BanhoTosaPage() {
         </div>
 
         {error ? <div className="grooming-inline-error"><InlineNotice variant="error">{error}</InlineNotice></div> : null}
+        {cancelResult&&<div className="grooming-inline-error"><InlineNotice>{cancelResult}</InlineNotice></div>}
 
         {tab === "agenda" ? (
           <div className="grooming-agenda-list">
@@ -337,7 +357,8 @@ export default function BanhoTosaPage() {
                 <span className={`badge ${a.status==="CANCELADO"?"badge--danger":"badge--muted"}`}>{appointmentLabels[a.status] || a.status}</span>
                 <div className="grooming-row-actions">
                   {canCancelBooking(a) ? <button className="secondary-button" type="button" onClick={() => openCheckin(a)} disabled={!canManage}>Check-in</button> : null}
-                  {canCancelBooking(a)&&canSchedule?<><button className="text-button" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={() => agendaActionMutation.mutate({ id: a.id, payload: { status: "FALTOU" } })}>Faltou</button><button className="pv-cancel-booking" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={()=>{setCancelError("");setCancelAppointment({id:a.id,pet:a.pet.nome,tutor:a.cliente.nome,inicio:a.inicio,fim:a.fim,companyId:selectedCompany?.id,orgId:selectedOrganization?.id});}}><CalendarX size={15}/> Cancelar</button></>:null}
+                  {a.ordem&&a.status==="EM_ATENDIMENTO"&&cancellableOrderStatuses.includes(a.ordem.status)&&canManage&&(!a.ordem.comanda||a.ordem.comanda.status==="ABERTA")&&<button className="pv-cancel-booking" type="button" disabled={cancelMutation.isPending||statusMutation.isPending} onClick={()=>openCancelOrder({...a.ordem,pet:a.pet,cliente:a.cliente,agendamento:a,entrada:a.inicio})}><CalendarX size={15}/> Cancelar atendimento</button>}
+                  {canCancelBooking(a)&&canSchedule?<><button className="text-button" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={() => agendaActionMutation.mutate({ id: a.id, payload: { status: "FALTOU" } })}>Faltou</button><button className="pv-cancel-booking" type="button" disabled={agendaActionMutation.isPending||cancelMutation.isPending} onClick={()=>{setCancelError("");setCancelResult("");setCancelReason("");setCancelAppointment({kind:"AGENDA",id:a.id,pet:a.pet.nome,tutor:a.cliente.nome,inicio:a.inicio,fim:a.fim,companyId:selectedCompany?.id,orgId:selectedOrganization?.id});}}><CalendarX size={15}/> Cancelar</button></>:null}
                 </div>
               </article>
             ))}
@@ -355,7 +376,8 @@ export default function BanhoTosaPage() {
                     <p>{o.itens.map((i) => i.itemCatalogo.nome).join(" • ")}</p>
                     <small>{o.profissional?.nome || "Sem profissional"} · entrada {formatTime(o.entrada)}</small>
                     {o.comanda&&<span className="grooming-command-tag">Comanda #{o.comanda.numero}</span>}{o.itens.some(i=>i.viaPacote)&&<span className="grooming-package-tag"><PackageCheck size={12}/> Pacote</span>}
-                    {nextStatus[o.status] ? <button className="secondary-button grooming-next" type="button" onClick={(e) => { e.stopPropagation(); statusMutation.mutate({ id: o.id, status: nextStatus[o.status] }); }}>{nextStatus[o.status] === "ENTREGUE" ? "Entregar" : "Avançar"}</button> : null}
+                    {nextStatus[o.status] ? <button className="secondary-button grooming-next" type="button" disabled={!canManage||statusMutation.isPending||cancelMutation.isPending} onClick={(e) => { e.stopPropagation(); statusMutation.mutate({ id: o.id, status: nextStatus[o.status] }); }}>{nextStatus[o.status] === "ENTREGUE" ? "Entregar" : "Avançar"}</button> : null}
+                    {canCancelOrder(o)&&<button className="pv-cancel-booking" style={{width:"100%",marginTop:6}} type="button" disabled={cancelMutation.isPending||statusMutation.isPending} onClick={e=>{e.stopPropagation();openCancelOrder(o);}}><CalendarX size={14}/> Cancelar atendimento</button>}
                   </article>)}
                   {!itens.length ? <span className="grooming-column-empty">Nenhum pet</span> : null}
                 </div>
@@ -365,10 +387,10 @@ export default function BanhoTosaPage() {
         )}
       </section>
 
-      <Modal open={Boolean(cancelAppointment)} title="Cancelar agendamento" subtitle="Confirme o cancelamento antes de liberar o horário." onClose={()=>{if(!cancelMutation.isPending){setCancelAppointment(null);setCancelError("");}}} footer={<><button type="button" className="secondary-button" disabled={cancelMutation.isPending} onClick={()=>setCancelAppointment(null)}>Voltar</button><button type="button" className="pv-cancel-booking pv-cancel-booking--confirm" disabled={cancelMutation.isPending||!canSchedule} onClick={confirmCancel}>{cancelMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></>}>
+      <Modal open={Boolean(cancelAppointment)} title={cancelIsOrder?"Cancelar atendimento":"Cancelar agendamento"} subtitle={cancelIsOrder?"Confirme a desistência após a entrada do pet.":"Confirme o cancelamento antes de liberar o horário."} onClose={()=>{if(!cancelMutation.isPending){setCancelAppointment(null);setCancelError("");}}} footer={<><button type="button" className="secondary-button" disabled={cancelMutation.isPending} onClick={()=>setCancelAppointment(null)}>Voltar</button><button type="button" className="pv-cancel-booking pv-cancel-booking--confirm" disabled={cancelMutation.isPending||!cancelAllowed||(cancelIsOrder&&cancelReason.trim().length<5)} onClick={confirmCancel}>{cancelMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></>}>
         {cancelError&&<InlineNotice variant="error">{cancelError}</InlineNotice>}
-        {cancelAppointment&&<div className="pv-cancel-booking-summary"><CalendarX size={22}/><div><strong>{cancelAppointment.pet}</strong><span>{cancelAppointment.tutor}</span><span>{formatDateTime(cancelAppointment.inicio)} · até {formatTime(cancelAppointment.fim)}</span></div></div>}
-        <p>O agendamento ficará no histórico como Cancelado e a vaga será liberada. Nenhum estorno financeiro será executado automaticamente.</p>
+        {cancelAppointment&&<div className="pv-cancel-booking-summary"><CalendarX size={22}/><div><strong>{cancelAppointment.pet}</strong><span>{cancelAppointment.tutor}</span><span>{formatDateTime(cancelAppointment.inicio)}{cancelAppointment.fim?` · até ${formatTime(cancelAppointment.fim)}`:""}</span>{cancelIsOrder&&<span>OS #{cancelAppointment.numero}{cancelAppointment.comandaNumero?` · Comanda #${cancelAppointment.comandaNumero}`:""}</span>}</div></div>}
+        {cancelIsOrder?<><p>A OS e o agendamento serão cancelados, os créditos reservados liberados e os serviços pendentes removidos da cobrança. A comanda será cancelada se não houver outros itens ou atendimentos vinculados.</p><FormField label="Motivo do cancelamento"><textarea rows={3} maxLength={250} value={cancelReason} disabled={cancelMutation.isPending} onChange={e=>setCancelReason(e.currentTarget.value)} placeholder="Ex.: Cliente desistiu após o check-in."/></FormField><small>Atendimentos faturados ou pagamentos confirmados exigem análise financeira. Nenhum estorno automático.</small></>:<p>O agendamento ficará no histórico como Cancelado e a vaga será liberada. Nenhum estorno financeiro será executado automaticamente.</p>}
       </Modal>
       <Modal open={appointmentOpen} title="Novo agendamento" subtitle="Reserve o horário do pet e os serviços previstos." size="lg" onClose={() => setAppointmentOpen(false)} footer={<><button className="secondary-button" type="button" onClick={() => setAppointmentOpen(false)}>Cancelar</button><button className="primary-button" type="button" onClick={() => createAppointmentMutation.mutate()} disabled={createAppointmentMutation.isPending||!ready||appointmentCredits.isFetching||appointmentCredits.isError||!appointmentForm.clienteId||!appointmentForm.petId||!appointmentForm.itens.length||appointmentForm.itens.some(i=>!i.itemCatalogoId)}>Salvar agendamento</button></>}>
         {error ? <InlineNotice variant="error">{error}</InlineNotice> : null}
@@ -432,7 +454,7 @@ export default function BanhoTosaPage() {
         </div>
       </Modal>
 
-      <Modal open={Boolean(detailId)} title={detail ? `OS #${detail.numero} — ${detail.pet.nome}` : "Ordem de serviço"} subtitle={detail ? `${detail.cliente.nome} • ${statusLabels[detail.status] || detail.status}` : ""} size="xl" onClose={() => setDetailId(null)} footer={detail ? <><button className="secondary-button" type="button" onClick={() => setDetailId(null)}>Fechar</button>{nextStatus[detail.status] ? <button className="primary-button" type="button" onClick={() => statusMutation.mutate({ id: detail.id, status: nextStatus[detail.status] })}>{nextStatus[detail.status] === "ENTREGUE" ? "Marcar como entregue" : "Avançar etapa"}</button> : null}</> : null}>
+      <Modal open={Boolean(detailId)} title={detail ? `OS #${detail.numero} — ${detail.pet.nome}` : "Ordem de serviço"} subtitle={detail ? `${detail.cliente.nome} • ${statusLabels[detail.status] || detail.status}` : ""} size="xl" onClose={() => setDetailId(null)} footer={detail ? <><button className="secondary-button" type="button" onClick={() => setDetailId(null)}>Fechar</button>{canCancelOrder(detail)&&<button className="pv-cancel-booking" type="button" disabled={statusMutation.isPending||cancelMutation.isPending} onClick={()=>openCancelOrder(detail)}><CalendarX size={15}/> Cancelar atendimento</button>}{nextStatus[detail.status] ? <button className="primary-button" type="button" disabled={!canManage||statusMutation.isPending||cancelMutation.isPending} onClick={() => statusMutation.mutate({ id: detail.id, status: nextStatus[detail.status] })}>{nextStatus[detail.status] === "ENTREGUE" ? "Marcar como entregue" : "Avançar etapa"}</button> : null}</> : null}>
         {error&&<InlineNotice variant="error">{error}</InlineNotice>}
         {detail ? <div className="grooming-detail-grid">
           <section className="grooming-detail-main">

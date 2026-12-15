@@ -64,6 +64,7 @@ export const statusOrdemSchema = z.object({
     "CANCELADO",
   ]),
   observacoesSaida: z.string().trim().optional().nullable(),
+  motivoCancelamento: z.string().trim().min(5).max(250).optional(),
 });
 
 export const fichaSchema = z.object({
