@@ -340,7 +340,7 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
         id: pacoteItemId,
         pacoteCliente: { organizacaoId, empresaId, status: "ATIVO" },
       },
-      include: { pacoteCliente: true },
+      include: { pacoteCliente: true,itemCatalogo:{select:{tipo:true}} },
     });
     if (!item) throw new Error("ITEM_PACOTE_CLIENTE_NAO_ENCONTRADO");
 
@@ -368,6 +368,7 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
 
     if(item.pacoteCliente.petId&&dados.petId&&item.pacoteCliente.petId!==dados.petId)throw Error("PET_NAO_ENCONTRADO");
     if (!Number.isFinite(quantidade)||quantidade<=0)throw Error("QUANTIDADE_INVALIDA");
+    if(item.itemCatalogo.tipo==="SERVICO"&&!Number.isSafeInteger(quantidade))throw Error("QUANTIDADE_SERVICO_INTEIRA");
     if (dados.petId) {
       const pet = await tx.pet.findFirst({
         where: {

@@ -30,6 +30,7 @@ function mapError(error, res, next) {
     SERVICO_NAO_ENCONTRADO: [404, "Um ou mais serviços não pertencem ao CNPJ selecionado."],
     HORARIO_INDISPONIVEL: [409, "O profissional já possui outro agendamento neste horário."],
     PERIODO_INVALIDO: [400, "Horário inicial/final inválido."],
+    QUANTIDADE_SERVICO_INTEIRA:[400,"Serviços aceitam apenas quantidades inteiras, a partir de 1."],
     AGENDAMENTO_NAO_ENCONTRADO: [404, "Agendamento não encontrado."],
     AGENDAMENTO_JA_CHECKIN: [409, "Este agendamento já possui check-in."],
     AGENDAMENTO_ENCERRADO: [409, "Este agendamento já está encerrado."],

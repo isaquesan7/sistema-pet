@@ -34,6 +34,7 @@ function erro(error, res, next) {
     PACOTE_PERSONALIZADO_INCOMPLETO: [400, "Pacote personalizado exige nome, valor e itens."],
     ITEM_PACOTE_CLIENTE_NAO_ENCONTRADO: [404, "Crédito do pacote não encontrado ou pacote inativo."],
     QUANTIDADE_INVALIDA:[400,"Informe uma quantidade válida."],
+    QUANTIDADE_SERVICO_INTEIRA:[400,"Serviços aceitam apenas quantidades inteiras, a partir de 1."],
     SALDO_PACOTE_INSUFICIENTE: [409, "Saldo insuficiente neste item do pacote."],
   };
   const r = mapa[error.message];

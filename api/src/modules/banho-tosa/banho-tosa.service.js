@@ -540,7 +540,7 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
             });
             await tx.consumoPacote.delete({ where: { id: consumo.id } });
 
-            const pacote = item.pacoteClienteItem?.pacoteCliente;
+            const pacote = await tx.pacoteCliente.findUnique({where:{id:item.pacoteClienteItem.pacoteClienteId}});
             if (pacote?.status === "ESGOTADO") {
               const hoje = new Date();
               const fim = pacote.fimValidade
