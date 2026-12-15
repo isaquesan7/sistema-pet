@@ -114,8 +114,8 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  async function request(method,path,status,body=null,token=auth,selectedCompany=store){
   const response=await fetch(base+path,{method,redirect:"manual",signal:AbortSignal.timeout(12000),
    headers:{authorization:"Bearer "+token,"x-empresa-id":selectedCompany,accept:"application/json",
-    ...(method==="POST"?{"content-type":"application/json"}:{})},
-   ...(method==="POST"?{body:JSON.stringify(body??{})}:{})});
+    ...(["POST","PATCH","PUT"].includes(method)?{"content-type":"application/json"}:{})},
+   ...(["POST","PATCH","PUT"].includes(method)?{body:JSON.stringify(body??{})}:{})});
   const result=await response.json();
   assert.equal(response.status,status,`${method} ${path}: ${JSON.stringify(result)}`);
   assert.equal(result.success,status===200||status===201);
@@ -545,6 +545,17 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  assert.equal(packageOrder.comandaId,null);
  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
  assert.equal(await prisma.comandaItem.count({where:{comandaId:visit.id,status:"ATIVO"}}),3);
+ // Cancelling an unused/completed-never OS restores the credit once, not twice.
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageRecord.id}})).status,"ESGOTADO");
+ for(let attempt=0;attempt<2;attempt++){
+  await request("PATCH","/api/banho-tosa/ordens/"+packageOrder.id+"/status",200,{status:"CANCELADO"},auth,service);
+  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),0);
+  assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:packageRecord.itens[0].id}}),0);
+  assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageRecord.id}})).status,"ATIVO");
+ }
+ const reusedPackageOrder=(await request("POST","/api/banho-tosa/ordens",201,{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:packageRecord.itens[0].id}]},auth,service)).ordem;
+ assert.equal(reusedPackageOrder.comandaId,null);
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:packageRecord.itens[0].id}})).quantidadeConsumida),1);
  process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="1";
  process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ENABLED="1";
  process.env.POINTVET_UNIFIED_MANUAL_REVERSAL_ORG_IDS=org;
@@ -617,6 +628,28 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await patchBooking(reused.id,409,{status:"CANCELADO"});
  assert.equal((await prisma.agendamentoBanhoTosa.findUnique({where:{id:reused.id}})).status,"CONFIRMADO");
  for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
+ // Service credits must be whole units at every creation boundary.
+ const modelBody={nome:"Modelo inteiro CI",tipo:"FIXO",valorPacote:25,itens:[{itemCatalogoId:serviceId,quantidade:2}]};
+ await request("POST","/api/pacotes/modelos",400,{...modelBody,itens:[{itemCatalogoId:serviceId,quantidade:1.5}]},auth,service);
+ const wholeModel=(await request("POST","/api/pacotes/modelos",201,modelBody,auth,service)).pacote;
+ await request("PATCH","/api/pacotes/modelos/"+wholeModel.id,400,{itens:[{itemCatalogoId:serviceId,quantidade:0.5}]},auth,service);
+ assert.equal(Number((await prisma.pacoteModeloItem.findFirst({where:{pacoteModeloId:wholeModel.id}})).quantidade),2);
+ const modelSale={modeloId:wholeModel.id,clienteId:client,petId:pet.id,inicioValidade:"2020-01-01"};
+ // A historical fractional model cannot generate new unusable credits.
+ await prisma.pacoteModeloItem.updateMany({where:{pacoteModeloId:wholeModel.id},data:{quantidade:1.5}});
+ await request("POST","/api/pacotes/clientes",400,modelSale,auth,service);
+ assert.equal(await prisma.pacoteCliente.count({where:{modeloId:wholeModel.id}}),0);
+ await prisma.pacoteModeloItem.updateMany({where:{pacoteModeloId:wholeModel.id},data:{quantidade:2}});
+ const fromModel=(await request("POST","/api/pacotes/clientes",201,modelSale,auth,service)).pacote;
+ assert.equal(Number(fromModel.itens[0].quantidadeTotal),2);
+ await request("POST","/api/pacotes/clientes",400,{clienteId:client,petId:pet.id,nome:"Fracionado CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1.5}]},auth,service);
+ await request("POST","/api/pacotes/clientes/itens/"+fromModel.itens[0].id+"/consumir",400,{petId:pet.id,quantidade:0.5},auth,service);
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:fromModel.itens[0].id}})).quantidadeConsumida),0);
+ const expiredPackage=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote vencido CI",valorPacote:25,inicioValidade:"2020-01-01",fimValidade:"2020-01-02",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
+ await request("POST","/api/pacotes/clientes/itens/"+expiredPackage.itens[0].id+"/consumir",409,{petId:pet.id,quantidade:1},auth,service);
+ const expiredRead=(await request("GET","/api/pacotes/clientes/"+expiredPackage.id,200,null,auth,service)).pacote;
+ assert.equal(expiredRead.status,"EXPIRADO");
+ assert.equal(Number(expiredRead.itens[0].quantidadeConsumida),0);
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;
  const wrongPet=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet CI"}});

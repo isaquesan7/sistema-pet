@@ -192,8 +192,8 @@ function ItemEditor({ items, catalog, onChange }) {
                 <input
                   className="form-control"
                   type="number"
-                  min="0.001"
-                  step="0.001"
+                  min={selected?.tipo === "SERVICO" ? 1 : 0.001}
+                  step={selected?.tipo === "SERVICO" ? 1 : 0.001}
                   value={item.quantidade}
                   onChange={(event) => update(index, "quantidade", event.target.value)}
                   aria-label="Quantidade"
@@ -380,6 +380,7 @@ export default function PackagesPage() {
     event.preventDefault();
     setModelError("");
     if (!modelForm.nome.trim()) return setModelError("Informe o nome do pacote.");
+    if (modelForm.itens.some(item => catalog.find(entry => entry.id === item.itemCatalogoId)?.tipo === "SERVICO" && (!Number.isSafeInteger(n(item.quantidade)) || n(item.quantidade) < 1))) return setModelError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(modelForm.valorPacote) <= 0) return setModelError("Informe um valor de pacote maior que zero.");
     if (!modelForm.itens.length || modelForm.itens.some((item) => !item.itemCatalogoId || n(item.quantidade) <= 0)) {
       return setModelError("Adicione pelo menos um item válido ao pacote.");
@@ -455,6 +456,7 @@ export default function PackagesPage() {
     }
 
     if (!saleForm.nome.trim()) return setSaleError("Informe o nome do pacote personalizado.");
+    if (saleForm.itens.some(item => catalog.find(entry => entry.id === item.itemCatalogoId)?.tipo === "SERVICO" && (!Number.isSafeInteger(n(item.quantidade)) || n(item.quantidade) < 1))) return setSaleError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(saleForm.valorPacote) <= 0) return setSaleError("Informe o valor do pacote.");
     if (!saleForm.itens.length || saleForm.itens.some((item) => !item.itemCatalogoId || n(item.quantidade) <= 0)) {
       return setSaleError("Adicione pelo menos um item válido ao pacote personalizado.");
@@ -507,6 +509,7 @@ export default function PackagesPage() {
     setConsumeError("");
     if (!consumeForm.itemId) return setConsumeError("Selecione o item do pacote.");
     if (n(consumeForm.quantidade) <= 0) return setConsumeError("Informe uma quantidade válida.");
+    if (consumeItem?.itemCatalogo?.tipo === "SERVICO" && !Number.isSafeInteger(n(consumeForm.quantidade))) return setConsumeError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(consumeForm.quantidade) > consumeRemaining) return setConsumeError("A quantidade é maior que o saldo disponível.");
 
     consumeMutation.mutate({
@@ -1012,7 +1015,7 @@ export default function PackagesPage() {
           </FormField>
           <div className="form-grid form-grid--2">
             <FormField label="Quantidade" hint={`Saldo disponível: ${consumeRemaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}`}>
-              <input className="form-control" type="number" min="0.001" max={consumeRemaining || undefined} step="0.001" value={consumeForm.quantidade} onChange={(e) => setConsumeForm((f) => ({ ...f, quantidade: e.target.value }))} />
+              <input className="form-control" type="number" min={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} max={consumeRemaining || undefined} step={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} value={consumeForm.quantidade} onChange={(e) => setConsumeForm((f) => ({ ...f, quantidade: e.target.value }))} />
             </FormField>
             <FormField label="Pet">
               <select className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => setConsumeForm((f) => ({ ...f, petId: e.target.value }))}>
