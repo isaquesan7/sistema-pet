@@ -60,7 +60,7 @@ async function selectModel(id, expectedName, expectedPrice, quantity){
  assert(document.documentElement.dataset.packagePickerTest!=="fail","browser error");
 }
 async function run(){
- await until(()=>button(document,"Novo pacote de cliente"),"new package button");
+ await until(()=>button(document,"Novo pacote de cliente")&&queryClient.getQueryData(["package-models","ci-company"])?.length===3&&queryClient.getQueryData(["package-clients","ci-org"])?.length===1,"models and clients loaded");
  // Wait for initial model query by using the modal and its loaded options.
  button(document,"Novo pacote de cliente").click();
  await until(()=>picker()&&!picker().disabled&&form()?.querySelectorAll("select")[0]?.options.length>1,"models and clients loaded");
