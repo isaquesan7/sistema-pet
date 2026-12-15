@@ -266,6 +266,8 @@ export default function PdvPage() {
   const [catalogPickerOpen,setCatalogPickerOpen]=useState(false);
   const [reviewedCommand,setReviewedCommand]=useState(null);
   const [modalCheckout,setModalCheckout]=useState(null);
+  const [resumeOrder,setResumeOrder]=useState(null);
+  const resumeLock=useRef(false);
   const [checkoutNotice,setCheckoutNotice]=useState("");
   const reviewLock=useRef(false);
   const [pickedCatalogItem,setPickedCatalogItem]=useState(null);
@@ -291,7 +293,7 @@ export default function PdvPage() {
     const keepOrder=Boolean(nextOrganizationId)&&previousOrganizationIdRef.current===nextOrganizationId
       &&Boolean(selectedCompany?.id)&&hasPermission("pdv.acessar");
     previousOrganizationIdRef.current=nextOrganizationId;
-    setReviewedCommand(null);setModalCheckout(null);setCheckoutNotice("");reviewLock.current=false;
+    setReviewedCommand(null);setModalCheckout(null);setResumeOrder(null);setCheckoutNotice("");reviewLock.current=false;
     setCart([]);setClientId("");setClientSearch("");setSaleDiscount(0);setSaleAddition(0);
     setPayments([{forma:"PIX",valor:0,parcelas:1}]);setSaleError("");setIndividualFallback(false);
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
@@ -618,6 +620,72 @@ export default function PdvPage() {
     reviewLock.current=true;convertCommandMutation.mutate();
   }
 
+  const resumeOrderQuery=useQuery({
+    queryKey:["pdv-resume-order",selectedOrganization?.id,selectedCompany?.id,resumeOrder?.id],
+    enabled:Boolean(resumeOrder?.id&&selectedCompany?.id&&selectedOrganization?.id),
+    retry:false,refetchOnMount:"always",staleTime:0,
+    queryFn:async()=>{
+      const companyId=selectedCompany.id;
+      const assertScope=()=>{if(getSelectedCompanyId()!==companyId)throw Error("Empresa alterada. Confira a central.");};
+      assertScope();
+      const saved=(await api.get("/pdv-unificado/rascunhos")).data.dados?.find(d=>d.id===resumeOrder.id);
+      if(!saved||saved.status!=="ABERTA"||!Number.isSafeInteger(saved.versaoRascunho))throw Error("Comanda indisponível. Consulte o histórico.");
+      const base=`/pdv-unificado/rascunhos/${saved.id}`,params={versao:saved.versaoRascunho};
+      assertScope();
+      const reservation=(await api.get(`${base}/reserva`,{params})).data.dados;
+      assertScope();
+      const diagnosis=reservation?.status==="RESERVADA"?(await api.get(`${base}/diagnostico-recuperacao`,{params})).data.dados:null;
+      assertScope();
+      const preparation=reservation?.status==="RESERVADA"?(await api.get(`${base}/preparacao-execucao`,{params})).data.dados:null;
+      assertScope();
+      return {saved,reservation,diagnosis,preparation,companyId};
+    }
+  });
+  const resumed=resumeOrderQuery.data;
+  const resumeBlocked=Boolean(resumed?.reservation&&(resumed.reservation.status!=="RESERVADA"||
+    !resumed.reservation.operacoes?.length||resumed.reservation.operacoes.some(op=>op.status!=="RESERVADA"||op.vendaId)||
+    resumed.diagnosis?.exigeRevisaoManual!==false||
+    (resumed.preparation&&resumed.preparation.status!=="PREPARADA")));
+  const resumeMutation=useMutation({
+    retry:false,
+    mutationFn:async()=>{
+      if(!resumeOrder||!resumed||resumeBlocked||resumeOrderQuery.isFetching||!intelligentCheckoutEnabled)throw Error("Retomada indisponível. Atualize a comanda.");
+      const {saved,companyId}=resumed;
+      const assertScope=()=>{if(getSelectedCompanyId()!==companyId)throw Error("Empresa alterada. Confira a central.");};
+      const draft={id:saved.id,numero:saved.numero,versao:saved.versaoRascunho};
+      const base=`/pdv-unificado/rascunhos/${draft.id}`,params={versao:draft.versao};
+      assertScope();
+      const fresh=(await api.get("/pdv-unificado/rascunhos")).data.dados?.find(d=>d.id===draft.id);
+      if(!commandReviewMatches(saved,fresh)||fresh.versaoRascunho!==draft.versao)throw Error("A comanda mudou. Confira os itens novamente.");
+      assertScope();
+      let reservation=(await api.get(`${base}/reserva`,{params})).data.dados;
+      if(!reservation){
+        assertScope();
+        const pre=(await api.get(`${base}/pre-fechamento`,{params})).data.dados;
+        if(!Array.isArray(pre?.pendencias)||pre.pendencias.length)throw Error("A comanda possui pendências.");
+        assertScope();
+        const plan=(await api.get(`${base}/plano-fechamento`,{params})).data.dados;
+        if(!plan?.operacoes?.length)throw Error("Não foi possível planejar o fechamento.");
+        assertScope();
+        reservation=(await api.post(`${base}/reservar`,params)).data.dados;
+      }
+      if(reservation?.status!=="RESERVADA"||!reservation.operacoes?.length||reservation.operacoes.some(op=>op.status!=="RESERVADA"||op.vendaId))throw Error("Reserva indisponível. Consulte o histórico.");
+      assertScope();
+      const diagnosis=(await api.get(`${base}/diagnostico-recuperacao`,{params})).data.dados;
+      if(diagnosis?.exigeRevisaoManual!==false||diagnosis.operacoes?.some(op=>op.vendaId))throw Error("Comanda requer revisão. Não repita o recebimento.");
+      assertScope();
+      const preparation=(await api.get(`${base}/preparacao-execucao`,{params})).data.dados;
+      assertScope();
+      const sessions=(await api.get(`${base}/caixas-disponiveis`,{params})).data.dados||[];
+      assertScope();
+      return {draft,reservation,sessions,companyId,preparation,reviewItems:fresh.itens};
+    },
+    onSuccess:result=>{if(getSelectedCompanyId()!==result.companyId)return;setResumeOrder(null);setModalCheckout(result);invalidatePdv();},
+    onError:error=>{setCheckoutNotice(getApiErrorMessage(error)+" Confira a comanda antes de tentar novamente.");},
+    onSettled:()=>{resumeLock.current=false;}
+  });
+  function continueResumedOrder(){if(resumeLock.current||resumeMutation.isPending)return;resumeLock.current=true;resumeMutation.mutate();}
+
   const cancelSaleMutation = useMutation({
     mutationFn: async () => (await api.post(`/pdv/vendas/${cancelSale.id}/cancelar`, { motivo: cancelReason })).data,
     onSuccess: () => {
@@ -847,7 +915,7 @@ export default function PdvPage() {
         creating={createCommandMutation.isPending} error={commandError}
         quotesError={!hasPermission("financeiro.visualizar")?"O acesso aos orçamentos exige permissão financeiro.visualizar.":quotesQuery.isError?getApiErrorMessage(quotesQuery.error):""}
         onOpenCommand={order=>{void unifiedStatus.refetch();setCommandDetailId(order.id);setCommandAttachClientId("");setCommandPetId("");setCommandCloseError("");}}
-        onOpenDraft={draft=>{setUnifiedDraftToOpen(draft.id);setUnifiedInitialClient(null);setUnifiedInitialPet(null);setTab("VENDA");}}
+        onOpenDraft={draft=>{setCheckoutNotice("");resumeMutation.reset();setResumeOrder(draft);}}
         onOpenSale={sale=>setSaleDetailId(sale.id)}
         onOpenQuote={quote=>navigate(`/clientes/${quote.cliente?.id}`)}
         onCash={()=>setTab("CAIXA")}
@@ -1095,6 +1163,20 @@ export default function PdvPage() {
         <section className="pdv-review-totals"><h3><ReceiptText size={19}/> Resumo por empresa</h3>{[...reviewCompanyTotals.entries()].map(([id,group])=><div key={id} className="pdv-review-company-total"><span>{group.nome}</span><strong>{formatCurrency(group.total)}</strong></div>)}
          <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(reviewTotal)}</strong></div></section>
         <p className="pdv-review-note"><ShieldCheck size={17}/> Confira os itens e valores. Para alterar, volte à comanda antes de continuar.</p>
+       </div>}
+      </Modal>
+      <Modal open={Boolean(resumeOrder)} title="Retomar pagamento" size="lg"
+       subtitle={resumeOrder?`Comanda #${resumeOrder.numero}`:""}
+       onClose={()=>{if(!resumeLock.current)setResumeOrder(null);}}
+       footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={resumeMutation.isPending} onClick={()=>setResumeOrder(null)}><ArrowLeft size={17}/> Voltar às comandas</button><button className="primary-button" type="button" disabled={!resumed||resumeBlocked||resumeOrderQuery.isFetching||resumeOrderQuery.isError||resumeMutation.isPending||!intelligentCheckoutEnabled} onClick={continueResumedOrder}><WalletCards size={18}/>{resumeMutation.isPending?"Conferindo reserva...":"Continuar para pagamento"}</button></div>}>
+       {resumeOrderQuery.isFetching?<div className="loading-state">Consultando comanda e reserva...</div>:resumeOrderQuery.isError?<InlineNotice tone="error">{getApiErrorMessage(resumeOrderQuery.error)}</InlineNotice>:resumed&&<div className="pdv-review-polish">
+        <section className="pdv-review-hero"><div className="pdv-review-hero__title"><span className="pdv-review-icon"><WalletCards size={25}/></span><div><small>PAGAMENTO PENDENTE</small><h3>Comanda #{resumed.saved.numero}</h3></div></div><div className="pdv-review-metrics"><div><UserRound size={18}/><span>Tutor<strong>{resumed.saved.cliente?.nome||"Consumidor não identificado"}</strong></span></div><div><Boxes size={18}/><span>Itens<strong>{resumed.saved.itens.length}</strong></span></div></div></section>
+        <div className="pdv-review-section-heading"><ListChecks size={18}/><h3>Itens registrados</h3><small>Somente leitura</small></div>
+        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
+        <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round(resumed.saved.itens.reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
+        {resumeBlocked?<InlineNotice tone="error">Esta comanda requer revisão técnica da reserva. Não repita o recebimento nem crie outra venda.</InlineNotice>:<p className="pdv-review-note"><ShieldCheck size={17}/>{resumed.preparation?"Pagamentos já preparados. Valores e caixas serão preservados.":"Nenhum recebimento será registrado sem sua confirmação."}</p>}
+        {!intelligentCheckoutEnabled&&<InlineNotice tone="error">Fechamento conjunto indisponível para o CNPJ atual.</InlineNotice>}
+        {resumeMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(resumeMutation.error)}</InlineNotice>}
        </div>}
       </Modal>
       {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}

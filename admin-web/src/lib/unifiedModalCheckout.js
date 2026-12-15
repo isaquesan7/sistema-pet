@@ -41,3 +41,28 @@ export function validModalPaymentMetadata(forms){
   String(p.referencia||"").length<=120&& !manualReaisToCents(p.valor).erro
  ));
 }
+
+/** Hydrate saved payments from the immutable server snapshot, in cents.
+ * Do not guess credit installments or declare a receipt on resume.
+ */
+export function formsFromSavedPreparation(prep,reservation,versao){
+ if(!prep)return {};
+ if(prep.status!=="PREPARADA"||prep.versao!==versao||prep.reservaId!==reservation.id||
+  !Array.isArray(prep.operacoes)||prep.operacoes.length!==reservation.operacoes.length)
+  throw Error("Preparação indisponível ou divergente. Confira a comanda.");
+ const forms={};
+ for(const op of prep.operacoes){
+  const reserved=reservation.operacoes.find(r=>r.empresaId===op.empresaId);
+  const total=manualReaisToCents(reserved?.valor);
+  if(!reserved||forms[op.empresaId]||!op.sessaoCaixaId||total.erro||
+   !Array.isArray(op.pagamentos)||!op.pagamentos.length||
+   op.pagamentos.some(p=>!Number.isSafeInteger(p.valorCentavos)||p.valorCentavos<=0)||
+   op.pagamentos.reduce((sum,p)=>sum+p.valorCentavos,0)!==total.centavos)
+   throw Error("Valores da preparação divergentes.");
+  forms[op.empresaId]={sessaoCaixaId:op.sessaoCaixaId,pagamentos:op.pagamentos.map((payment,i)=>({
+   id:"saved:"+i,forma:payment.forma,valor:(payment.valorCentavos/100).toFixed(2),
+   parcelas:payment.forma==="CARTAO_CREDITO"?"":"1",referencia:""
+  }))};
+ }
+ return forms;
+}
