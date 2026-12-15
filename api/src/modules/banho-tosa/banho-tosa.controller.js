@@ -44,6 +44,7 @@ function mapError(error, res, next) {
     AGENDAMENTO_NAO_ENCONTRADO: [404, "Agendamento não encontrado."],
     AGENDAMENTO_JA_CHECKIN: [409, "Este agendamento já possui check-in."],
     AGENDAMENTO_ENCERRADO: [409, "Este agendamento já está encerrado."],
+    CANCELAMENTO_EXIGE_REEMBOLSO:[409,"Este agendamento possui pagamento confirmado ou em processamento. Resolva a situação financeira antes de cancelar."],
     ORDEM_NAO_ENCONTRADA: [404, "Ordem de serviço não encontrada."],
     TRANSICAO_STATUS_INVALIDA: [409, "Esta mudança de etapa não é permitida."],
     ORDEM_JA_FATURADA: [409, "A ordem possui item já faturado. Cancele/estorne a venda antes de cancelar a OS."],
@@ -100,7 +101,7 @@ export async function atualizarAgendamento(req, res, next) {
   try {
     const dados = parse(agendamentoAtualizarSchema, req.body, res); if (!dados) return;
     const agendamento = await service.atualizarAgendamento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, id: req.params.id, dados });
-    await auditar(req, "ATUALIZAR_AGENDAMENTO_BANHO_TOSA", "AgendamentoBanhoTosa", agendamento.id, dados);
+    await auditar(req, dados.status==="CANCELADO"?"CANCELAR_AGENDAMENTO_BANHO_TOSA":dados.status==="FALTOU"?"REGISTRAR_FALTA_BANHO_TOSA":"ATUALIZAR_AGENDAMENTO_BANHO_TOSA", "AgendamentoBanhoTosa", agendamento.id, dados);
     res.json({ success: true, agendamento });
   } catch (error) { mapError(error, res, next); }
 }
