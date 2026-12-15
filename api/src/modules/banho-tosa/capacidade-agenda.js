@@ -24,6 +24,7 @@ export async function candidatosCapacidade(db,{organizacaoId,empresaId}){
 }
 export async function salvarCapacidade(tx,{organizacaoId,empresaId,dados}){
  await lockAgenda(tx,organizacaoId);
+ await tx.$queryRaw`SELECT "organizacaoId" FROM "modulos_organizacao" WHERE "organizacaoId"=${organizacaoId} AND "modulo"='BANHO_TOSA' FOR UPDATE`;
  const modulo=await tx.moduloOrganizacao.findUnique({where:{organizacaoId_modulo:{organizacaoId,modulo:"BANHO_TOSA"}}});
  if(!modulo)throw Error("CAPACIDADE_NAO_CONFIGURADA");
  const candidatos=await candidatosCapacidade(tx,{organizacaoId,empresaId});

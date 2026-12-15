@@ -317,7 +317,7 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     if (!atual) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
     if (atual.ordem) throw new Error("AGENDAMENTO_JA_CHECKIN");
 
-    await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: dados.profissionalId ?? atual.profissionalId });
+    if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: Object.prototype.hasOwnProperty.call(dados,"profissionalId")?dados.profissionalId:atual.profissionalId });
     let itens = atual.itens.map((i) => ({ item: i.itemCatalogo, quantidade: numero(i.quantidade) }));
     if (dados.itens) itens = await validarItensServico(tx, { empresaId, organizacaoId, itens: dados.itens });
 

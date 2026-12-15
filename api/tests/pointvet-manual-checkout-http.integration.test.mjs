@@ -523,6 +523,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{pdvUnificadoHabilitado:true}});
  const clinic=(await request("POST","/api/consultorio/atendimentos",201,attendanceBody)).atendimento;
  assert.equal(clinic.comandaId,visit.id);
+ await request("POST","/api/banho-tosa/agenda",409,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service);
  const employee=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Profissional CI",empresas:{create:{empresaId:service,ativo:true}}}});
  await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:{banheiras:1,mesas:1,equipe:[{id:employee.id,habilidades:["BANHO","TOSA"]}],servicos:[{id:serviceId,recursos:["BANHO"]}]}}}}});
  const agenda=(await request("POST","/api/banho-tosa/agenda",201,{clienteId:client,petId:pet.id,inicio:new Date().toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).agendamento;
@@ -591,6 +592,17 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:capacityFixture}}}});
  const secondBooking=(await request("POST","/api/banho-tosa/agenda",201,{...appointmentBody,petId:otherPetCapacity.id,profissionalId:null},auth,service)).agendamento;
  assert.equal(secondBooking.profissionalId,employee2.id);
+ const thirdPetCapacity=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Terceiro pet capacidade CI"}});
+ const trimId="chk-trim-"+suffix;
+ await prisma.itemCatalogo.create({data:{id:trimId,empresaId:service,nome:"Tosa CI",tipo:"SERVICO",precoVenda:30}});
+ capacityFixture.servicos.push({id:trimId,recursos:["TOSA"]});
+ capacityFixture.equipe[1].habilidades=["TOSA"];
+ await prisma.moduloOrganizacao.update({where:{organizacaoId_modulo:{organizacaoId:org,modulo:"BANHO_TOSA"}},data:{configuracao:{capacidadeAgendaPorEmpresa:{[service]:capacityFixture}}}});
+ const laterBody={...appointmentBody,inicio:new Date(Date.now()+172800000).toISOString()};
+ await request("POST","/api/banho-tosa/agenda",201,laterBody,auth,service);
+ await request("POST","/api/banho-tosa/agenda",409,{...laterBody,petId:thirdPetCapacity.id,profissionalId:employee2.id},auth,service);
+ const trimBooking=(await request("POST","/api/banho-tosa/agenda",201,{...laterBody,petId:thirdPetCapacity.id,profissionalId:null,itens:[{itemCatalogoId:trimId,quantidade:1}]},auth,service)).agendamento;
+ assert.equal(trimBooking.profissionalId,employee2.id);
  for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
  const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
  const creditId=packageCreated.itens[0].id;
