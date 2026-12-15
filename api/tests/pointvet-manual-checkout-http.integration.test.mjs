@@ -573,6 +573,36 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  assert.equal((await prisma.ordemServicoBanhoTosa.findUnique({where:{id:os.id}})).comandaId,visit.id);
  process.env.POINTVET_UNIFIED_MANUAL_CHECKOUT_ENABLED="0";
 
+ // S3 — agenda/pacotes: concurrent appointment and same-credit debit; exhausted but unpaid can be received.
+ const employee=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Profissional CI",empresas:{create:{empresaId:service,ativo:true}}}});
+ const appointmentBody={clienteId:client,petId:pet.id,profissionalId:employee.id,inicio:new Date(Date.now()+86400000).toISOString(),itens:[{itemCatalogoId:serviceId,quantidade:1}]};
+ async function concurrentPost(path,body,selectedCompany=service){const response=await fetch(base+path,{method:"POST",headers:{authorization:"Bearer "+auth,"x-empresa-id":selectedCompany,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});return {status:response.status,body:await response.json()};}
+ const appointmentRace=await Promise.all([1,2].map(()=>concurrentPost("/api/banho-tosa/agenda",appointmentBody)));
+ assert.deepEqual(appointmentRace.map(r=>r.status).sort(),[201,409],JSON.stringify(appointmentRace));
+ assert.equal(await prisma.agendamentoBanhoTosa.count({where:{profissionalId:employee.id}}),1);
+ for(const codigo of ["pacotes.gerenciar","pacotes.visualizar"]){const permission=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:permission.id}],skipDuplicates:true});}
+ const packageCreated=(await request("POST","/api/pacotes/clientes",201,{clienteId:client,petId:pet.id,nome:"Pacote S3 CI",valorPacote:25,inicioValidade:"2020-01-01",itens:[{itemCatalogoId:serviceId,quantidade:1}]},auth,service)).pacote;
+ const creditId=packageCreated.itens[0].id;
+ const wrongPet=await prisma.pet.create({data:{clienteId:client,especieId:specie.id,nome:"Outro pet CI"}});
+ await request("POST","/api/pacotes/clientes/itens/"+creditId+"/consumir",404,{petId:wrongPet.id,quantidade:1},auth,service);
+ const consumePath="/api/pacotes/clientes/itens/"+creditId+"/consumir";
+ const debitRace=await Promise.all([concurrentPost(consumePath,{petId:pet.id,quantidade:1}),concurrentPost("/api/banho-tosa/ordens",{clienteId:client,petId:pet.id,itens:[{itemCatalogoId:serviceId,quantidade:1,pacoteClienteItemId:creditId}]})]);
+ assert.equal(debitRace.filter(r=>r.status===201).length,1,JSON.stringify(debitRace));assert(debitRace.every(r=>[201,404,409].includes(r.status)));
+ assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:creditId}})).quantidadeConsumida),1);
+ assert.equal(await prisma.consumoPacote.count({where:{pacoteClienteItemId:creditId}}),1);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).status,"ESGOTADO");
+ assert((await request("GET","/api/pdv/pacotes-pendentes",200,null,auth,service)).dados.some(p=>p.id===packageCreated.id));
+ const receivePath="/api/pdv/pacotes/"+packageCreated.id+"/receber",receiveBody={sessaoCaixaId:sessionService.id,pagamentos:[{forma:"PIX",valor:25}]};
+ const paymentRace=await Promise.all([1,2].map(()=>concurrentPost(receivePath,receiveBody)));
+ assert.equal(paymentRace.filter(r=>r.status===201).length,1,JSON.stringify(paymentRace));assert(paymentRace.every(r=>[201,404,409].includes(r.status)));
+ const packageSale=paymentRace.find(r=>r.status===201).body.venda;
+ assert.equal(await prisma.pagamento.count({where:{vendaId:packageSale.id}}),1);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).vendaId,packageSale.id);
+ assert(!(await request("GET","/api/pdv/pacotes-pendentes",200,null,auth,service)).dados.some(p=>p.id===packageCreated.id));
+ await request("POST","/api/pdv/vendas/"+packageSale.id+"/cancelar",200,{motivo:"Cancelamento de pacote CI"},supervisorAuth,service);
+ assert.equal((await prisma.pacoteCliente.findUnique({where:{id:packageCreated.id}})).vendaId,null);
+ assert.equal(await prisma.pagamento.count({where:{vendaId:packageSale.id,status:"ESTORNADO"}}),1);
+
  // Gate pos-estorno: os relatorios e o fechamento dos DOIS CNPJs devem
  // neutralizar a venda integral, sem gerar saida duplicada de dinheiro.
  // Permissao financeira concedida SOMENTE ao tenant CI descartavel.
