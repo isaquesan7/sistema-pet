@@ -5,25 +5,12 @@ import api, { getApiErrorMessage } from "../lib/api.js";
 import { formatPhone } from "../lib/formatters.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
+import {PetRegistrationModal} from "../components/RegistrationModals.jsx";
+import {emptyPetForm as emptyForm,petRegistrationPayload} from "../lib/registrationForms.js";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 
-const emptyForm = {
-  clienteId: "",
-  especieId: "",
-  racaId: "",
-  nome: "",
-  sexo: "NAO_INFORMADO",
-  dataNascimento: "",
-  castrado: "",
-  cor: "",
-  microchip: "",
-  fotoUrl: "",
-  alergias: "",
-  doencasPreexistentes: "",
-  observacoes: "",
-  peso: "",
-};
+
 
 async function loadPets(search) {
   const { data } = await api.get("/pets", { params: { busca: search || undefined, limite: 50 } });
@@ -179,24 +166,7 @@ export default function PetsPage() {
       return;
     }
 
-    const payload = {
-      ...(editingPet ? {} : { clienteId: form.clienteId }),
-      especieId: form.especieId,
-      racaId: form.racaId || null,
-      nome: form.nome.trim(),
-      sexo: form.sexo,
-      dataNascimento: form.dataNascimento || null,
-      castrado: form.castrado === "" ? null : form.castrado === "true",
-      cor: form.cor || null,
-      microchip: form.microchip || null,
-      fotoUrl: form.fotoUrl || null,
-      alergias: form.alergias || null,
-      doencasPreexistentes: form.doencasPreexistentes || null,
-      observacoes: form.observacoes || null,
-      ...(form.peso ? { peso: Number(form.peso) } : {}),
-    };
-
-    mutation.mutate(payload);
+    mutation.mutate(petRegistrationPayload(form,editingPet));
   }
 
   function submitWeight(event) {
@@ -268,48 +238,7 @@ export default function PetsPage() {
         )}
       </section>
 
-      <Modal
-        open={modalOpen}
-        title={modalTitle}
-        subtitle={editingPet ? "Atualize o cadastro sem perder o histórico do animal." : "Vincule o animal a um tutor e complete os dados essenciais."}
-        onClose={closeModal}
-        size="lg"
-        footer={<><button type="button" className="ghost-button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button><button type="submit" form="pet-form" className="primary-button" disabled={mutation.isPending}>{mutation.isPending ? "Salvando..." : editingPet ? "Salvar alterações" : "Cadastrar pet"}</button></>}
-      >
-        <form id="pet-form" className="form-stack" onSubmit={submit}>
-          <InlineNotice tone="error">{formError}</InlineNotice>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Identificação</strong><span>Informações principais do animal.</span></div>
-            <div className="form-grid form-grid--3">
-              <FormField label="Tutor" className="form-field--wide">
-                <select className="form-control" value={form.clienteId} onChange={(e) => updateField("clienteId", e.target.value)} disabled={Boolean(editingPet)} required={!editingPet}>
-                  <option value="">Selecione o tutor</option>
-                  {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
-                </select>
-              </FormField>
-              <FormField label="Nome"><input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required /></FormField>
-              <FormField label="Sexo"><select className="form-control" value={form.sexo} onChange={(e) => updateField("sexo", e.target.value)}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></select></FormField>
-              <FormField label="Espécie"><select className="form-control" value={form.especieId} onChange={(e) => setForm((current) => ({ ...current, especieId: e.target.value, racaId: "" }))} required><option value="">Selecione</option>{species.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
-              <FormField label="Raça"><select className="form-control" value={form.racaId} onChange={(e) => updateField("racaId", e.target.value)} disabled={!form.especieId}><option value="">Não informada / SRD</option>{breeds.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
-              <FormField label="Nascimento"><input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} /></FormField>
-              <FormField label="Castrado"><select className="form-control" value={form.castrado} onChange={(e) => updateField("castrado", e.target.value)}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></select></FormField>
-              <FormField label={editingPet ? "Novo peso (opcional)" : "Peso inicial (kg)"} hint={editingPet ? "Se preenchido, será criado um novo registro no histórico." : "Opcional."}><input className="form-control" type="number" min="0" step="0.01" value={form.peso} onChange={(e) => updateField("peso", e.target.value)} /></FormField>
-              <FormField label="Cor"><input className="form-control" value={form.cor} onChange={(e) => updateField("cor", e.target.value)} /></FormField>
-              <FormField label="Microchip"><input className="form-control" value={form.microchip} onChange={(e) => updateField("microchip", e.target.value)} /></FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Saúde e manejo</strong><span>Alertas básicos que devem acompanhar o animal em qualquer setor.</span></div>
-            <div className="form-grid form-grid--2">
-              <FormField label="Alergias"><textarea className="form-control form-control--textarea" rows={3} value={form.alergias} onChange={(e) => updateField("alergias", e.target.value)} /></FormField>
-              <FormField label="Doenças preexistentes"><textarea className="form-control form-control--textarea" rows={3} value={form.doencasPreexistentes} onChange={(e) => updateField("doencasPreexistentes", e.target.value)} /></FormField>
-              <FormField label="Observações" className="form-field--wide"><textarea className="form-control form-control--textarea" rows={3} value={form.observacoes} onChange={(e) => updateField("observacoes", e.target.value)} /></FormField>
-            </div>
-          </div>
-        </form>
-      </Modal>
+      <PetRegistrationModal open={modalOpen} editingPet={editingPet} form={form} setForm={setForm} clients={clients} species={species} breeds={breeds} updateField={updateField} submit={submit} formError={formError} pending={mutation.isPending} closeModal={closeModal}/>
 
       <Modal
         open={weightModalOpen}

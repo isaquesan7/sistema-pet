@@ -3,8 +3,9 @@
  * Este componente nao cobra, nao movimenta caixa, nao cria orcamentos implicitos.
  */
 import {useMemo,useState} from "react";
-import {ClipboardList,Search,Plus,Store,Eye,WalletCards,ArrowRight,ArrowDownCircle,ArrowUpCircle,CalendarClock,LockKeyhole} from "lucide-react";
+import {ClipboardList,Search,Plus,Store,Eye,WalletCards,ArrowRight,ArrowDownCircle,ArrowUpCircle,CalendarClock,LockKeyhole,UserPlus,UserRound,PawPrint} from "lucide-react";
 import {formatCurrency,formatDateTime,formatDocument} from "../lib/formatters.js";
+import PdvQuickRegistration from "./PdvQuickRegistration.jsx";
 
 const labels={ABERTA:"Aberta",PARCIALMENTE_FECHADA:"Parcialmente fechada",RESERVADA:"Reservada",FECHADA:"Fechada",FINALIZADA:"Finalizada",ESTORNADA:"Estornada",CANCELADA:"Cancelada"};
 function today(value){
@@ -55,6 +56,7 @@ export function listOrderRows({commands=[],drafts=[],sales=[],quotes=[],filter="
 export default function PdvOrdersHome({
  commands=[],drafts=[],sales=[],quotes=[],clients=[],intelligent=false,openSession,
  companyName="",isLoading=false,creating=false,error="",quotesError="",
+ canCreateClient=false,canCreatePet=false,onClientCreated,onPetCreated,
  onCreate,onOpenCommand,onOpenDraft,onOpenSale,onOpenQuote,onStartQuote,onCash,onCashAction
 }){
  const [view,setView]=useState("ABERTAS");
@@ -64,6 +66,7 @@ export default function PdvOrdersHome({
  const [clientId,setClientId]=useState("");
  const [petId,setPetId]=useState("");
  const [budget,setBudget]=useState(false);
+ const [registration,setRegistration]=useState(null);
  const client=clients.find(c=>c.id===clientId);
  const filteredClient=clients.find(c=>c.id===filterClient);
  const allRows=useMemo(()=>listOrderRows({commands,drafts,sales,quotes,filter:view,search,clientId:filterClient,petId:filterPet}),[commands,drafts,sales,quotes,view,search,filterClient,filterPet]);
@@ -112,16 +115,11 @@ export default function PdvOrdersHome({
    <div className="pdv-orders-footnote"><CalendarClock size={14}/> {allRows.length} registro(s) exibido(s) · a API apresenta apenas registros recentes. Filtre por cliente para localizar um atendimento específico.</div>
   </div>
   <aside className="pdv-orders-side">
-   <section className="panel pdv-orders-create"><div className="pdv-orders-side-head"><Plus size={17}/><strong>Abrir ordem</strong></div>
+   <section className="panel pdv-orders-create pdv-order-create-polish"><div className="pdv-orders-side-head"><ClipboardList size={19}/><strong>Abrir ordem</strong></div>
     <div className="pdv-orders-side-body">
-     <label className="form-field"><span>Tutor (opcional para produtos)</span>
-      <select id="pdv-new-order-tutor" className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}>
-       <option value="">Consumidor não identificado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}
-      </select></label>
-     <label className="form-field"><span>Pet (obrigatório apenas para serviços)</span>
-      <select className="form-control" value={petId} onChange={e=>setPetId(e.target.value)} disabled={!clientId}>
-       <option value="">Selecionar depois</option>{(client?.pets||[]).filter(p=>p.ativo!==false).map(p=><option value={p.id} key={p.id}>{p.nome}</option>)}
-      </select></label>
+     <div className="pdv-registration-hint"><UserRound size={18}/><div><strong>Identificação do atendimento</strong><small>Selecione ou cadastre sem sair do PDV.</small></div></div>
+     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-tutor"><UserRound size={15}/> Tutor <small>Opcional para produtos</small></label><div className="pdv-registration-control"><select id="pdv-new-order-tutor" className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}><option value="">Consumidor não identificado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setRegistration("CLIENT")}><UserPlus size={20}/></button>}</div></div>
+     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-pet"><PawPrint size={15}/> Pet <small>Obrigatório para serviços</small></label><div className="pdv-registration-control"><select id="pdv-new-order-pet" className="form-control" value={petId} onChange={e=>setPetId(e.target.value)} disabled={!clientId}><option value="">Selecionar depois</option>{(client?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select>{canCreatePet&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" disabled={!client} onClick={()=>setRegistration("PET")}><PawPrint size={18}/><Plus className="pdv-registration-plus" size={12}/></button>}</div></div>
      <label className="pdv-orders-budget"><input type="checkbox" checked={budget} onChange={e=>setBudget(e.target.checked)}/> Criar orçamento em vez de comanda</label>
      {budget&&<p className="pdv-orders-hint">Orçamentos são criados no perfil do tutor e permanecem separados das vendas. Selecione um tutor para continuar.</p>}
      {error&&<p className="alert alert--error" role="alert">{error}</p>}
@@ -146,5 +144,6 @@ export default function PdvOrdersHome({
     </div>
    </section>
   </aside>
+  {registration&&<PdvQuickRegistration kind={registration} tutor={client} onClose={()=>setRegistration(null)} onCreated={saved=>{if(registration==="CLIENT"){onClientCreated?.(saved);setClientId(saved.id);setPetId("");}else{onPetCreated?.(saved,client.id);setPetId(saved.id);}}}/>}
  </section>;
 }

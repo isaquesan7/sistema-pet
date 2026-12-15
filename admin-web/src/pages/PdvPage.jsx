@@ -29,6 +29,7 @@ import {
   Store,
   Trash2,
   WalletCards,
+  UserPlus,
   LockKeyhole,
   History,
   XCircle,
@@ -49,6 +50,7 @@ import {getSelectedCompanyId} from "../lib/storage.js";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../pdv.css";
 import PdvOrdersHome from "../components/PdvOrdersHome.jsx";
+import PdvQuickRegistration from "../components/PdvQuickRegistration.jsx";
 import {sanitizePdvQuantity,stepPdvQuantity,serviceNeedsTutorAndPet} from "../lib/pdvQuantity.js";
 
 function CommandItemIcon({item,company,size=18}){
@@ -263,6 +265,9 @@ export default function PdvPage() {
   const [cashError, setCashError] = useState("");
 
   const [commandAttachClientId,setCommandAttachClientId]=useState("");
+  const [quickRegistration,setQuickRegistration]=useState(null);
+  const [quickClients,setQuickClients]=useState([]);
+  const [quickPets,setQuickPets]=useState([]);
   const [commandError, setCommandError] = useState("");
   const [commandDetailId, setCommandDetailId] = useState(null);
   const [commandItemId, setCommandItemId] = useState("");
@@ -309,7 +314,7 @@ export default function PdvPage() {
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
     if(!keepOrder){setCommandDetailId(null);setUnifiedDraftToOpen(null);setUnifiedInitialClient(null);setUnifiedInitialPet(null);}
     setSaleDetailId(null);setClosedUnifiedOrder(null);setClosedCommandId(null);setCancelSale(null);setCommandAttachClientId("");setCommandPetId("");
-    setCashModal(null);setPackageReceive(null);
+    setCashModal(null);setPackageReceive(null);setQuickRegistration(null);setQuickClients([]);setQuickPets([]);
   },[selectedOrganization?.id,selectedCompany?.id]);
 
   useEffect(()=>{setCatalogPickerOpen(false);setCommandCatalogSearch("");setPickedCatalogItem(null);setCommandItemId("");setCommandQuantity(1);},[commandDetailId]);
@@ -414,7 +419,13 @@ export default function PdvPage() {
   const centralAllowedCompanies=new Set((unifiedStatus.data?.permissoesEmpresas||[])
     .filter(c=>c.pdvAcessar).map(c=>c.id));
   const activeCommandItems=(commandDetailQuery.data?.itens||[]).filter(item=>item.status!=="CANCELADO");
-  const clients = clientsQuery.data || [];
+  const canCreateClient=hasPermission("clientes.criar")&&hasPermission("clientes.visualizar");
+  const canCreatePet=hasPermission("pets.criar")&&hasPermission("pets.visualizar");
+  function rememberClient(client){setQuickClients(current=>[...current.filter(c=>c.id!==client.id),client]);}
+  function rememberPet(pet,tutorId){setQuickPets(current=>[...current.filter(p=>p.id!==pet.id),{...pet,clienteId:tutorId}]);}
+  function mergeQuickPets(client){if(!client)return client;const pets=client.pets||[];return {...client,pets:[...pets,...quickPets.filter(p=>p.clienteId===client.id&&!pets.some(existing=>existing.id===p.id))]};}
+  const fetchedClients=clientsQuery.data||[];
+  const clients=[...fetchedClients,...quickClients.filter(c=>!fetchedClients.some(existing=>existing.id===c.id))].map(mergeQuickPets);
   const selectedClient = clients.find((client) => client.id === clientId) || null;
   const sales = salesQuery.data || [];
   const historyRows=useMemo(()=>buildPdvHistoryRows(sales,unifiedCompletedQuery.isError?[]:unifiedCompletedQuery.data||[]),[sales,unifiedCompletedQuery.data,unifiedCompletedQuery.isError]);
@@ -794,7 +805,7 @@ export default function PdvPage() {
   }
 
   const selectedCommandItem = commandCatalog.find((item) => item.id === commandItemId);
-  const commandClient = commandDetail?.cliente;
+  const commandClient = mergeQuickPets(commandDetail?.cliente);
   const reviewItems=(reviewedCommand?.itens||[]).filter(i=>i.status==="ATIVO");
   const reviewPets=[...new Set(reviewItems.map(i=>i.pet?.nome).filter(Boolean))];
   const reviewCompanyTotals=reviewItems.reduce((groups,item)=>{const key=item.empresaId;const current=groups.get(key)||{nome:item.empresa?.nomeFantasia||"Empresa",total:0};groups.set(key,{...current,total:round(current.total+money(item.valorTotal))});return groups;},new Map());
@@ -947,7 +958,7 @@ export default function PdvPage() {
       ) : null}
 
       {checkoutNotice&&<InlineNotice tone="error">{checkoutNotice}</InlineNotice>}
-      {tab === "COMANDAS" && !commandDetailId ? <PdvOrdersHome
+      {tab === "COMANDAS" && !commandDetailId ? <PdvOrdersHome key={`${selectedOrganization?.id}:${selectedCompany?.id}`} canCreateClient={canCreateClient} canCreatePet={canCreatePet} onClientCreated={rememberClient} onPetCreated={rememberPet}
         commands={commands} drafts={intelligentPreference?(unifiedDraftListQuery.data||[]):[]}
         sales={sales} quotes={quotesQuery.data||[]} clients={clients} intelligent={showIntelligentSale}
         openSession={openSession} companyName={selectedCompany?.nomeFantasia}
@@ -1096,15 +1107,13 @@ export default function PdvPage() {
            <section className="pdv-command-identification">
             <div className="pdv-command-section-title"><ClipboardList size={17}/><strong>Identificação</strong></div>
             <div className="pdv-command-side-body">
-             <label><span><UserRound size={14}/> Tutor</span><strong>{commandClient?.nome||"Consumidor não identificado"}</strong></label>
+             <div className="pdv-registration-hint"><UserRound size={19}/><div><small>Tutor</small><strong>{commandClient?.nome||"Consumidor não identificado"}</strong></div></div>
              {commandClient?.cpfCnpj&&<label><span><DocumentIcon size={14}/> CPF / CNPJ</span><strong>{commandClient.cpfCnpj}</strong></label>}
-             <label><span><PawPrint size={14}/> Paciente(s)</span><strong>{[...new Set(activeCommandItems.map(item=>item.pet?.nome).filter(Boolean))].join(", ")||"Selecionar ao adicionar serviço"}</strong></label>
+             <div className="pdv-registration-field"><label><PawPrint size={15}/> Paciente(s)</label><div className="pdv-registration-control"><strong>{[...new Set(activeCommandItems.map(item=>item.pet?.nome).filter(Boolean))].join(", ")||"Selecionar ao adicionar serviço"}</strong>{commandClient&&canCreatePet&&commandDetail.status==="ABERTA"&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" onClick={()=>setQuickRegistration("PET")}><PawPrint size={18}/><Plus size={12} className="pdv-registration-plus"/></button>}</div></div>
              {!commandClient&&<div className="pdv-command-attach">
               <p>Para lançar serviços, vincule o tutor. Após vincular, não será possível trocá-lo por este fluxo.</p>
-              <select className="form-control" aria-label="Vincular tutor à comanda" value={commandAttachClientId}
-               onChange={e=>setCommandAttachClientId(e.target.value)}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>
-              <button className="ghost-button" type="button" disabled={!commandAttachClientId||assignCommandClientMutation.isPending}
-               onClick={()=>{setCommandCloseError("");assignCommandClientMutation.mutate();}}>Vincular tutor</button>
+              <div className="pdv-registration-control"><select className="form-control" aria-label="Vincular tutor à comanda" value={commandAttachClientId} onChange={e=>setCommandAttachClientId(e.target.value)}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setQuickRegistration("CLIENT")}><UserPlus size={20}/></button>}</div>
+              <button className="primary-button pdv-registration-link" type="button" disabled={!commandAttachClientId||assignCommandClientMutation.isPending} onClick={()=>{setCommandCloseError("");assignCommandClientMutation.mutate();}}><UserRound size={16}/> Vincular tutor</button>
              </div>}
              {commandDetail.observacoes&&<label><span>Observações</span><strong>{commandDetail.observacoes}</strong></label>}
             </div>
@@ -1206,6 +1215,7 @@ export default function PdvPage() {
         {cancelUnpaidMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(cancelUnpaidMutation.error)} Atualize a central antes de tentar novamente.</InlineNotice>}
        </div>}
       </Modal>
+      {quickRegistration&&commandDetailId&&<PdvQuickRegistration key={`${selectedOrganization?.id}:${selectedCompany?.id}:${commandDetailId}:${quickRegistration}`} kind={quickRegistration} tutor={commandClient} onClose={()=>setQuickRegistration(null)} onCreated={saved=>{if(quickRegistration==="CLIENT"){rememberClient(saved);setCommandAttachClientId(saved.id);}else if(commandClient){rememberPet(saved,commandClient.id);setCommandPetId(saved.id);}invalidatePdv();}}/>}
       {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}
        onFinished={()=>{invalidatePdv();queryClient.invalidateQueries({queryKey:["pdv-unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-completed"]});}}
        onReturn={()=>{setModalCheckout(null);invalidatePdv();}}
