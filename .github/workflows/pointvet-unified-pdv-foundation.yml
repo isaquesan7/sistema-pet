@@ -280,6 +280,11 @@ on:
       - "admin-web/tests/unified-context.test.mjs"
       - "admin-web/src/lib/unifiedDraft.js"
       - "admin-web/src/pages/SettingsPage.jsx"
+      - "admin-web/src/pages/FinancePage.jsx"
+      - "admin-web/src/components/FinanceOverview.jsx"
+      - "admin-web/src/finance-redesign.css"
+      - "admin-web/src/lib/finance-overview.js"
+      - "admin-web/tests/finance-overview.test.mjs"
       - "admin-web/src/layout/AppLayout.jsx"
       - "admin-web/src/pdv.css"
       - "admin-web/src/components/PdvSaleLayout.jsx"
@@ -475,6 +480,7 @@ jobs:
         run: |
           npm ci
           node --test tests/unified-role-acceptance.test.mjs tests/unified-pdv-layout.test.mjs tests/pdv-layout.test.mjs tests/unified-context.test.mjs tests/pdv-single-screen.test.mjs tests/pdv-uniform-ux.test.mjs tests/pdv-orders-first.test.mjs tests/pdv-visual-reference.test.mjs tests/pdv-order-quantity.test.mjs tests/pdv-unified-guided-checkout.test.mjs tests/pdv-unified-history-reversal.test.mjs
+          node --test tests/finance-overview.test.mjs
           npm run build
 
   isolated-postgres:
