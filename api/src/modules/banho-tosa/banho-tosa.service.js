@@ -525,6 +525,7 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
 
 export async function criarOrdemDireta({ empresaId, organizacaoId, usuarioId, dados }) {
   const ordemId=await prisma.$transaction(async tx=>{
+    await lockAgenda(tx,organizacaoId);
     await validarClientePet(tx,{organizacaoId,clienteId:dados.clienteId,petId:dados.petId});
     // Check explicit linkage before capacity; do not bypass existing CNPJ ACL.
     if(dados.comandaId)await validarComandaServico(tx,{comandaId:dados.comandaId,organizacaoId,clienteId:dados.clienteId,empresaId,usuarioId});
