@@ -17,9 +17,9 @@ test("Histórico principal oferece vendas unificadas sem confundir com venda por
  assert.match(page,/Últimas vendas do CNPJ selecionado/);
  assert.match(page,/api\.get\("\/pdv-unificado\/rascunhos-concluidos"\)/);
  assert.match(page,/pdv-unified-history-main/);
- assert.match(page,/setUnifiedDraftToOpen\(order\.id\)/);
- assert.match(page,/setTab\("VENDA"\)/);
- assert.match(page,/Abrir comanda para estorno integral/);
+ assert.match(page,/setClosedUnifiedOrder\(order\)/);
+ assert.match(page,/<PdvUnifiedClosedSaleModal/);
+ assert.doesNotMatch(page,/Abrir comanda para estorno integral/);
  assert.match(page,/unifiedOrderForSelectedSale/);
  assert.match(css,/\.pdv-page \.pdv-unified-history-row/);
  assert.match(backend,/r\.get\("\/rascunhos-concluidos",exigirPermissao\("pdv\.cancelar_venda"\)/);
@@ -45,4 +45,13 @@ test("FATURADO só é mostrado na comanda FECHADA, nunca em rascunho aberto",()=
  assert.equal(closed[0].empresaId,"e-1");
  assert.equal(closed[0].quantidade,1);
  assert.equal(rehydrateUnifiedDraft({status:"FECHADA",itens:[{...base,status:"CANCELADO"}]}).length,0);
+});
+
+test("estorno integral na modal usa vínculo confirmado, permissões por CNPJ e confirmação externa",()=>{
+ const modal=read("../src/components/PdvClosedSaleModal.jsx");
+ for(const marker of ["diagnostico-recuperacao","preparacao-execucao","reservaId!==reservation.id","op.vendaId===selectedSale.id","p.pdvAcessar&&p.pdvCancelarVenda","VINCULO_CONFIRMADO","confirmouDevolucaoExterna:true","/estornar-manual","retry:false","Não repita a devolução"])assert.ok(modal.includes(marker),marker);
+ assert.match(modal,/reversal.isSuccess\?/);
+ assert.match(page,/ordinarySaleConfirmed/);
+ assert.match(page,/ordinaryClosedQuery.data\?\.id===saleDetailQuery.data.comandaId/);
+ assert.doesNotMatch(modal,/setTab\("VENDA"\)|PdvSaleLayout/);
 });
