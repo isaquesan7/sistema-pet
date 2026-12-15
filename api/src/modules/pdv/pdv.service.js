@@ -919,6 +919,7 @@ export async function atribuirTutorComanda({organizacaoId,empresaId,id,clienteId
 
 export async function adicionarItemComanda({ empresaId, organizacaoId, usuarioId, pdvUnificadoHabilitado=false, comandaId, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const comanda = await tx.comanda.findFirst({
       where: { id: comandaId, organizacaoId, rascunhoUnificado: false },
     });
@@ -965,6 +966,7 @@ export async function adicionarItemComanda({ empresaId, organizacaoId, usuarioId
 
 export async function cancelarItemComanda({ empresaId, organizacaoId, usuarioId, pdvUnificadoHabilitado=false, comandaId, itemId }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const item = await tx.comandaItem.findFirst({
       where: {
         id: itemId,
@@ -979,8 +981,9 @@ export async function cancelarItemComanda({ empresaId, organizacaoId, usuarioId,
       const autorizadas=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
       if(!autorizadas.includes(item.empresaId))throw Error("EMPRESA_SEM_ACESSO");
     }
-    const origem = await tx.comanda.findUnique({where:{id:comandaId},select:{rascunhoUnificado:true}});
+    const origem = await tx.comanda.findUnique({where:{id:comandaId},select:{rascunhoUnificado:true,status:true}});
     if (origem?.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
+    if (!origem||["FECHADA","CANCELADA"].includes(origem.status))throw Error("COMANDA_FECHADA");
     return tx.comandaItem.update({ where: { id: item.id }, data: { status: "CANCELADO" } });
   });
 }
@@ -1002,6 +1005,7 @@ export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId
     });
     if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
     if (comanda.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
+    if (["FECHADA","CANCELADA"].includes(comanda.status))throw Error("COMANDA_FECHADA");
     // Quando a organizacao autorizou checkout manual unificado, uma comanda
     // ABERTA com itens pendentes de dois CNPJs nao pode sofrer fechamento
     // INDIVIDUAL: isso cria historico parcial e impede a conversao atomica.

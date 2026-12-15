@@ -541,3 +541,7 @@
 .pdv-page .pdv-registration-add:hover:not(:disabled){background:#e9e2ff;border-color:#a99be2}
 .pdv-page .pdv-registration-plus{position:absolute;right:5px;top:5px;background:#f2efff;border-radius:4px}
 .pdv-page .pdv-registration-link{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:9px}
+
+.pdv-page .pdv-command-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.pdv-page .pdv-command-cancel{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 15px;border-radius:10px;font-weight:700}
+@media(max-width:620px){.pdv-page .pdv-command-header-actions{width:100%}.pdv-page .pdv-command-header-actions button{flex:1 1 100%}}

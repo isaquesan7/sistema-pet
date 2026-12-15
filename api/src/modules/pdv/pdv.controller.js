@@ -2,6 +2,7 @@ import {
   abrirCaixaSchema,
   caixaSchema,
   cancelarVendaSchema,
+  cancelarComandaSemPagamentoSchema,
   comandaItemSchema,
   comandaSchema,
   atribuirClienteComandaSchema,
@@ -12,6 +13,7 @@ import {
   vendaSchema,
 } from "./pdv.schema.js";
 import * as service from "./pdv.service.js";
+import {cancelarComandaComumSemPagamento} from "./pdv-unificado.service.js";
 
 function parse(schema, body, res) {
   const result = schema.safeParse(body);
@@ -50,6 +52,13 @@ function mapError(error, res, next) {
     VENDA_POSSUI_DOCUMENTO_FISCAL: [409, "Esta venda possui documento fiscal autorizado. Cancele o documento no módulo Fiscal antes de cancelar a venda."],
     COMANDA_NAO_ENCONTRADA: [404, "Comanda não encontrada."],
     COMANDA_FECHADA: [409, "Esta comanda está fechada ou cancelada."],
+    RASCUNHO_NAO_ENCONTRADO:[404,"Comanda não encontrada."],
+    RASCUNHO_DESATUALIZADO:[409,"A comanda mudou. Atualize antes de cancelar."],
+    RASCUNHO_BLOQUEADO:[409,"A comanda não está aberta."],
+    CANCELAMENTO_SEM_PERMISSAO:[403,"O cancelamento exige acesso e permissão em todas as empresas participantes."],
+    CANCELAMENTO_COMANDA_INVALIDO:[400,"Informe o motivo e confirme que nenhum pagamento foi recebido."],
+    CANCELAMENTO_COMANDA_COM_RECEBIMENTO:[409,"Existe venda ou recebimento vinculado. Solicite revisão."],
+    CANCELAMENTO_COMANDA_VINCULADA:[409,"Comanda vinculada a atendimento, ordem de serviço ou orçamento. Revise o vínculo antes de cancelar."],
     COMANDA_TUTOR_IMUTAVEL: [409, "O tutor desta comanda já foi definido. Não é possível trocá-lo por esse fluxo."],
     COMANDA_RASCUNHO_UNIFICADO: [409, "Rascunho multiempresa: o fechamento só estará disponível após homologação."],
     ITEM_COMANDA_NAO_ENCONTRADO: [404, "Item ativo da comanda não encontrado."],
@@ -78,6 +87,7 @@ function mapError(error, res, next) {
     });
   }
 
+  if(error.code==="P2034")return res.status(409).json({success:false,message:"Conflito simultâneo. Atualize a comanda."});
   const mapped = messages[error.message];
   if (mapped) return res.status(mapped[0]).json({ success: false, message: mapped[1] });
   next(error);
@@ -360,4 +370,12 @@ export async function receberPacote(req, res, next) {
     });
     return res.status(201).json({ success: true, venda });
   } catch (error) { mapError(error, res, next); }
+}
+
+export async function cancelarComandaAberta(req,res,next){
+ try{
+  const dados=parse(cancelarComandaSemPagamentoSchema,req.body,res);if(!dados)return;
+  const result=await cancelarComandaComumSemPagamento({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,usuarioId:req.usuario.id,id:req.params.id,...dados});
+  return res.set("Cache-Control","no-store").json({success:true,dados:result});
+ }catch(error){mapError(error,res,next);}
 }

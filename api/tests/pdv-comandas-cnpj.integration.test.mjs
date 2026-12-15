@@ -4,6 +4,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/prisma.js";
+import {cancelarComandaComumSemPagamento} from "../src/modules/pdv/pdv-unificado.service.js";
 import {criarComanda,listarComandas,buscarComanda,listarComandasCentral,buscarComandaCentral,listarCatalogoCentral,adicionarItemComanda,cancelarItemComanda,converterComandaParaUnificada,fecharComandaEmpresa} from "../src/modules/pdv/pdv.service.js";
 
 test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao",async()=>{
@@ -183,6 +184,29 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   assert.equal(await prisma.comandaItem.count({where:{comandaId:a.id,status:"CANCELADO"}}),1);
   assert.equal(await prisma.venda.count({where:{comandaId:a.id}}),0);
   await assert.rejects(()=>converterComandaParaUnificada(scope),/COMANDA_NAO_ENCONTRADA/);
+  const cancelarPerm=await prisma.permissao.upsert({where:{codigo:"pdv.cancelar_venda"},update:{},create:{codigo:"pdv.cancelar_venda",nome:"Cancelar venda"}});
+  for(const cargoId of cargos)await prisma.cargoPermissao.create({data:{cargoId,permissaoId:cancelarPerm.id}});
+  const vazia=await criarComanda({organizacaoId:org,empresaId:co1,dados:{clienteId:cliente}});criadas.push(vazia.id);
+  const cancelArgs={organizacaoId:org,empresaId:co1,usuarioId,id:vazia.id,versao:vazia.versaoRascunho,atualizadaEm:vazia.updatedAt.toISOString(),itensAtivos:[],motivo:"Desistência do cliente",confirmouSemPagamento:true};
+  assert.equal((await cancelarComandaComumSemPagamento(cancelArgs)).status,"CANCELADA");
+  assert.equal((await cancelarComandaComumSemPagamento(cancelArgs)).reutilizada,true);
+  assert.equal(await prisma.venda.count({where:{comandaId:vazia.id}}),0);
+  assert.equal(await prisma.auditoria.count({where:{entidadeId:vazia.id,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO"}}),1);
+  await assert.rejects(()=>adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,comandaId:vazia.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}}),/COMANDA_FECHADA/);
+  await assert.rejects(()=>fecharComandaEmpresa({empresaId:co1,organizacaoId:org,usuarioId,comandaId:vazia.id,dados:dadosPagamento}),/COMANDA_FECHADA/);
+  const mista=await criarComanda({organizacaoId:org,empresaId:co1,dados:{clienteId:cliente}});criadas.push(mista.id);
+  const m1=await adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,comandaId:mista.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}});
+  const m2=await adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,pdvUnificadoHabilitado:true,comandaId:mista.id,dados:{itemCatalogoId:item2,quantidade:1,desconto:0}});
+  const atual=await prisma.comanda.findUnique({where:{id:mista.id}});
+  const mixedArgs={...cancelArgs,id:mista.id,versao:atual.versaoRascunho,atualizadaEm:atual.updatedAt.toISOString(),itensAtivos:[m1.id,m2.id]};
+  await prisma.cargoPermissao.delete({where:{cargoId_permissaoId:{cargoId:cargos[1],permissaoId:cancelarPerm.id}}});
+  await assert.rejects(()=>cancelarComandaComumSemPagamento(mixedArgs),/CANCELAMENTO_SEM_PERMISSAO/);
+  await prisma.cargoPermissao.create({data:{cargoId:cargos[1],permissaoId:cancelarPerm.id}});
+  await assert.rejects(()=>cancelarComandaComumSemPagamento({...mixedArgs,itensAtivos:[m1.id]}),/RASCUNHO_DESATUALIZADO/);
+  assert.equal((await cancelarComandaComumSemPagamento(mixedArgs)).status,"CANCELADA");
+  assert.equal(await prisma.comandaItem.count({where:{comandaId:mista.id,status:"CANCELADO"}}),2);
+  assert.equal(await prisma.venda.count({where:{comandaId:mista.id}}),0);
+
 
  }finally{
   for(const [key,value] of Object.entries(originalFlags)){

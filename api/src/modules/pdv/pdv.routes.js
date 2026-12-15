@@ -40,5 +40,6 @@ router.patch("/comandas/:id/tutor", exigirPermissao("pdv.acessar"), controller.a
 router.post("/comandas/:id/itens", exigirPermissao("pdv.acessar"), controller.adicionarItemComanda);
 router.delete("/comandas/:id/itens/:itemId", exigirPermissao("pdv.acessar"), controller.cancelarItemComanda);
 router.post("/comandas/:id/fechar", exigirPermissao("pdv.acessar"), controller.fecharComanda);
+router.post("/comandas/:id/cancelar", exigirPermissao("pdv.cancelar_venda"), controller.cancelarComandaAberta);
 
 export default router;
