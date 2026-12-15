@@ -524,3 +524,20 @@
 .pdv-page .pdv-orders-cash-status>div{flex:1;display:grid;gap:3px}
 .pdv-page .pdv-orders-cash-status small{color:#64748b;font-size:11px}
 @media(max-width:620px){.pdv-page .pdv-history-heading,.pdv-page .pdv-cash-hero{flex-wrap:wrap;padding:14px}.pdv-page .pdv-history-heading h2,.pdv-page .pdv-cash-hero h2{font-size:18px}.pdv-page .pdv-cash-polish .pdv-cash-metrics{grid-template-columns:1fr}}
+
+/* Shared registration shortcuts — PDV. */
+.pdv-page .pdv-order-create-polish{padding:0;overflow:hidden}
+.pdv-page .pdv-order-create-polish .pdv-orders-side-head{border-radius:0;padding:14px 17px;font-size:15px}
+.pdv-page .pdv-registration-hint{display:flex;align-items:center;gap:10px;background:#f2efff;border:1px solid #e1dbf7;padding:11px;border-radius:10px;color:#5140ac}
+.pdv-page .pdv-registration-hint>div{display:grid;gap:4px;min-width:0}
+.pdv-page .pdv-registration-hint strong{color:#26324e;font-size:13px;overflow-wrap:anywhere}
+.pdv-page .pdv-registration-hint small{font-size:11px;color:#64748b}
+.pdv-page .pdv-registration-field{display:grid;gap:7px;min-width:0}
+.pdv-page .pdv-registration-field>label{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:#334155;flex-wrap:wrap}
+.pdv-page .pdv-registration-field>label small{font-size:10px;font-weight:500;color:#64748b;margin-left:auto}
+.pdv-page .pdv-registration-control{display:flex;align-items:center;gap:8px;min-width:0}
+.pdv-page .pdv-registration-control .form-control,.pdv-page .pdv-registration-control>strong{flex:1;min-width:0}
+.pdv-page .pdv-registration-add{width:42px;height:42px;min-width:42px;padding:0;display:inline-flex;align-items:center;justify-content:center;position:relative;border:1px solid #ddd4fa;background:#f2efff;color:#5140ac;border-radius:10px}
+.pdv-page .pdv-registration-add:hover:not(:disabled){background:#e9e2ff;border-color:#a99be2}
+.pdv-page .pdv-registration-plus{position:absolute;right:5px;top:5px;background:#f2efff;border-radius:4px}
+.pdv-page .pdv-registration-link{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:9px}
