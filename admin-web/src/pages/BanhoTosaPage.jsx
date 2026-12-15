@@ -20,6 +20,7 @@ import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 import ServiceCommandSelector,{useServiceCommandOptions} from "../components/ServiceCommandSelector.jsx";
+import GroomingCapacityModal from "../components/GroomingCapacityModal.jsx";
 
 const statusLabels = {
   AGUARDANDO: "Aguardando",
@@ -100,11 +101,12 @@ const blankFicha = {
 };
 
 export default function BanhoTosaPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission,selectedCompany,selectedOrganization } = useAuth();
   const qc = useQueryClient();
   const [tab, setTab] = useState("agenda");
   const [date, setDate] = useState(localDate());
   const [appointmentOpen, setAppointmentOpen] = useState(false);
+  const [capacityOpen,setCapacityOpen]=useState(false);
   const [appointmentForm, setAppointmentForm] = useState({ ...blankAppointment });
   const [detailId, setDetailId] = useState(null);
   const [checkinAppointment, setCheckinAppointment] = useState(null);
@@ -119,6 +121,10 @@ export default function BanhoTosaPage() {
 
   const canManage = hasPermission("banho_tosa.gerenciar");
   const canSchedule = hasPermission("agenda.gerenciar");
+  const canConfigure=hasPermission("organizacao.gerenciar");
+  const capacityQuery=useQuery({queryKey:["grooming-capacity",selectedOrganization?.id,selectedCompany?.id],enabled:Boolean(selectedCompany?.id),queryFn:async()=>(await api.get("/banho-tosa/capacidade")).data.dados,retry:false});
+  const capacity=capacityQuery.data?.config;
+  const ready=Boolean(capacity&&!capacityQuery.isError);
 
   const clientsQuery = useQuery({
     queryKey: ["grooming-clients"],
@@ -275,11 +281,13 @@ export default function BanhoTosaPage() {
           <p>Agenda, check-in, ficha técnica, produção em tempo real, pacotes e comanda integrados.</p>
         </div>
         <div className="pv-grooming-heading-actions"><button className="secondary-button" type="button" disabled={!canManage} onClick={()=>{setDirectForm({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});setError("");setDirectOpen(true);}}><Scissors size={17}/> Nova ordem de serviço</button>
-        <button className="primary-button" type="button" onClick={() => { setAppointmentForm({ ...blankAppointment, inicio: toDateTimeLocal(date, "09:00") }); setError(""); setAppointmentOpen(true); }} disabled={!canSchedule}>
+        <button className="primary-button" type="button" onClick={() => { setAppointmentForm({ ...blankAppointment, inicio: toDateTimeLocal(date, "09:00") }); setError(""); setAppointmentOpen(true); }} disabled={!canSchedule||!ready}>
           <Plus size={17} /> Novo agendamento
         </button></div>
       </section>
 
+      <section className="pv-cap-summary"><strong>Capacidade da agenda</strong>{ready?<><span>{capacity.equipe.filter(e=>capacityQuery.data.equipe.some(c=>c.id===e.id)).length} profissionais habilitados</span><span>{capacity.banheiras} banheiras</span><span>{capacity.mesas} mesas de tosa</span></>:<span>{capacityQuery.isFetching?"Consultando capacidade...":capacityQuery.isError?"Não foi possível consultar a capacidade.":"Configure a estrutura e equipe para liberar novos agendamentos."}</span>}{canConfigure&&<button className="primary-button" type="button" disabled={!capacityQuery.data||capacityQuery.isFetching} onClick={()=>setCapacityOpen(true)}>Configurar capacidade</button>}{capacityQuery.isError&&<button className="secondary-button" type="button" onClick={()=>capacityQuery.refetch()}>Tentar novamente</button>}</section>
+      {capacityOpen&&capacityQuery.data&&<GroomingCapacityModal key={selectedCompany?.id} data={capacityQuery.data} onClose={()=>setCapacityOpen(false)} onSaved={async()=>{await capacityQuery.refetch();setCapacityOpen(false);}}/>}
       <section className="grooming-summary-grid">
         <Summary icon={CalendarDays} label="Agendados" value={summaryQuery.data?.agendados || 0} />
         <Summary icon={Clock3} label="Aguardando" value={summaryQuery.data?.aguardando || 0} />
@@ -340,18 +348,18 @@ export default function BanhoTosaPage() {
         )}
       </section>
 
-      <Modal open={appointmentOpen} title="Novo agendamento" subtitle="Reserve o horário do pet e os serviços previstos." size="lg" onClose={() => setAppointmentOpen(false)} footer={<><button className="secondary-button" type="button" onClick={() => setAppointmentOpen(false)}>Cancelar</button><button className="primary-button" type="button" onClick={() => createAppointmentMutation.mutate()} disabled={createAppointmentMutation.isPending}>Salvar agendamento</button></>}>
+      <Modal open={appointmentOpen} title="Novo agendamento" subtitle="Reserve o horário do pet e os serviços previstos." size="lg" onClose={() => setAppointmentOpen(false)} footer={<><button className="secondary-button" type="button" onClick={() => setAppointmentOpen(false)}>Cancelar</button><button className="primary-button" type="button" onClick={() => createAppointmentMutation.mutate()} disabled={createAppointmentMutation.isPending||!ready}>Salvar agendamento</button></>}>
         {error ? <InlineNotice variant="error">{error}</InlineNotice> : null}
         <div className="form-grid form-grid--2">
           <FormField label="Tutor"><select value={appointmentForm.clienteId} onChange={(e) => setAppointmentForm((f) => ({ ...f, clienteId: e.target.value, petId: "" }))}><option value="">Selecione</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
           <FormField label="Pet"><select value={appointmentForm.petId} onChange={(e) => setAppointmentForm((f) => ({ ...f, petId: e.target.value }))}><option value="">Selecione</option>{pets.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
-          <FormField label="Profissional"><select value={appointmentForm.profissionalId} onChange={(e) => setAppointmentForm((f) => ({ ...f, profissionalId: e.target.value }))}><option value="">Sem profissional definido</option>{professionals.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.funcao?.nome ? ` — ${p.funcao.nome}` : ""}</option>)}</select></FormField>
+          <FormField label="Profissional"><select value={appointmentForm.profissionalId} onChange={(e) => setAppointmentForm((f) => ({ ...f, profissionalId: e.target.value }))}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map((p) => <option key={p.id} value={p.id}>{p.nome}{p.funcao?.nome ? ` — ${p.funcao.nome}` : ""}</option>)}</select></FormField>
           <FormField label="Data e hora"><input type="datetime-local" value={appointmentForm.inicio} onChange={(e) => setAppointmentForm((f) => ({ ...f, inicio: e.target.value }))} /></FormField>
           <FormField label="Origem"><select value={appointmentForm.origem} onChange={(e) => setAppointmentForm((f) => ({ ...f, origem: e.target.value }))}><option value="INTERNO">Interno</option><option value="BALCAO">Balcão</option><option value="WHATSAPP">WhatsApp</option><option value="TELEFONE">Telefone</option><option value="APP">App</option></select></FormField>
         </div>
         <div className="grooming-service-editor">
           <div className="section-title"><strong>Serviços</strong><button className="text-button" type="button" onClick={() => setAppointmentForm((f) => ({ ...f, itens: [...f.itens, { itemCatalogoId: "", quantidade: 1 }] }))}>+ Adicionar</button></div>
-          {appointmentForm.itens.map((line, index) => <div className="grooming-service-line" key={index}><select value={line.itemCatalogoId} onChange={(e) => setAppointmentForm((f) => ({ ...f, itens: f.itens.map((i, ix) => ix === index ? { ...i, itemCatalogoId: e.target.value } : i) }))}><option value="">Selecione o serviço</option>{services.map((s) => <option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</select><input type="number" min="1" step="1" value={line.quantidade} onChange={(e) => setAppointmentForm((f) => ({ ...f, itens: f.itens.map((i, ix) => ix === index ? { ...i, quantidade: e.target.value } : i) }))} /><button className="table-action" type="button" onClick={() => setAppointmentForm((f) => ({ ...f, itens: f.itens.filter((_, ix) => ix !== index) }))}>×</button></div>)}
+          {appointmentForm.itens.map((line, index) => <div className="grooming-service-line" key={index}><select value={line.itemCatalogoId} onChange={(e) => setAppointmentForm((f) => ({ ...f, itens: f.itens.map((i, ix) => ix === index ? { ...i, itemCatalogoId: e.target.value } : i) }))}><option value="">Selecione o serviço</option>{services.filter(s=>capacity?.servicos.some(c=>c.id===s.id)).map((s) => <option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</select><input type="number" min="1" step="1" value={line.quantidade} onChange={(e) => setAppointmentForm((f) => ({ ...f, itens: f.itens.map((i, ix) => ix === index ? { ...i, quantidade: e.target.value } : i) }))} /><button className="table-action" type="button" onClick={() => setAppointmentForm((f) => ({ ...f, itens: f.itens.filter((_, ix) => ix !== index) }))}>×</button></div>)}
         </div>
         <div className="form-grid form-grid--2">
           <FormField label="Observações do cliente"><textarea rows="3" value={appointmentForm.observacoesCliente} onChange={(e) => setAppointmentForm((f) => ({ ...f, observacoesCliente: e.target.value }))} /></FormField>
