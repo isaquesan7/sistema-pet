@@ -9,7 +9,7 @@ import prisma from "../src/config/prisma.js";
 import {atualizarItem} from "../src/modules/catalogo/catalogo.service.js";
 import {protegerUnidadeEstoque,travarUnidadesProdutos} from "../src/modules/catalogo/catalogo-unidade.service.js";
 import {criarEntrada} from "../src/modules/estoque/estoque.service.js";
-import {buscarCatalogo,salvarRascunho,listarRascunhos,simularComanda,conferirPreFechamento,planejarFechamento,reservarOperacoesFechamento,consultarReservaFechamento,cancelarReservaFechamento} from "../src/modules/pdv/pdv-unificado.service.js";
+import {buscarCatalogo,salvarRascunho,listarRascunhos,simularComanda,conferirPreFechamento,planejarFechamento,reservarOperacoesFechamento,consultarReservaFechamento,cancelarReservaFechamento,cancelarComandaUnificadaSemPagamento} from "../src/modules/pdv/pdv-unificado.service.js";
 import {conferenciaAlocacaoSchema,conferirAlocacaoFechamento,diagnosticarRecuperacaoFechamento,prepararExecucaoUnificada,consultarPreparacaoUnificada} from "../src/modules/pdv/pdv-unificado-preparacao.service.js";
 import {criarVendasFilhasSomenteSandbox} from "../src/modules/pdv/pdv-unificado-venda-sandbox.service.js";
 import {enfileirarAutorizacoesSomenteSandbox,reclamarOutboxSomenteSandbox,verificarExpiracaoOutboxSomenteSandbox,registrarEventoSomenteSandbox} from "../src/modules/pdv/pdv-unificado-autorizacao-sandbox.service.js";
@@ -211,6 +211,30 @@ test("cross-company saving respects prices, access, rollback and version",async(
  assert.equal(cancelledPrep.status,"INVALIDADA");
  await assert.rejects(()=>prepararExecucaoUnificada(prepArgs),/RESERVA_NAO_EDITAVEL/);
 
+ // Desistência definitiva: sem venda, inclusive com reserva/preparação.
+ await prisma.configuracaoOrganizacao.upsert({where:{organizacaoId:ids.org},update:{pdvUnificadoHabilitado:true},create:{organizacaoId:ids.org,pdvUnificadoHabilitado:true}});
+ const abandoned=await salvarRascunho(args);
+ const abandonArgs={...args,id:abandoned.id,versao:1,motivo:"Desistência do cliente",confirmouSemPagamento:true};
+ const reservedAbandoned=await reservarOperacoesFechamento(abandonArgs);
+ await prepararExecucaoUnificada({...abandonArgs,dados:proper});
+ await assert.rejects(()=>cancelarComandaUnificadaSemPagamento({...abandonArgs,confirmouSemPagamento:false}),/CANCELAMENTO_COMANDA_INVALIDO/);
+ await prisma.cargoPermissao.delete({where:{cargoId_permissaoId:{cargoId:cargo.id,permissaoId:cancelPermission.id}}});
+ await assert.rejects(()=>cancelarComandaUnificadaSemPagamento(abandonArgs),/CANCELAMENTO_SEM_PERMISSAO/);
+ await prisma.cargoPermissao.create({data:{cargoId:cargo.id,permissaoId:cancelPermission.id}});
+ await assert.rejects(()=>cancelarComandaUnificadaSemPagamento({...abandonArgs,versao:2}),/RASCUNHO_DESATUALIZADO/);
+ const resultAbandoned=await cancelarComandaUnificadaSemPagamento(abandonArgs);
+ assert.equal(resultAbandoned.status,"CANCELADA");
+ assert.equal((await cancelarComandaUnificadaSemPagamento(abandonArgs)).reutilizada,true);
+ assert.equal((await prisma.reservaFechamentoUnificado.findUnique({where:{id:reservedAbandoned.id}})).status,"CANCELADA");
+ assert.equal((await consultarPreparacaoUnificada(abandonArgs)).status,"INVALIDADA");
+ assert.equal(await prisma.comandaItem.count({where:{comandaId:abandoned.id,status:"ATIVO"}}),0);
+ assert.equal(await prisma.comandaItem.count({where:{comandaId:abandoned.id,status:"CANCELADO"}}),2);
+ assert.equal(await prisma.auditoria.count({where:{entidadeId:abandoned.id,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO"}}),1);
+ assert.equal((await listarRascunhos(args)).some(x=>x.id===abandoned.id),false);
+ assert.equal(await prisma.venda.count(),0);
+ assert.equal(await prisma.pagamento.count(),0);
+ const unreserved=await salvarRascunho(args);
+ assert.equal((await cancelarComandaUnificadaSemPagamento({...abandonArgs,id:unreserved.id})).status,"CANCELADA");
  const afterCancelled=await diagnosticarRecuperacaoFechamento(reservationArgs);
  assert(afterCancelled.operacoes.every(o=>o.diagnostico==="CANCELADA"));
  assert(cancelled.operacoes.every(x=>x.status==="CANCELADA"));
@@ -263,6 +287,7 @@ test("cross-company saving respects prices, access, rollback and version",async(
  await assert.rejects(()=>registrarRecebimentoManualSomenteSandbox({...declarationArgs,dados:wrongCash}),/CAIXA_DIVERGENTE/);
  await assert.rejects(()=>registrarRecebimentoManualSomenteSandbox({...declarationArgs,organizacaoId:ids.other,dados:declared}),/RASCUNHO_NAO_ENCONTRADO/);
  await assert.rejects(()=>cancelarReservaFechamento({...declarationArgs,motivo:"Reversão exige auditoria"}),/REGISTRO_MANUAL_EXIGE_REVERSAO/);
+ await assert.rejects(()=>cancelarComandaUnificadaSemPagamento({...declarationArgs,motivo:"Desistência do cliente",confirmouSemPagamento:true}),/CANCELAMENTO_COMANDA_COM_RECEBIMENTO/);
  assert.equal(await prisma.venda.count({where:{comandaId:declarationDraft.id}}),0);
  assert.equal(await prisma.pagamento.count(),0);
  assert.equal(await prisma.movimentacaoCaixa.count(),0);

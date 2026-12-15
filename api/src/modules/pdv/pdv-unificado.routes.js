@@ -3,7 +3,7 @@ import {Router} from "express";
 import {z} from "zod";
 import prisma from "../../config/prisma.js";
 import {conferenciaAlocacaoSchema,conferirAlocacaoFechamento,diagnosticarRecuperacaoFechamento,listarCaixasDisponiveisUnificados,prepararExecucaoUnificada,consultarPreparacaoUnificada} from "./pdv-unificado-preparacao.service.js";
-import {previewSchema,buscarCatalogo,simularComanda,salvarRascunho,listarRascunhos,listarEstornosUnificados,conferirPreFechamento,planejarFechamento,reservarOperacoesFechamento,consultarReservaFechamento,cancelarReservaFechamento} from "./pdv-unificado.service.js";
+import {previewSchema,buscarCatalogo,simularComanda,salvarRascunho,listarRascunhos,listarEstornosUnificados,conferirPreFechamento,planejarFechamento,reservarOperacoesFechamento,consultarReservaFechamento,cancelarReservaFechamento,cancelarComandaUnificadaSemPagamento} from "./pdv-unificado.service.js";
 import {autenticarUsuario,selecionarEmpresa,exigirModulo,exigirPermissao} from "../../middlewares/auth.middleware.js";
 import {consultarRecebiveisCartaoLeituraM57,listarComandasRecebiveisCartaoLeituraM57} from "./pdv-unificado-recebiveis-leitura.service.js";
 import {listarHistoricoRepasseCartaoM514,consultarConferenciaManualM515} from "./pdv-unificado-repasse-historico.service.js";
@@ -319,6 +319,7 @@ function erroRascunho(e,res,next){
  const errors={CLIENTE_NAO_ENCONTRADO:[404,"Cliente não encontrado."],EMPRESA_SEM_ACESSO:[403,"Acesso negado a uma das empresas."],PET_INVALIDO:[400,"Pet não pertence ao tutor."],ITEM_INVALIDO:[400,"Item inválido para a empresa."],PET_OBRIGATORIO:[400,"Selecione o pet para este serviço."],CLIENTE_OBRIGATORIO_SERVICO:[400,"Selecione o tutor e pet para este serviço."],QUANTIDADE_INVALIDA:[400,"Quantidade inválida: respeite gramas inteiros para produtos a granel."],TOTAL_GRANEL_ZERADO:[400,"A porção vendida não pode gerar total de R$ 0,00. Ajuste o peso ou o preço."],RASCUNHO_NAO_ENCONTRADO:[404,"Rascunho não encontrado."],RASCUNHO_BLOQUEADO:[409,"Rascunho não pode ser modificado."],RASCUNHO_DESATUALIZADO:[409,"A comanda foi alterada. Recarregue antes de salvar."],RASCUNHO_CLIENTE_IMUTAVEL:[409,"Não é permitido trocar o tutor deste rascunho."],RASCUNHO_RESERVADO:[409,"Comanda reservada para fechamento. Cancele a reserva antes de editar."],RESERVA_NAO_ENCONTRADA:[404,"Reserva não encontrada."],RESERVA_CANCELADA:[409,"Reserva cancelada. Atualize a comanda para gerar nova revisão."],RESERVA_NAO_EDITAVEL:[409,"Reserva não pode ser modificada."],PREPARACAO_INVALIDADA:[409,"A preparação foi invalidada com o cancelamento da reserva."],PREPARACAO_DIVERGENTE:[409,"Já existe uma preparação diferente para esta reserva. Não altere a alocação sem nova revisão."],RESERVA_PLANO_DIVERGENTE:[409,"Valores e itens da reserva divergem do plano atualizado."],ALOCACAO_COM_PENDENCIAS:[409,"Revise os caixas e valores alocados antes de preparar a execução."],CANCELAMENTO_SEM_PERMISSAO:[403,"O cancelamento exige permissão em todas as empresas participantes."],PRE_FECHAMENTO_COM_PENDENCIAS:[409,"Existem pendências na comanda. Revise antes de reservar."]};
  if(e.code==="P2002")return res.status(409).json({success:false,message:"Esta reserva já existe. Recarregue a comanda."});
  if(e.code==="P2034")return res.status(409).json({success:false,message:"Conflito simultâneo. Recarregue e tente novamente."});
+ Object.assign(errors,{CANCELAMENTO_COMANDA_INVALIDO:[400,"Informe o motivo e confirme que nenhum pagamento foi recebido."],CANCELAMENTO_COMANDA_COM_RECEBIMENTO:[409,"Existe venda, recebimento ou intenção de pagamento vinculada. Não cancele por desistência; solicite revisão."],CANCELAMENTO_COMANDA_VINCULADA:[409,"Comanda vinculada a atendimento, ordem de serviço ou orçamento. Solicite revisão do vínculo antes de cancelar."]});
  const result=errors[e.message];return result?res.status(result[0]).json({success:false,message:result[1]}):next(e);
 }
 r.get("/rascunhos",async(req,res,next)=>{try{
@@ -384,6 +385,13 @@ r.post("/rascunhos/:id/cancelar-reserva",exigirPermissao("pdv.cancelar_venda"),a
  if(!dados.success)return res.status(400).json({success:false,message:"Versão ou motivo inválido."});
  const reserva=await cancelarReservaFechamento({organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,id:req.params.id,...dados.data});
  return res.json({success:true,dados:reserva});
+}catch(e){erroRascunho(e,res,next);}});
+r.post("/rascunhos/:id/cancelar-comanda",exigirPermissao("pdv.cancelar_venda"),async(req,res,next)=>{try{
+ if(!req.organizacao.configuracao?.pdvUnificadoHabilitado)return res.status(403).json({success:false,message:"PDV unificado desativado."});
+ const dados=z.object({versao:z.number().int().positive(),motivo:z.string().trim().min(5).max(250),confirmouSemPagamento:z.literal(true)}).strict().safeParse(req.body);
+ if(!dados.success)return res.status(400).json({success:false,message:"Informe o motivo e confirme que nenhum pagamento foi recebido."});
+ const result=await cancelarComandaUnificadaSemPagamento({organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,id:req.params.id,...dados.data});
+ return res.set("Cache-Control","no-store").json({success:true,dados:result});
 }catch(e){erroRascunho(e,res,next);}});
 /** Pré-conferência e diagnóstico permanecem sem efeitos financeiros. */
 r.post("/rascunhos/:id/conferencia-alocacao",async(req,res,next)=>{try{

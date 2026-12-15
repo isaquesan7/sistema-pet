@@ -278,3 +278,51 @@ export async function cancelarReservaFechamento({organizacaoId,usuarioId,empresa
   return normalizarReserva(result,false);
  },{isolationLevel:"Serializable",maxWait:5000,timeout:15000});
 }
+
+/** Desistência antes de qualquer recebimento. Não é estorno e não apaga
+ * itens, auditoria nem reservas. Mesmo lock do fechamento manual. */
+export async function cancelarComandaUnificadaSemPagamento({organizacaoId,usuarioId,empresaId,id,versao,motivo,confirmouSemPagamento}){
+ const reason=typeof motivo==="string"?motivo.trim():"";
+ if(confirmouSemPagamento!==true||!Number.isSafeInteger(versao)||versao<1||reason.length<5||reason.length>250)
+  throw Error("CANCELAMENTO_COMANDA_INVALIDO");
+ return prisma.$transaction(async tx=>{
+  const config=await tx.configuracaoOrganizacao.findUnique({where:{organizacaoId},select:{pdvUnificadoHabilitado:true}});
+  if(!config?.pdvUnificadoHabilitado)throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+  const draft=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado:true},select:{
+   id:true,numero:true,status:true,versaoRascunho:true,empresaOrigemId:true,
+   itens:{select:{empresaId:true,status:true}},vendas:{select:{id:true}},
+   atendimentosClinicos:{select:{id:true},take:1},ordensBanhoTosa:{select:{id:true},take:1},
+   conversaoOrcamentoPdv:{select:{id:true}},
+   reservasFechamento:{select:{id:true,status:true,operacoes:{select:{
+    empresaId:true,status:true,vendaId:true,intencoesAutorizacao:{select:{id:true},take:1},recebimentosManuais:{select:{id:true},take:1}
+   }},recebimentoManual:{select:{id:true}},estornoManual:{select:{id:true}}}}
+  }});
+  if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
+  if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
+  const empresas=new Set([empresaId,draft.empresaOrigemId,...draft.itens.map(i=>i.empresaId),...draft.reservasFechamento.flatMap(r=>r.operacoes.map(o=>o.empresaId))].filter(Boolean));
+  const permitidos=new Set((await empresasAutorizadas({organizacaoId,usuarioId,empresaId},tx)).map(e=>e.id));
+  const canceladores=await empresasComPermissao({organizacaoId,usuarioId,codigo:"pdv.cancelar_venda"},tx);
+  if([...empresas].some(e=>!permitidos.has(e)||!canceladores.has(e)))throw Error("CANCELAMENTO_SEM_PERMISSAO");
+  if(draft.vendas.length||draft.itens.some(i=>i.status==="FATURADO")||draft.reservasFechamento.some(r=>r.recebimentoManual||r.estornoManual||r.operacoes.some(o=>o.vendaId||!["RESERVADA","CANCELADA"].includes(o.status)||o.intencoesAutorizacao.length||o.recebimentosManuais.length)))
+   throw Error("CANCELAMENTO_COMANDA_COM_RECEBIMENTO");
+  if(draft.atendimentosClinicos.length||draft.ordensBanhoTosa.length||draft.conversaoOrcamentoPdv)
+   throw Error("CANCELAMENTO_COMANDA_VINCULADA");
+  if(draft.status==="CANCELADA"){
+   const previous=await tx.auditoria.findFirst({where:{organizacaoId,entidade:"Comanda",entidadeId:id,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO"},select:{id:true}});
+   if(previous)return {id,numero:draft.numero,status:"CANCELADA",reutilizada:true};
+  }
+  if(draft.status!=="ABERTA")throw Error("RASCUNHO_BLOQUEADO");
+  const now=new Date(),reservas=draft.reservasFechamento.filter(r=>r.status==="RESERVADA").map(r=>r.id);
+  if(reservas.length){
+   await tx.criacaoPreparacaoUnificada.updateMany({where:{reservaId:{in:reservas},status:"PREPARADA"},data:{status:"INVALIDADA",invalidadaEm:now}});
+   await tx.reservaOperacaoUnificada.updateMany({where:{reservaId:{in:reservas},status:"RESERVADA"},data:{status:"CANCELADA"}});
+   await tx.reservaFechamentoUnificado.updateMany({where:{id:{in:reservas},status:"RESERVADA"},data:{status:"CANCELADA",canceladaEm:now,motivoCancelamento:reason,canceladoPorId:usuarioId}});
+  }
+  await tx.comandaItem.updateMany({where:{comandaId:id,status:"ATIVO"},data:{status:"CANCELADO"}});
+  const updated=await tx.comanda.updateMany({where:{id,organizacaoId,status:"ABERTA",versaoRascunho:versao},data:{status:"CANCELADA",fechadaEm:now}});
+  if(updated.count!==1)throw Error("RASCUNHO_DESATUALIZADO");
+  await tx.auditoria.create({data:{organizacaoId,empresaId,usuarioId,acao:"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO",entidade:"Comanda",entidadeId:id,dadosAnteriores:{status:"ABERTA",versao},dadosNovos:{status:"CANCELADA",motivo:reason,confirmouSemPagamento:true,empresas:[...empresas],reservasCanceladas:reservas}}});
+  return {id,numero:draft.numero,status:"CANCELADA",reutilizada:false};
+ },{isolationLevel:"Serializable",maxWait:5000,timeout:15000});
+}

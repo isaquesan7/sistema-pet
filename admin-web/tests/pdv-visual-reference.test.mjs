@@ -154,7 +154,7 @@ test("finalização exige confirmação explícita e confere snapshot ordenado",
 });
 
 test("refinamento visual da revisão exibe tutor, pets, empresas e itens sem ações de edição",()=>{
- const review=page.slice(page.indexOf('<Modal open={Boolean(reviewedCommand)'),page.indexOf('{modalCheckout&&<UnifiedCommandCheckoutModal'));
+ const review=page.slice(page.indexOf('<Modal open={Boolean(reviewedCommand)'),page.indexOf('<Modal open={Boolean(resumeOrder)}'));
  for(const marker of ["pdv-review-hero","pdv-review-metrics","reviewPets.join","reviewItems.map","reviewCompanyTotals.entries","formatCurrency(reviewTotal)","Voltar e editar","Ir para pagamento"])assert.ok(review.includes(marker),marker);
  assert.doesNotMatch(review,/<input|<select|addCommandItemMutation|removeCommandItemMutation/);
  assert.match(css,/\.pdv-review-totals \.pdv-modal-total/);
@@ -227,4 +227,14 @@ test("caixa mantém ações existentes com hierarquia e ícones próprios",()=>{
  assert.match(page,/setCashModal\("SUPPLY"\)/);
  assert.match(page,/setCashModal\("WITHDRAW"\)/);
  assert.match(page,/setCashModal\("CLOSE"\)/);
+});
+
+test("cancelamento por desistência na retomada exige confirmação e não chama estorno",()=>{
+ assert.ok(page.includes("Cancelar comanda por desistência"));
+ assert.ok(page.includes("confirmouSemPagamento:true"));
+ assert.ok(page.includes("/cancelar-comanda"));
+ const mutation=page.slice(page.indexOf("const cancelUnpaidMutation="),page.indexOf("const cancelSaleMutation ="));
+ assert.doesNotMatch(mutation,/estornar-manual|fechar-manual/);
+ assert.ok(mutation.includes("retry:false"));
+ assert.ok(mutation.includes("cancelUnpaidLock.current"));
 });
