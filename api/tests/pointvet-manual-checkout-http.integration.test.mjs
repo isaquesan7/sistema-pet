@@ -495,7 +495,7 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
   .some(x=>x.comanda?.id===legacy.id),true);
 
  // Issue #42: real HTTP clinic + grooming + PDV visit; never use production.
- await prisma.moduloOrganizacao.createMany({data:["CONSULTORIO","BANHO_TOSA","AGENDA"].map(modulo=>({organizacaoId:org,modulo,contratado:true,habilitado:true})),skipDuplicates:true});
+ await prisma.moduloOrganizacao.createMany({data:["CONSULTORIO","BANHO_TOSA"].map(modulo=>({organizacaoId:org,modulo,contratado:true,habilitado:true})),skipDuplicates:true});
  for(const [codigo,cargoId] of [["consultorio.prontuario",roleStore.id],["banho_tosa.gerenciar",roleService.id],["agenda.gerenciar",roleService.id]]){
   const perm=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});
   await prisma.cargoPermissao.createMany({data:[{cargoId,permissaoId:perm.id}],skipDuplicates:true});

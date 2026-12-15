@@ -29,3 +29,9 @@ test("comanda encerrada, parcial, em checkout ou com venda anterior não recebe 
   for(const comanda of [{status:"FECHADA"},{status:"CANCELADA"},{status:"PARCIALMENTE_FECHADA"},{rascunhoUnificado:true},{vendas:[{id:"v"}]}])
     await assert.rejects(validarComandaServico(fixture({comanda}),args),/COMANDA_VINCULO_INDISPONIVEL/);
 });
+
+test("vínculos operacionais sem itens também exigem autorização de todos os CNPJs",async()=>{
+ const comanda={empresaOrigemId:"A",itens:[],atendimentosClinicos:[{empresaId:"C"}]};
+ await assert.rejects(validarComandaServico(fixture({comanda,ids:["A","B"]}),args),/COMANDA_VINCULO_SEM_ACESSO/);
+ assert.equal((await validarComandaServico(fixture({comanda,ids:["A","B","C"]}),args)).id,"c");
+});
