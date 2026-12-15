@@ -1,8 +1,9 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Edit3,
   Eye,
   Gift,
@@ -131,6 +132,44 @@ function isExpiringSoon(pack) {
   const end = new Date(pack.fimValidade).getTime();
   const now = Date.now();
   return end >= now && end <= now + 7 * 86400000;
+}
+
+// Keep model selection inside the dialog instead of invoking a native browser
+// select popup (which can cover the viewport). Values are captured by ID.
+function PackageModelPicker({ models, selectedId, onSelect }) {
+  const [expanded, setExpanded] = useState(false);
+  const trigger = useRef(null);
+  const activeModels = models.filter(model => model.ativo);
+  const selected = activeModels.find(model => model.id === selectedId);
+  function choose(id) {
+    onSelect(id);
+    setExpanded(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return (
+    <div className="form-field">
+      <span className="form-field__label" id="package-model-picker-label">Modelo de pacote</span>
+      <button ref={trigger} type="button" className="form-control" aria-expanded={expanded} aria-controls="package-model-options"
+        aria-labelledby="package-model-picker-label package-model-picker-value"
+        disabled={!activeModels.length} onClick={() => setExpanded(value => !value)}
+        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, textAlign: "left", cursor: activeModels.length ? "pointer" : "default" }}>
+        <span id="package-model-picker-value">{selected ? selected.nome + " · " + formatCurrency(selected.valorPacote) : activeModels.length ? "Selecione um modelo..." : "Nenhum modelo ativo disponível"}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div id="package-model-options" hidden={!expanded} role="group" aria-label="Modelos de pacote disponíveis"
+        onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setExpanded(false); trigger.current?.focus({ preventScroll: true }); } }}
+        style={{ maxHeight: 220, overflowY: "auto", overscrollBehavior: "contain", padding: 4, border: "1px solid var(--border, #dbe1ed)", borderRadius: 10 }}>
+        {activeModels.map(model => (
+          <button key={model.id} type="button" className={model.id === selectedId ? "primary-button" : "ghost-button"}
+            aria-pressed={model.id === selectedId} data-model-id={model.id}
+            style={{ display: "flex", justifyContent: "space-between", gap: 12, width: "100%", textAlign: "left", whiteSpace: "normal", marginBottom: 4 }}
+            onClick={() => choose(model.id)}>
+            <span>{model.nome}</span><strong>{formatCurrency(model.valorPacote)}</strong>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ItemEditor({ items, catalog, onChange }) {
@@ -422,12 +461,14 @@ export default function PackagesPage() {
   }
 
   function selectModelForSale(modelId) {
-    const model = models.find((item) => item.id === modelId);
+    const model = models.find((item) => item.id === modelId && item.ativo);
+    if (!model) return;
+    setSaleError("");
     setSaleForm((current) => ({
       ...current,
       modeloId,
       nome: "",
-      valorPacote: model?.valorPacote ? String(model.valorPacote) : "",
+      valorPacote: model.valorPacote == null ? "" : String(model.valorPacote),
       fimValidade: "",
     }));
   }
@@ -442,7 +483,7 @@ export default function PackagesPage() {
     if (!saleForm.inicioValidade) return setSaleError("Informe a data inicial.");
 
     if (saleForm.modo === "MODELO") {
-      if (!saleForm.modeloId) return setSaleError("Selecione um modelo de pacote.");
+      if (!models.some(model => model.id === saleForm.modeloId && model.ativo)) return setSaleError("Selecione um modelo de pacote ativo.");
       saleMutation.mutate({
         modeloId: saleForm.modeloId,
         clienteId: saleForm.clienteId,
@@ -755,19 +796,19 @@ export default function PackagesPage() {
             <div className="form-section__heading"><strong>Identificação</strong><span>Nome, tipo e disponibilidade do pacote.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Nome" className="form-field--wide">
-                <input className="form-control" value={modelForm.nome} onChange={(e) => setModelForm((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex.: Pacote Mensal 4 Banhos" />
+                <input className="form-control" value={modelForm.nome} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, nome: value })); }} placeholder="Ex.: Pacote Mensal 4 Banhos" />
               </FormField>
               <FormField label="Tipo">
-                <select className="form-control" value={modelForm.tipo} onChange={(e) => setModelForm((f) => ({ ...f, tipo: e.target.value }))}>
+                <select className="form-control" value={modelForm.tipo} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, tipo: value })); }}>
                   <option value="FIXO">Fixo</option>
                   <option value="TEMPORARIO">Temporário</option>
                 </select>
               </FormField>
               <FormField label="Valor do pacote">
-                <input className="form-control" type="number" min="0.01" step="0.01" value={modelForm.valorPacote} onChange={(e) => setModelForm((f) => ({ ...f, valorPacote: e.target.value }))} />
+                <input className="form-control" type="number" min="0.01" step="0.01" value={modelForm.valorPacote} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, valorPacote: value })); }} />
               </FormField>
               <FormField label="Descrição" className="form-field--wide">
-                <textarea className="form-control form-control--textarea" value={modelForm.descricao} onChange={(e) => setModelForm((f) => ({ ...f, descricao: e.target.value }))} />
+                <textarea className="form-control form-control--textarea" value={modelForm.descricao} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, descricao: value })); }} />
               </FormField>
             </div>
           </div>
@@ -776,22 +817,22 @@ export default function PackagesPage() {
             <div className="form-section__heading"><strong>Vigência e validade</strong><span>Controle quando o modelo pode ser vendido e por quanto tempo o cliente poderá utilizar os créditos.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Validade após compra" hint="Quantidade de dias. Deixe vazio para não calcular vencimento automaticamente.">
-                <input className="form-control" type="number" min="1" value={modelForm.validadeDias} onChange={(e) => setModelForm((f) => ({ ...f, validadeDias: e.target.value }))} />
+                <input className="form-control" type="number" min="1" value={modelForm.validadeDias} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, validadeDias: value })); }} />
               </FormField>
               <FormField label="Início da oferta">
-                <input className="form-control" type="date" value={modelForm.inicioVigencia} onChange={(e) => setModelForm((f) => ({ ...f, inicioVigencia: e.target.value }))} />
+                <input className="form-control" type="date" value={modelForm.inicioVigencia} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, inicioVigencia: value })); }} />
               </FormField>
               <FormField label="Fim da oferta">
-                <input className="form-control" type="date" value={modelForm.fimVigencia} onChange={(e) => setModelForm((f) => ({ ...f, fimVigencia: e.target.value }))} />
+                <input className="form-control" type="date" value={modelForm.fimVigencia} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, fimVigencia: value })); }} />
               </FormField>
             </div>
             <div className="toggle-grid">
               <label className="check-card">
-                <input type="checkbox" checked={modelForm.visivelPortal} onChange={(e) => setModelForm((f) => ({ ...f, visivelPortal: e.target.checked }))} />
+                <input type="checkbox" checked={modelForm.visivelPortal} onChange={(e) => { const value = e.currentTarget.checked; setModelForm((f) => ({ ...f, visivelPortal: value })); }} />
                 <span><strong>Visível no portal</strong><small>Prepara o pacote para futura contratação pelo cliente.</small></span>
               </label>
               <label className="check-card">
-                <input type="checkbox" checked={modelForm.ativo} onChange={(e) => setModelForm((f) => ({ ...f, ativo: e.target.checked }))} />
+                <input type="checkbox" checked={modelForm.ativo} onChange={(e) => { const value = e.currentTarget.checked; setModelForm((f) => ({ ...f, ativo: value })); }} />
                 <span><strong>Modelo ativo</strong><small>Permite novas vendas enquanto estiver ativo e vigente.</small></span>
               </label>
             </div>
@@ -837,7 +878,7 @@ export default function PackagesPage() {
             <div className="form-section__heading"><strong>Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Cliente">
-                <select className="form-control" value={saleForm.clienteId} onChange={(e) => setSaleForm((f) => ({ ...f, clienteId: e.target.value, petId: "" }))}>
+                <select className="form-control" value={saleForm.clienteId} onChange={(e) => { const value = e.currentTarget.value; setSaleForm((f) => ({ ...f, clienteId: value, petId: "" })); }}>
                   <option value="">Selecione...</option>
                   {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
                 </select>
@@ -854,14 +895,7 @@ export default function PackagesPage() {
           {saleForm.modo === "MODELO" ? (
             <div className="form-section">
               <div className="form-section__heading"><strong>Modelo</strong><span>Os créditos serão copiados do modelo escolhido.</span></div>
-              <FormField label="Modelo de pacote">
-                <select className="form-control" value={saleForm.modeloId} onChange={(e) => selectModelForSale(e.target.value)}>
-                  <option value="">Selecione...</option>
-                  {models.filter((model) => model.ativo).map((model) => (
-                    <option key={model.id} value={model.id}>{model.nome} · {formatCurrency(model.valorPacote)}</option>
-                  ))}
-                </select>
-              </FormField>
+              <PackageModelPicker models={models} selectedId={saleForm.modeloId} onSelect={selectModelForSale} />
               {selectedSaleModel ? (
                 <div className="package-model-preview">
                   <div className="package-model-preview__head">
@@ -1005,7 +1039,7 @@ export default function PackagesPage() {
         <form id="package-consume-form" className="form-stack" onSubmit={submitConsume}>
           <InlineNotice tone="error">{consumeError}</InlineNotice>
           <FormField label="Crédito / Item">
-            <select className="form-control" value={consumeForm.itemId} onChange={(e) => setConsumeForm((f) => ({ ...f, itemId: e.target.value, quantidade: "1" }))}>
+            <select className="form-control" value={consumeForm.itemId} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, itemId: value, quantidade: "1" })); }}>
               <option value="">Selecione...</option>
               {(consumePackage?.itens || []).map((item) => {
                 const remaining = Math.max(0, n(item.quantidadeTotal) - n(item.quantidadeConsumida));
@@ -1015,17 +1049,17 @@ export default function PackagesPage() {
           </FormField>
           <div className="form-grid form-grid--2">
             <FormField label="Quantidade" hint={`Saldo disponível: ${consumeRemaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}`}>
-              <input className="form-control" type="number" min={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} max={consumeRemaining || undefined} step={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} value={consumeForm.quantidade} onChange={(e) => setConsumeForm((f) => ({ ...f, quantidade: e.target.value }))} />
+              <input className="form-control" type="number" min={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} max={consumeRemaining || undefined} step={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} value={consumeForm.quantidade} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, quantidade: value })); }} />
             </FormField>
             <FormField label="Pet">
-              <select className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => setConsumeForm((f) => ({ ...f, petId: e.target.value }))}>
+              <select className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, petId: value })); }}>
                 <option value="">Não informar</option>
                 {consumePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
               </select>
             </FormField>
           </div>
           <FormField label="Observação">
-            <textarea className="form-control form-control--textarea" value={consumeForm.observacao} onChange={(e) => setConsumeForm((f) => ({ ...f, observacao: e.target.value }))} placeholder="Ex.: Banho utilizado no atendimento de hoje." />
+            <textarea className="form-control form-control--textarea" value={consumeForm.observacao} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, observacao: value })); }} placeholder="Ex.: Banho utilizado no atendimento de hoje." />
           </FormField>
         </form>
       </Modal>
