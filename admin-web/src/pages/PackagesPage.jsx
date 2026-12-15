@@ -116,13 +116,16 @@ function totalNormal(model) {
   );
 }
 
+function availableCredit(item){return Math.max(0,n(item.saldoDisponivel ?? (n(item.quantidadeTotal)-n(item.quantidadeConsumida)-n(item.quantidadeReservada))));}
+
 function packageProgress(pack) {
   const total = (pack?.itens || []).reduce((sum, item) => sum + n(item.quantidadeTotal), 0);
   const consumed = (pack?.itens || []).reduce((sum, item) => sum + n(item.quantidadeConsumida), 0);
   return {
     total,
     consumed,
-    remaining: Math.max(0, total - consumed),
+    remaining: (pack?.itens||[]).reduce((sum,item)=>sum+availableCredit(item),0),
+    reserved: (pack?.itens||[]).reduce((sum,item)=>sum+n(item.quantidadeReservada),0),
     percent: total > 0 ? Math.min(100, (consumed / total) * 100) : 0,
   };
 }
@@ -525,7 +528,7 @@ export default function PackagesPage() {
 
   function openConsume(pack) {
     const firstWithBalance = (pack.itens || []).find(
-      (item) => n(item.quantidadeConsumida) < n(item.quantidadeTotal)
+      (item) => availableCredit(item)>0
     );
     setConsumePackage(pack);
     setConsumeForm({
@@ -542,7 +545,7 @@ export default function PackagesPage() {
   const consumePets = (consumeClient?.pets || []).filter(pet=>!consumePackage?.pet?.id||pet.id===consumePackage.pet.id);
   const consumeItem = consumePackage?.itens?.find((item) => item.id === consumeForm.itemId);
   const consumeRemaining = consumeItem
-    ? Math.max(0, n(consumeItem.quantidadeTotal) - n(consumeItem.quantidadeConsumida))
+    ? availableCredit(consumeItem)
     : 0;
 
   function submitConsume(event) {
@@ -991,10 +994,10 @@ export default function PackagesPage() {
                     <article className="package-detail-item" key={item.id}>
                       <div className="package-detail-item__top">
                         <div><strong>{item.itemCatalogo?.nome}</strong><span>{item.itemCatalogo?.tipo === "PRODUTO" ? "Produto" : "Serviço"}</span></div>
-                        <strong>{Math.max(0, total - consumed).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} restantes</strong>
+                        <strong>{availableCredit(item).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} disponíveis</strong>
                       </div>
                       <span className="package-progress package-progress--wide"><i style={{ width: `${percent}%` }} /></span>
-                      <small>{consumed.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} consumidos de {total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</small>
+                      <small>{consumed.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} consumidos de {total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} · {n(item.quantidadeReservada)} reservado(s)</small>
                     </article>
                   );
                 })}
@@ -1042,7 +1045,7 @@ export default function PackagesPage() {
             <select className="form-control" value={consumeForm.itemId} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, itemId: value, quantidade: "1" })); }}>
               <option value="">Selecione...</option>
               {(consumePackage?.itens || []).map((item) => {
-                const remaining = Math.max(0, n(item.quantidadeTotal) - n(item.quantidadeConsumida));
+                const remaining = availableCredit(item);
                 return <option key={item.id} value={item.id} disabled={remaining <= 0}>{item.itemCatalogo?.nome} · saldo {remaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</option>;
               })}
             </select>

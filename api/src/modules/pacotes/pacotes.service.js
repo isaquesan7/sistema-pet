@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import {lockPacote,lockPacotePorItem} from "./pacote-lock.js";
+import {quantidadeReservada,comSaldoDisponivel} from "./pacote-reserva.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 
 function data(valor) {
@@ -197,7 +198,7 @@ const pacoteClienteInclude = {
 export async function listarPacotesCliente({ organizacaoId, empresaId, clienteId, status }) {
   await expirarPacotesVencidos(organizacaoId, empresaId);
 
-  return prisma.pacoteCliente.findMany({
+  const pacotes=await prisma.pacoteCliente.findMany({
     where: {
       organizacaoId,
       empresaId,
@@ -207,6 +208,7 @@ export async function listarPacotesCliente({ organizacaoId, empresaId, clienteId
     orderBy: { createdAt: "desc" },
     include: pacoteClienteInclude,
   });
+  return Promise.all(pacotes.map(async p=>({...p,itens:await Promise.all(p.itens.map(i=>comSaldoDisponivel(prisma,i)))})));
 }
 
 export async function buscarPacoteCliente({ organizacaoId, empresaId, id }) {
@@ -240,7 +242,7 @@ export async function buscarPacoteCliente({ organizacaoId, empresaId, id }) {
   });
 
   if (!pacote) throw new Error("PACOTE_NAO_ENCONTRADO");
-  return pacote;
+  return {...pacote,itens:await Promise.all(pacote.itens.map(i=>comSaldoDisponivel(prisma,i)))};
 }
 
 async function validarClientePet(organizacaoId, clienteId, petId) {
@@ -378,7 +380,7 @@ export async function consumir({ organizacaoId, empresaId, usuarioId, pacoteItem
     const total = Number(item.quantidadeTotal);
     const consumido = Number(item.quantidadeConsumida);
     const quantidade = Number(dados.quantidade);
-    if (consumido + quantidade > total) throw new Error("SALDO_PACOTE_INSUFICIENTE");
+    if (consumido + quantidade + await quantidadeReservada(tx,item.id) > total) throw new Error("SALDO_PACOTE_INSUFICIENTE");
 
     if(item.pacoteCliente.petId&&dados.petId&&item.pacoteCliente.petId!==dados.petId)throw Error("PET_NAO_ENCONTRADO");
     if (!Number.isFinite(quantidade)||quantidade<=0)throw Error("QUANTIDADE_INVALIDA");
@@ -439,6 +441,8 @@ export async function cancelarPacoteCliente({ organizacaoId, empresaId, id }) {
 
   if (!pacote) throw new Error("PACOTE_NAO_ENCONTRADO");
   if (pacote.status !== "ATIVO") throw new Error("PACOTE_NAO_ATIVO");
+  const creditos=await tx.pacoteClienteItem.findMany({where:{pacoteClienteId:id},select:{id:true}});
+  for(const credito of creditos)if(await quantidadeReservada(tx,credito.id)>0)throw Error("PACOTE_COM_RESERVAS");
 
   return tx.pacoteCliente.update({
     where: { id },

@@ -21,7 +21,7 @@ export const agendamentoSchema = z.object({
   status: z.enum(["AGUARDANDO_PAGAMENTO", "PENDENTE", "CONFIRMADO"]).optional(),
   observacoesCliente: z.string().trim().optional().nullable(),
   observacoesInternas: z.string().trim().optional().nullable(),
-  itens: z.array(itemServicoSchema.omit({ pacoteClienteItemId: true })).min(1),
+  itens: z.array(itemServicoSchema).min(1),
 });
 
 export const agendamentoAtualizarSchema = z.object({
@@ -31,7 +31,7 @@ export const agendamentoAtualizarSchema = z.object({
   status: z.enum(["AGUARDANDO_PAGAMENTO", "PENDENTE", "CONFIRMADO", "CANCELADO", "FALTOU"]).optional(),
   observacoesCliente: z.string().trim().optional().nullable(),
   observacoesInternas: z.string().trim().optional().nullable(),
-  itens: z.array(itemServicoSchema.omit({ pacoteClienteItemId: true })).min(1).optional(),
+  itens: z.array(itemServicoSchema).min(1).optional(),
 });
 
 export const ordemDiretaSchema = z.object({

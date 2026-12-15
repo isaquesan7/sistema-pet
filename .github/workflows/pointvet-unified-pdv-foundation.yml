@@ -580,7 +580,7 @@ jobs:
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
-    # Proves main baseline (22) -> PR candidate (48) on disposable PostgreSQL 18.
+    # Proves main baseline (22) -> PR candidate (49) on disposable PostgreSQL 18.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -612,6 +612,6 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 26 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 27 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh

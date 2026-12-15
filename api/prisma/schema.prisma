@@ -2391,6 +2391,7 @@ model PacoteClienteItem {
 
   consumos ConsumoPacote[]
   ordemBanhoTosaItens OrdemServicoBanhoTosaItem[]
+  agendamentoBanhoTosaItens AgendamentoBanhoTosaItem[]
 
   @@unique([pacoteClienteId, itemCatalogoId])
   @@index([itemCatalogoId])
@@ -2488,6 +2489,7 @@ model AgendamentoBanhoTosaItem {
   id             String @id @default(cuid())
   agendamentoId  String
   itemCatalogoId String
+  pacoteClienteItemId String?
 
   quantidade    Decimal @default(1) @db.Decimal(12, 3)
   valorUnitario Decimal @db.Decimal(12, 2)
@@ -2495,8 +2497,11 @@ model AgendamentoBanhoTosaItem {
   agendamento AgendamentoBanhoTosa @relation(fields: [agendamentoId], references: [id], onDelete: Cascade)
   itemCatalogo ItemCatalogo        @relation(fields: [itemCatalogoId], references: [id], onDelete: Restrict)
 
+  pacoteClienteItem PacoteClienteItem? @relation(fields: [pacoteClienteItemId], references: [id], onDelete: Restrict)
+
   @@unique([agendamentoId, itemCatalogoId])
   @@index([itemCatalogoId])
+  @@index([pacoteClienteItemId])
   @@map("agendamento_banho_tosa_itens")
 }
 
@@ -2550,6 +2555,7 @@ model OrdemServicoBanhoTosaItem {
   quantidade    Decimal @default(1) @db.Decimal(12, 3)
   valorUnitario Decimal @db.Decimal(12, 2)
   viaPacote     Boolean @default(false)
+  creditoPendente Boolean @default(false)
 
   createdAt DateTime @default(now())
 

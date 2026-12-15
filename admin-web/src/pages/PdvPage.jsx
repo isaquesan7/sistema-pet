@@ -506,6 +506,8 @@ export default function PdvPage() {
     queryClient.invalidateQueries({ queryKey: ["pdv-items"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-pending-packages"] });
     queryClient.invalidateQueries({ queryKey: ["client-packages"] });
+    queryClient.invalidateQueries({ queryKey: ["client-package-detail"] });
+    queryClient.invalidateQueries({ queryKey: ["grooming-credits"] });
   }
 
   const saleMutation = useMutation({
