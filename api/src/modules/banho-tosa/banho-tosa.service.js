@@ -1,6 +1,7 @@
 import prisma from "../../config/prisma.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {lockPacotePorItem} from "../pacotes/pacote-lock.js";
+import {travarPacotesDeCreditos, quantidadeReservada, comSaldoDisponivel, validarReservas} from "../pacotes/pacote-reserva.js";
 import {reservarCapacidade,lockAgenda} from "./capacidade-agenda.js";
 
 const ordemInclude = {
@@ -30,7 +31,7 @@ const agendamentoInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
   pet: { include: { especie: true, raca: true, fichaBanhoTosa: true } },
   profissional: { select: { id: true, nome: true, funcao: { select: { id: true, nome: true } } } },
-  itens: { include: { itemCatalogo: { select: { id: true, nome: true, precoVenda: true, servico: true } } } },
+  itens: { include: { itemCatalogo: { select: { id: true, nome: true, precoVenda: true, servico: true } }, pacoteClienteItem:{include:{pacoteCliente:{select:{id:true,nome:true,status:true}}}} } },
   ordem: { select: { id: true, numero: true, status: true } },
 };
 
@@ -120,7 +121,7 @@ async function obterOuCriarComanda(tx, clienteId, empresaId) {
   return tx.comanda.create({ data: { organizacaoId:tutor.organizacaoId,empresaOrigemId:empresaId,clienteId, observacoes: "Comanda aberta pelo Banho e Tosa" } });
 }
 
-async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId }) {
+async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId, ignorarOrdemId }) {
   await lockPacotePorItem(tx,{itemId:pacoteClienteItemId,organizacaoId,empresaId});
   const credito = await tx.pacoteClienteItem.findFirst({
     where: {
@@ -145,7 +146,7 @@ async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, cl
     : null;
   if (agora < inicio || (fim && agora > fim)) throw new Error("PACOTE_FORA_VIGENCIA");
 
-  const restante = numero(credito.quantidadeTotal) - numero(credito.quantidadeConsumida);
+  const restante = numero(credito.quantidadeTotal) - numero(credito.quantidadeConsumida) - await quantidadeReservada(tx,credito.id,{ignorarOrdemId});
   if (restante + 0.0001 < quantidade) throw new Error("SALDO_PACOTE_INSUFICIENTE");
 
   await tx.pacoteClienteItem.update({
@@ -172,10 +173,12 @@ async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, cl
   }
 }
 
-async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId, clienteId, petId, itens }) {
+async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId, clienteId, petId, itens, diferirCredito = false }) {
   const preparados = await validarItensServico(tx, { empresaId, organizacaoId, itens });
   let comanda = ordem.comandaId ? await validarComandaServico(tx, { comandaId: ordem.comandaId, organizacaoId, clienteId, empresaId, usuarioId }) : null;
 
+  await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:preparados.map(i=>i.pacoteClienteItemId)});
+  if(diferirCredito)await validarReservas(tx,{empresaId,organizacaoId,clienteId,petId,itens:preparados,referencia:new Date()});
   for (const linha of preparados) {
     const viaPacote = Boolean(linha.pacoteClienteItemId);
     if (!viaPacote && !comanda) {
@@ -191,10 +194,12 @@ async function criarItensOrdem(tx, { ordem, empresaId, organizacaoId, usuarioId,
         quantidade: linha.quantidade,
         valorUnitario: linha.item.precoVenda,
         viaPacote,
+        creditoPendente: viaPacote && diferirCredito,
       },
     });
 
     if (viaPacote) {
+      if(diferirCredito)continue;
       await consumirCreditoNoTx(tx, {
         empresaId,
         organizacaoId,
@@ -281,6 +286,7 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
     if (Number.isNaN(fim.getTime()) || fim <= inicio) throw new Error("PERIODO_INVALIDO");
     const profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:dados.petId,profissionalId:dados.profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id)});
 
+    await validarReservas(tx,{empresaId,organizacaoId,clienteId:dados.clienteId,petId:dados.petId,itens,referencia:inicio});
     return tx.agendamentoBanhoTosa.create({
       data: {
         empresaId,
@@ -296,6 +302,7 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
         itens: {
           create: itens.map((linha) => ({
             itemCatalogoId: linha.item.id,
+            pacoteClienteItemId: linha.pacoteClienteItemId,
             quantidade: linha.quantidade,
             valorUnitario: linha.item.precoVenda,
           })),
@@ -318,6 +325,7 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     if (atual.ordem) throw new Error("AGENDAMENTO_JA_CHECKIN");
     if(!["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(atual.status))throw Error("AGENDAMENTO_ENCERRADO");
     if(["CANCELADO","FALTOU"].includes(dados.status)){
+      await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:atual.itens.map(i=>i.pacoteClienteItemId)});
       if(atual.pagamentoConfirmadoEm||await tx.transacaoOnline.count({where:{agendamentoBanhoTosaId:id,status:{in:["APROVADO","PROCESSANDO"]}}}))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
       // Keep the appointment and all original details. Cancel only unpaid reservations.
       await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:id,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
@@ -325,7 +333,7 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     }
 
     if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: Object.prototype.hasOwnProperty.call(dados,"profissionalId")?dados.profissionalId:atual.profissionalId });
-    let itens = atual.itens.map((i) => ({ item: i.itemCatalogo, quantidade: numero(i.quantidade) }));
+    let itens = atual.itens.map((i) => ({ item: i.itemCatalogo, quantidade: numero(i.quantidade), pacoteClienteItemId:i.pacoteClienteItemId }));
     if (dados.itens) itens = await validarItensServico(tx, { empresaId, organizacaoId, itens: dados.itens });
 
     const inicio = dados.inicio ? new Date(dados.inicio) : atual.inicio;
@@ -334,6 +342,8 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     let profissionalId = Object.prototype.hasOwnProperty.call(dados, "profissionalId") ? dados.profissionalId || null : atual.profissionalId;
     if(!["CANCELADO","FALTOU","CONCLUIDO"].includes(dados.status||atual.status))profissionalId=await reservarCapacidade(tx,{organizacaoId,empresaId,petId:atual.petId,profissionalId,inicio,fim,itemIds:itens.map(i=>i.item.id),ignorarId:id});
 
+    await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:[...atual.itens,...itens].map(i=>i.pacoteClienteItemId)});
+    await validarReservas(tx,{empresaId,organizacaoId,clienteId:atual.clienteId,petId:atual.petId,itens,referencia:inicio,ignorarAgendamentoId:id});
     await tx.agendamentoBanhoTosa.update({
       where: { id },
       data: {
@@ -348,16 +358,20 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
     if (dados.itens) {
       await tx.agendamentoBanhoTosaItem.deleteMany({ where: { agendamentoId: id } });
       await tx.agendamentoBanhoTosaItem.createMany({
-        data: itens.map((linha) => ({ agendamentoId: id, itemCatalogoId: linha.item.id, quantidade: linha.quantidade, valorUnitario: linha.item.precoVenda })),
+        data: itens.map((linha) => ({ agendamentoId: id, itemCatalogoId: linha.item.id, pacoteClienteItemId:linha.pacoteClienteItemId, quantidade: linha.quantidade, valorUnitario: linha.item.precoVenda })),
       });
     }
     return tx.agendamentoBanhoTosa.findUnique({ where: { id }, include: agendamentoInclude });
   }, { maxWait: 10_000, timeout: 30_000 });
 }
 
-export async function listarCreditos({ organizacaoId, empresaId, clienteId, petId }) {
-  const agora = new Date();
-  return prisma.pacoteClienteItem.findMany({
+export async function listarCreditos({ organizacaoId, empresaId, clienteId, petId, referencia }) {
+  if(!clienteId||!petId)return [];
+  await validarClientePet(prisma,{organizacaoId,clienteId,petId});
+  const agora = referencia ? new Date(referencia) : new Date();
+  if(!Number.isFinite(agora.getTime()))throw Error("PERIODO_INVALIDO");
+  const dia=new Date(agora);dia.setUTCHours(0,0,0,0);
+  const itens=await prisma.pacoteClienteItem.findMany({
     where: {
       pacoteCliente: {
         organizacaoId,
@@ -367,7 +381,7 @@ export async function listarCreditos({ organizacaoId, empresaId, clienteId, petI
         inicioValidade: { lte: agora },
         OR: [
           { fimValidade: null },
-          { fimValidade: { gte: inicioDia() } },
+          { fimValidade: { gte: dia } },
         ],
         AND: [{ OR: [{ petId: null }, { petId }] }],
       },
@@ -376,7 +390,8 @@ export async function listarCreditos({ organizacaoId, empresaId, clienteId, petI
       itemCatalogo: { select: { id: true, nome: true, precoVenda: true } },
       pacoteCliente: { select: { id: true, nome: true, fimValidade: true } },
     },
-  }).then((itens) => itens.filter((i) => numero(i.quantidadeTotal) > numero(i.quantidadeConsumida)));
+  });
+  return (await Promise.all(itens.map(i=>comSaldoDisponivel(prisma,i)))).filter(i=>i.saldoDisponivel>0);
 }
 
 async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, agendamento = null }) {
@@ -406,6 +421,7 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
     clienteId: dados.clienteId,
     petId: dados.petId,
     itens: dados.itens,
+    diferirCredito: Boolean(agendamento),
   });
 
   if (agendamento) {
@@ -427,7 +443,13 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
 
     const itens = dados.itens?.length
       ? dados.itens
-      : agendamento.itens.map((i) => ({ itemCatalogoId: i.itemCatalogoId, quantidade: numero(i.quantidade) }));
+      : agendamento.itens.map((i) => ({ itemCatalogoId: i.itemCatalogoId, quantidade: numero(i.quantidade), pacoteClienteItemId:i.pacoteClienteItemId }));
+    // A saved reservation cannot silently become a payable item at check-in.
+    for(const reservado of agendamento.itens.filter(i=>i.pacoteClienteItemId)){
+      const correspondentes=itens.filter(i=>i.itemCatalogoId===reservado.itemCatalogoId);
+      if(correspondentes.length!==1||correspondentes[0].pacoteClienteItemId!==reservado.pacoteClienteItemId||numero(correspondentes[0].quantidade)!==numero(reservado.quantidade))throw Error("RESERVA_PACOTE_DIVERGENTE");
+    }
+    await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:[...agendamento.itens,...itens].map(i=>i.pacoteClienteItemId)});
 
     return criarOrdemNoTx(tx, {
       empresaId,
@@ -490,7 +512,7 @@ const transicoes = {
   CANCELADO: [],
 };
 
-export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados }) {
+export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId, id, dados }) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ordens_servico_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.ordemServicoBanhoTosa.findFirst({
@@ -515,7 +537,9 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
       const faturado = itens.some((item) => item.comandaItem?.status === "FATURADO");
       if (faturado) throw new Error("ORDEM_JA_FATURADA");
 
+      await travarPacotesDeCreditos(tx,{empresaId,organizacaoId,itemIds:itens.map(i=>i.pacoteClienteItemId)});
       for (const item of itens) {
+        if(item.creditoPendente)await tx.ordemServicoBanhoTosaItem.update({where:{id:item.id},data:{creditoPendente:false}});
         if (item.comandaItemId && item.comandaItem?.status === "ATIVO") {
           await tx.comandaItem.update({ where: { id: item.comandaItemId }, data: { status: "CANCELADO" } });
         }
@@ -548,6 +572,14 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
       }
     }
 
+    if(["FINALIZADO","AGUARDANDO_RETIRADA","ENTREGUE"].includes(dados.status)){
+      const pendentes=await tx.ordemServicoBanhoTosaItem.findMany({where:{ordemId:id,creditoPendente:true}});
+      await validarReservas(tx,{empresaId,organizacaoId,clienteId:atual.clienteId,petId:atual.petId,itens:pendentes,referencia:new Date(),ignorarOrdemId:id});
+      for(const item of pendentes){
+        await consumirCreditoNoTx(tx,{empresaId,organizacaoId,usuarioId,clienteId:atual.clienteId,petId:atual.petId,itemCatalogoId:item.itemCatalogoId,pacoteClienteItemId:item.pacoteClienteItemId,quantidade:numero(item.quantidade),ordemItemId:item.id,ignorarOrdemId:id});
+        await tx.ordemServicoBanhoTosaItem.update({where:{id:item.id},data:{creditoPendente:false}});
+      }
+    }
     const ordem = await tx.ordemServicoBanhoTosa.update({
       where: { id },
       data: {
