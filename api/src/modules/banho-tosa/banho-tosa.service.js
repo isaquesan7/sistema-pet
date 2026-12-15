@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
+import {lockPacotePorItem} from "../pacotes/pacote-lock.js";
 
 const ordemInclude = {
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
@@ -94,9 +95,10 @@ async function validarItensServico(tx, { empresaId, organizacaoId, itens }) {
   });
   if (encontrados.length !== ids.length) throw new Error("SERVICO_NAO_ENCONTRADO");
   const mapa = new Map(encontrados.map((i) => [i.id, i]));
+  if(itens.some(linha=>!Number.isSafeInteger(Number(linha.quantidade))||Number(linha.quantidade)<1))throw Error("QUANTIDADE_SERVICO_INTEIRA");
   return itens.map((linha) => ({
     item: mapa.get(linha.itemCatalogoId),
-    quantidade: numero(linha.quantidade) || 1,
+    quantidade: numero(linha.quantidade),
     pacoteClienteItemId: linha.pacoteClienteItemId || null,
   }));
 }
@@ -111,6 +113,8 @@ function calcularFim(inicio, itens) {
 
 async function validarConflito(tx, { empresaId, profissionalId, inicio, fim, ignorarId = null }) {
   if (!profissionalId) return;
+  // Same professional cannot acquire two overlapping appointments concurrently.
+  await tx.$queryRaw`SELECT "id" FROM "funcionarios" WHERE "id"=${profissionalId} FOR UPDATE`;
   const conflito = await tx.agendamentoBanhoTosa.findFirst({
     where: {
       empresaId,
@@ -133,8 +137,7 @@ async function obterOuCriarComanda(tx, clienteId, empresaId) {
 }
 
 async function consumirCreditoNoTx(tx, { empresaId, organizacaoId, usuarioId, clienteId, petId, itemCatalogoId, pacoteClienteItemId, quantidade, ordemItemId }) {
-  // Serialize debits for the same credit before checking the available balance.
-  await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${pacoteClienteItemId} FOR UPDATE`;
+  await lockPacotePorItem(tx,{itemId:pacoteClienteItemId,organizacaoId,empresaId});
   const credito = await tx.pacoteClienteItem.findFirst({
     where: {
       id: pacoteClienteItemId,
@@ -321,6 +324,7 @@ export async function criarAgendamento({ empresaId, organizacaoId, dados }) {
 
 export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "agendamentos_banho_tosa" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const atual = await tx.agendamentoBanhoTosa.findFirst({
       where: { id, empresaId, empresa: { organizacaoId } },
       include: { itens: { include: { itemCatalogo: { include: { servico: true } } } }, ordem: true },
@@ -334,7 +338,7 @@ export async function atualizarAgendamento({ empresaId, organizacaoId, id, dados
 
     const inicio = dados.inicio ? new Date(dados.inicio) : atual.inicio;
     const fim = dados.fim ? new Date(dados.fim) : (dados.inicio || dados.itens ? calcularFim(inicio, itens) : atual.fim);
-    if (fim <= inicio) throw new Error("PERIODO_INVALIDO");
+    if (!Number.isFinite(inicio.getTime())||!Number.isFinite(fim.getTime())||fim <= inicio) throw new Error("PERIODO_INVALIDO");
     const profissionalId = Object.prototype.hasOwnProperty.call(dados, "profissionalId") ? dados.profissionalId || null : atual.profissionalId;
     await validarConflito(tx, { empresaId, profissionalId, inicio, fim, ignorarId: id });
 
@@ -525,7 +529,7 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, id, dados
         }
 
         if (item.viaPacote && item.pacoteClienteItemId) {
-          await tx.$queryRaw`SELECT "id" FROM "pacote_cliente_itens" WHERE "id"=${item.pacoteClienteItemId} FOR UPDATE`;
+          await lockPacotePorItem(tx,{itemId:item.pacoteClienteItemId,organizacaoId,empresaId});
           const consumo = await tx.consumoPacote.findFirst({
             where: { origemTipo: "BANHO_TOSA_OS_ITEM", origemId: item.id, pacoteClienteItemId: item.pacoteClienteItemId },
           });

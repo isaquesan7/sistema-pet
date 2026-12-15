@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import {lockPacote} from "../pacotes/pacote-lock.js";
 import { criarRecebivelFiadoNoTx } from "../financeiro/financeiro.service.js";
 import { criarDocumentoAutomaticoVenda } from "../fiscal/fiscal.service.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
@@ -581,6 +582,7 @@ export async function buscarVenda({ empresaId, id }) {
 
 export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "vendas" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const venda = await tx.venda.findFirst({
       where: { id, empresaId },
       include: {
@@ -1092,7 +1094,7 @@ export async function listarPacotesPendentes({ empresaId, organizacaoId }) {
       empresaId,
       organizacaoId,
       vendaId: null,
-      status: "ATIVO",
+      status: { in:["ATIVO","ESGOTADO"] },
     },
     orderBy: { createdAt: "desc" },
     include: {
@@ -1106,6 +1108,7 @@ export async function listarPacotesPendentes({ empresaId, organizacaoId }) {
 export async function receberPacote({ empresaId, organizacaoId, usuarioId, pacoteId, dados }) {
   const venda = await prisma.$transaction(async (tx) => {
     await validarSessao(tx, empresaId, dados.sessaoCaixaId);
+    await lockPacote(tx,{pacoteId,organizacaoId,empresaId});
 
     const pacote = await tx.pacoteCliente.findFirst({
       where: {
@@ -1113,7 +1116,7 @@ export async function receberPacote({ empresaId, organizacaoId, usuarioId, pacot
         empresaId,
         organizacaoId,
         vendaId: null,
-        status: "ATIVO",
+        status: {in:["ATIVO","ESGOTADO"]},
       },
       include: {
         cliente: { select: { id: true, nome: true } },
