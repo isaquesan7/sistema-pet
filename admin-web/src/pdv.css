@@ -471,3 +471,56 @@
 .pdv-page .pdv-command-unified-checkout>strong,.pdv-page .pdv-command-unified-checkout>small,.pdv-page .pdv-command-unified-companies>div>span{display:flex;align-items:center;gap:7px}
 .pdv-page .pdv-command-unified-action{min-height:44px!important;padding:9px 12px!important;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px!important;line-height:1.25}
 @media(max-width:620px){.pdv-page .pdv-command-back{width:100%}.pdv-page .pdv-command-title-row h2{font-size:20px}}
+
+/* Patch 5B: completed sale and reversal in the same dialog. */
+.pdv-page .pdv-closed-reversed{background:#fee2e2;color:#991b1b}
+.pdv-page .pdv-reversal-button{border:1px solid #fecaca;background:#fff5f5;color:#b91c1c}
+.pdv-page .pdv-reversal-primary{background:#b91c1c;color:#fff}
+.pdv-page .pdv-reversal-primary:hover:not(:disabled){background:#991b1b}
+.pdv-page .pdv-reversal-form{display:grid;gap:12px;padding:16px;border:1px solid #fecaca;border-radius:13px;background:#fffafa}
+.pdv-page .pdv-reversal-form h3{display:flex;align-items:center;gap:8px;margin:0;color:#991b1b}
+.pdv-page .pdv-reversal-form label:not(.pdv-modal-confirm){display:grid;gap:6px;font-size:13px;font-weight:650;color:#334155}
+
+/* Patch 6 — unified history list and cash hierarchy; presentation only. */
+.pdv-page .pdv-history-polish{overflow:hidden}
+.pdv-page .pdv-history-heading{display:flex;align-items:center;gap:13px;padding:20px;background:linear-gradient(120deg,#f2efff,#fff);border-bottom:1px solid #e1dcf4}
+.pdv-page .pdv-history-heading>div{flex:1;min-width:0}
+.pdv-page .pdv-history-heading>div>span,.pdv-page .pdv-cash-hero small{font-size:10px;font-weight:800;letter-spacing:.09em;color:#5341a8}
+.pdv-page .pdv-history-heading h2,.pdv-page .pdv-cash-hero h2{margin:3px 0;font-size:22px;color:#26324e}
+.pdv-page .pdv-history-heading p,.pdv-page .pdv-cash-hero p{margin:0;font-size:13px;color:#475569}
+.pdv-page .pdv-history-count{border:1px solid #ded7f6;background:#fff;padding:8px 12px;border-radius:9px;color:#5140ac;font-size:12px;font-weight:750;white-space:nowrap}
+.pdv-page .pdv-history-scope{display:flex;align-items:center;gap:8px;padding:12px 20px;background:#faf9ff;color:#5140ac;font-size:12px;border-bottom:1px solid #e2e6f0}
+.pdv-page .pdv-history-table td{padding:13px 12px;vertical-align:middle}
+.pdv-page .pdv-history-table th{background:#f6f7fb;color:#475569;font-size:11px}
+.pdv-page .pdv-history-identity,.pdv-page .pdv-history-meta{display:flex;align-items:center;gap:9px}
+.pdv-page .pdv-history-identity>div,.pdv-page .pdv-history-meta>span{display:grid;gap:4px}
+.pdv-page .pdv-history-meta svg{flex:none;color:#6655be}
+.pdv-page .pdv-history-identity small,.pdv-page .pdv-history-meta small{display:block;font-size:11px;color:#64748b}
+.pdv-page .pdv-history-icon{width:37px;height:37px;display:grid;place-items:center;flex:none;border-radius:10px;background:#f0ecff;color:#5946bb}
+.pdv-page .pdv-history-value{white-space:nowrap;color:#382e87}
+.pdv-page .pdv-history-status{display:inline-flex;align-items:center;white-space:nowrap;border-radius:999px;padding:5px 9px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:750}
+.pdv-page .pdv-history-status.is-completed{background:#dcfce7;color:#166534}
+.pdv-page .pdv-history-status.is-reversed{background:#fee2e2;color:#991b1b}
+.pdv-page .pdv-history-open{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:#5140ac;border-color:#ddd6f5;background:#f6f3ff}
+.pdv-page .pdv-cash-hero{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid #ded9f6;border-radius:13px;background:linear-gradient(125deg,#f1edff,#faf9ff)}
+.pdv-page .pdv-cash-hero>div{flex:1;min-width:0}
+.pdv-page .pdv-cash-polish .pdv-cash-metrics{gap:10px;margin:16px 0}
+.pdv-page .pdv-cash-polish .pdv-cash-metrics>div{padding:14px;border:1px solid #e2e6f0;background:#fafbff;border-radius:11px;display:grid;gap:6px}
+.pdv-page .pdv-cash-metrics svg{color:#5946bb}
+.pdv-page .pdv-cash-metrics span{color:#475569;font-size:12px}
+.pdv-page .pdv-cash-metrics strong{color:#26324e;font-size:15px}
+.pdv-page .pdv-cash-actions button,.pdv-page .pdv-orders-cash-actions button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:42px;font-weight:700}
+.pdv-page .pdv-cash-supply{color:#166534;background:#eaf8ee;border:1px solid #b9dfc4}
+.pdv-page .pdv-cash-supply:hover{background:#d5f1de;color:#14532d}
+.pdv-page .pdv-cash-withdraw{color:#92400e;background:#fff5e5;border:1px solid #f0d5ab}
+.pdv-page .pdv-cash-withdraw:hover{background:#ffe9c6;color:#78350f}
+.pdv-page .pdv-cash-close{background:#fff1f2;color:#991b1b;border:1px solid #fecaca}
+.pdv-page .pdv-cash-close:hover{background:#fee2e2;color:#991b1b}
+.pdv-page .pdv-cash-list-heading{display:flex;align-items:center;gap:11px}
+.pdv-page .pdv-cash-list-heading>div{flex:1}
+.pdv-page .pdv-cash-list .pdv-cash-row{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid #e1e5ee;border-radius:10px}
+.pdv-page .pdv-cash-row>div{flex:1;min-width:0}
+.pdv-page .pdv-orders-cash-status{display:flex;align-items:center;gap:8px}
+.pdv-page .pdv-orders-cash-status>div{flex:1;display:grid;gap:3px}
+.pdv-page .pdv-orders-cash-status small{color:#64748b;font-size:11px}
+@media(max-width:620px){.pdv-page .pdv-history-heading,.pdv-page .pdv-cash-hero{flex-wrap:wrap;padding:14px}.pdv-page .pdv-history-heading h2,.pdv-page .pdv-cash-hero h2{font-size:18px}.pdv-page .pdv-cash-polish .pdv-cash-metrics{grid-template-columns:1fr}}

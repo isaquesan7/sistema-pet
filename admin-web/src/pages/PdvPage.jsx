@@ -29,6 +29,8 @@ import {
   Store,
   Trash2,
   WalletCards,
+  LockKeyhole,
+  History,
   XCircle,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
@@ -39,8 +41,10 @@ import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 import UnifiedPdvPreviewPage from "./UnifiedPdvPreviewPage.jsx";
 import UnifiedCommandCheckoutModal from "../components/UnifiedCommandCheckoutModal.jsx";
+import PdvUnifiedClosedSaleModal,{PdvClosedSaleModal} from "../components/PdvClosedSaleModal.jsx";
 import {commandReviewMatches} from "../lib/unifiedModalCheckout.js";
 import {pdvItemIconKind} from "../lib/pdvServiceIcon.js";
+import {buildPdvHistoryRows} from "../lib/pdvHistoryRows.js";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import PdvSaleLayout,{PdvProductCard,PdvEmptyCart,PdvCustomerPicker,PdvTotals,PdvPaymentSection,PdvCheckoutButton} from "../components/PdvSaleLayout.jsx";
 import "../pdv.css";
@@ -266,6 +270,8 @@ export default function PdvPage() {
   const [catalogPickerOpen,setCatalogPickerOpen]=useState(false);
   const [reviewedCommand,setReviewedCommand]=useState(null);
   const [modalCheckout,setModalCheckout]=useState(null);
+  const [resumeOrder,setResumeOrder]=useState(null);
+  const resumeLock=useRef(false);
   const [checkoutNotice,setCheckoutNotice]=useState("");
   const reviewLock=useRef(false);
   const [pickedCatalogItem,setPickedCatalogItem]=useState(null);
@@ -282,6 +288,8 @@ export default function PdvPage() {
   const [packageError, setPackageError] = useState("");
 
   const [saleDetailId, setSaleDetailId] = useState(null);
+  const [closedUnifiedOrder,setClosedUnifiedOrder]=useState(null);
+  const [closedCommandId,setClosedCommandId]=useState(null);
   const [cancelSale, setCancelSale] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
   // Trocar CNPJ da MESMA organizacao pode manter a comanda; valores e itens
@@ -291,12 +299,12 @@ export default function PdvPage() {
     const keepOrder=Boolean(nextOrganizationId)&&previousOrganizationIdRef.current===nextOrganizationId
       &&Boolean(selectedCompany?.id)&&hasPermission("pdv.acessar");
     previousOrganizationIdRef.current=nextOrganizationId;
-    setReviewedCommand(null);setModalCheckout(null);setCheckoutNotice("");reviewLock.current=false;
+    setReviewedCommand(null);setModalCheckout(null);setResumeOrder(null);setCheckoutNotice("");reviewLock.current=false;
     setCart([]);setClientId("");setClientSearch("");setSaleDiscount(0);setSaleAddition(0);
     setPayments([{forma:"PIX",valor:0,parcelas:1}]);setSaleError("");setIndividualFallback(false);
     setCommandItemId("");setPickedCatalogItem(null);setCatalogPickerOpen(false);setCommandCatalogSearch("");setCommandQuantity(1);setCommandPayments([{forma:"PIX",valor:0,parcelas:1}]);
     if(!keepOrder){setCommandDetailId(null);setUnifiedDraftToOpen(null);setUnifiedInitialClient(null);setUnifiedInitialPet(null);}
-    setSaleDetailId(null);setCancelSale(null);setCommandAttachClientId("");setCommandPetId("");
+    setSaleDetailId(null);setClosedUnifiedOrder(null);setClosedCommandId(null);setCancelSale(null);setCommandAttachClientId("");setCommandPetId("");
     setCashModal(null);setPackageReceive(null);
   },[selectedOrganization?.id,selectedCompany?.id]);
 
@@ -364,13 +372,13 @@ export default function PdvPage() {
   // O backend só retorna comandas cuja totalidade dos CNPJs é acessível.
   const unifiedCompletedQuery=useQuery({
     queryKey:["pdv-unified-completed",selectedOrganization?.id,selectedCompany?.id],
-    enabled:Boolean(tab==="HISTORICO"&&intelligentPreference&&selectedCompany?.id&&
+    enabled:Boolean((tab==="HISTORICO"||saleDetailId)&&selectedCompany?.id&&
       unifiedStatus.data?.estornoUnificadoDisponivel&&canCancel),
     queryFn:async()=>(await api.get("/pdv-unificado/rascunhos-concluidos")).data.dados||[],
     retry:false,refetchOnMount:"always",
   });
   const unifiedReversalPermissions=unifiedStatus.data?.permissoesEmpresas||[];
-  const missingReversalCompanies=unifiedReversalPermissions.filter(x=>x.pdvAcessar&&!x.pdvCancelarVenda);
+
   const pendingPackagesQuery = useQuery({
     queryKey: ["pdv-pending-packages", selectedCompany?.id],
     queryFn: async () => (await api.get("/pdv/pacotes-pendentes")).data.dados || [],
@@ -381,11 +389,18 @@ export default function PdvPage() {
     queryFn: async () => (await api.get(`/pdv/comandas/central/${commandDetailId}`)).data.comanda,
   });
   const saleDetailQuery = useQuery({
-    queryKey: ["pdv-sale-detail", saleDetailId],
-    enabled: Boolean(saleDetailId),
+    queryKey: ["pdv-sale-detail",selectedOrganization?.id,selectedCompany?.id,saleDetailId],
+    enabled: Boolean(saleDetailId&&selectedCompany?.id),
+    retry:false,refetchOnMount:"always",
     queryFn: async () => (await api.get(`/pdv/vendas/${saleDetailId}`)).data.venda,
   });
 
+  const ordinaryClosedQuery=useQuery({
+    queryKey:["pdv-closed-command",selectedOrganization?.id,selectedCompany?.id,closedCommandId||saleDetailQuery.data?.comandaId],
+    enabled:Boolean(selectedCompany?.id&&(closedCommandId||saleDetailQuery.data?.comandaId)),
+    retry:false,refetchOnMount:"always",
+    queryFn:async()=>(await api.get(`/pdv/comandas/central/${closedCommandId||saleDetailQuery.data?.comandaId}`)).data.comanda
+  });
   const summary = summaryQuery.data || {};
   const cashes = cashQuery.data || [];
   const openSession = sessionQuery.data || null;
@@ -398,10 +413,12 @@ export default function PdvPage() {
   const clients = clientsQuery.data || [];
   const selectedClient = clients.find((client) => client.id === clientId) || null;
   const sales = salesQuery.data || [];
+  const historyRows=useMemo(()=>buildPdvHistoryRows(sales,unifiedCompletedQuery.isError?[]:unifiedCompletedQuery.data||[]),[sales,unifiedCompletedQuery.data,unifiedCompletedQuery.isError]);
   const commands = commandsQuery.data || [];
   const pendingPackages = pendingPackagesQuery.data || [];
   const commandDetail = commandDetailQuery.data || null;
-  const unifiedOrderForSelectedSale=(unifiedCompletedQuery.data||[]).find(order=>order.id===saleDetailQuery.data?.comandaId)||null;
+  const unifiedOrderForSelectedSale=closedUnifiedOrder||(unifiedCompletedQuery.data||[]).find(order=>order.id===saleDetailQuery.data?.comandaId)||null;
+  const ordinarySaleConfirmed=Boolean(saleDetailQuery.data&&(!saleDetailQuery.data.comandaId||(!ordinaryClosedQuery.isFetching&&!ordinaryClosedQuery.isError&&ordinaryClosedQuery.data?.id===saleDetailQuery.data.comandaId)));
 
   const subtotal = useMemo(() => round(cart.reduce((sum, line) => sum + Math.max(0, money(line.item.precoVenda) * money(line.quantidade) - money(line.desconto)), 0)), [cart]);
   const total = round(Math.max(0, subtotal - money(saleDiscount) + money(saleAddition)));
@@ -460,6 +477,9 @@ export default function PdvPage() {
     queryClient.invalidateQueries({ queryKey: ["pdv-open-session"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-cash"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-sales"] });
+    queryClient.invalidateQueries({ queryKey: ["pdv-sale-detail"] });
+    queryClient.invalidateQueries({ queryKey: ["pdv-closed-command"] });
+    queryClient.invalidateQueries({ queryKey: ["pdv-unified-completed"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-commands"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-quotes"] });
     queryClient.invalidateQueries({ queryKey: ["pdv-unified-order-list"] });
@@ -617,6 +637,72 @@ export default function PdvPage() {
     if(reviewLock.current||convertCommandMutation.isPending||!reviewedCommand)return;
     reviewLock.current=true;convertCommandMutation.mutate();
   }
+
+  const resumeOrderQuery=useQuery({
+    queryKey:["pdv-resume-order",selectedOrganization?.id,selectedCompany?.id,resumeOrder?.id],
+    enabled:Boolean(resumeOrder?.id&&selectedCompany?.id&&selectedOrganization?.id),
+    retry:false,refetchOnMount:"always",staleTime:0,
+    queryFn:async()=>{
+      const companyId=selectedCompany.id;
+      const assertScope=()=>{if(getSelectedCompanyId()!==companyId)throw Error("Empresa alterada. Confira a central.");};
+      assertScope();
+      const saved=(await api.get("/pdv-unificado/rascunhos")).data.dados?.find(d=>d.id===resumeOrder.id);
+      if(!saved||saved.status!=="ABERTA"||!Number.isSafeInteger(saved.versaoRascunho))throw Error("Comanda indisponível. Consulte o histórico.");
+      const base=`/pdv-unificado/rascunhos/${saved.id}`,params={versao:saved.versaoRascunho};
+      assertScope();
+      const reservation=(await api.get(`${base}/reserva`,{params})).data.dados;
+      assertScope();
+      const diagnosis=reservation?.status==="RESERVADA"?(await api.get(`${base}/diagnostico-recuperacao`,{params})).data.dados:null;
+      assertScope();
+      const preparation=reservation?.status==="RESERVADA"?(await api.get(`${base}/preparacao-execucao`,{params})).data.dados:null;
+      assertScope();
+      return {saved,reservation,diagnosis,preparation,companyId};
+    }
+  });
+  const resumed=resumeOrderQuery.data;
+  const resumeBlocked=Boolean(resumed?.reservation&&(resumed.reservation.status!=="RESERVADA"||
+    !resumed.reservation.operacoes?.length||resumed.reservation.operacoes.some(op=>op.status!=="RESERVADA"||op.vendaId)||
+    resumed.diagnosis?.exigeRevisaoManual!==false||
+    (resumed.preparation&&resumed.preparation.status!=="PREPARADA")));
+  const resumeMutation=useMutation({
+    retry:false,
+    mutationFn:async()=>{
+      if(!resumeOrder||!resumed||resumeBlocked||resumeOrderQuery.isFetching||!intelligentCheckoutEnabled)throw Error("Retomada indisponível. Atualize a comanda.");
+      const {saved,companyId}=resumed;
+      const assertScope=()=>{if(getSelectedCompanyId()!==companyId)throw Error("Empresa alterada. Confira a central.");};
+      const draft={id:saved.id,numero:saved.numero,versao:saved.versaoRascunho};
+      const base=`/pdv-unificado/rascunhos/${draft.id}`,params={versao:draft.versao};
+      assertScope();
+      const fresh=(await api.get("/pdv-unificado/rascunhos")).data.dados?.find(d=>d.id===draft.id);
+      if(!commandReviewMatches(saved,fresh)||fresh.versaoRascunho!==draft.versao)throw Error("A comanda mudou. Confira os itens novamente.");
+      assertScope();
+      let reservation=(await api.get(`${base}/reserva`,{params})).data.dados;
+      if(!reservation){
+        assertScope();
+        const pre=(await api.get(`${base}/pre-fechamento`,{params})).data.dados;
+        if(!Array.isArray(pre?.pendencias)||pre.pendencias.length)throw Error("A comanda possui pendências.");
+        assertScope();
+        const plan=(await api.get(`${base}/plano-fechamento`,{params})).data.dados;
+        if(!plan?.operacoes?.length)throw Error("Não foi possível planejar o fechamento.");
+        assertScope();
+        reservation=(await api.post(`${base}/reservar`,params)).data.dados;
+      }
+      if(reservation?.status!=="RESERVADA"||!reservation.operacoes?.length||reservation.operacoes.some(op=>op.status!=="RESERVADA"||op.vendaId))throw Error("Reserva indisponível. Consulte o histórico.");
+      assertScope();
+      const diagnosis=(await api.get(`${base}/diagnostico-recuperacao`,{params})).data.dados;
+      if(diagnosis?.exigeRevisaoManual!==false||diagnosis.operacoes?.some(op=>op.vendaId))throw Error("Comanda requer revisão. Não repita o recebimento.");
+      assertScope();
+      const preparation=(await api.get(`${base}/preparacao-execucao`,{params})).data.dados;
+      assertScope();
+      const sessions=(await api.get(`${base}/caixas-disponiveis`,{params})).data.dados||[];
+      assertScope();
+      return {draft,reservation,sessions,companyId,preparation,reviewItems:fresh.itens};
+    },
+    onSuccess:result=>{if(getSelectedCompanyId()!==result.companyId)return;setResumeOrder(null);setModalCheckout(result);invalidatePdv();},
+    onError:error=>{setCheckoutNotice(getApiErrorMessage(error)+" Confira a comanda antes de tentar novamente.");},
+    onSettled:()=>{resumeLock.current=false;}
+  });
+  function continueResumedOrder(){if(resumeLock.current||resumeMutation.isPending)return;resumeLock.current=true;resumeMutation.mutate();}
 
   const cancelSaleMutation = useMutation({
     mutationFn: async () => (await api.post(`/pdv/vendas/${cancelSale.id}/cancelar`, { motivo: cancelReason })).data,
@@ -846,8 +932,8 @@ export default function PdvPage() {
         isLoading={commandsQuery.isLoading||salesQuery.isLoading||(intelligentPreference&&unifiedDraftListQuery.isLoading)}
         creating={createCommandMutation.isPending} error={commandError}
         quotesError={!hasPermission("financeiro.visualizar")?"O acesso aos orçamentos exige permissão financeiro.visualizar.":quotesQuery.isError?getApiErrorMessage(quotesQuery.error):""}
-        onOpenCommand={order=>{void unifiedStatus.refetch();setCommandDetailId(order.id);setCommandAttachClientId("");setCommandPetId("");setCommandCloseError("");}}
-        onOpenDraft={draft=>{setUnifiedDraftToOpen(draft.id);setUnifiedInitialClient(null);setUnifiedInitialPet(null);setTab("VENDA");}}
+        onOpenCommand={order=>{void unifiedStatus.refetch();if(["FECHADA","CANCELADA"].includes(order.status)){setClosedCommandId(order.id);return;}setCommandDetailId(order.id);setCommandAttachClientId("");setCommandPetId("");setCommandCloseError("");}}
+        onOpenDraft={draft=>{setCheckoutNotice("");resumeMutation.reset();setResumeOrder(draft);}}
         onOpenSale={sale=>setSaleDetailId(sale.id)}
         onOpenQuote={quote=>navigate(`/clientes/${quote.cliente?.id}`)}
         onCash={()=>setTab("CAIXA")}
@@ -882,58 +968,43 @@ export default function PdvPage() {
 
       {tab === "CAIXA" ? (
         <section className="pdv-cash-layout">
-          <div className="panel pdv-cash-status">
-            <div className="panel__heading"><div><span>Sessão atual</span><h2>{openSession ? openSession.caixa?.nome : "Nenhum caixa aberto"}</h2></div><Store size={19} /></div>
+          <div className="panel pdv-cash-status pdv-cash-polish">
+            <div className="pdv-cash-hero"><span className="pdv-review-icon"><WalletCards size={26}/></span><div><small>FINANCEIRO / CAIXA ATUAL</small><h2>{openSession ? openSession.caixa?.nome : "Nenhum caixa aberto"}</h2><p>{selectedCompany?.nomeFantasia||"CNPJ selecionado"}</p></div><span className={`pdv-history-status ${openSession?"is-completed":""}`}>{openSession?"Aberto":"Fechado"}</span></div>
             {openSession ? (
               <>
-                <div className="pdv-cash-metrics"><div><span>Aberto em</span><strong>{formatDateTime(openSession.dataAbertura)}</strong></div><div><span>Valor inicial</span><strong>{formatCurrency(openSession.valorAbertura)}</strong></div><div><span>Operador</span><strong>{openSession.usuarioAbertura?.nome || "—"}</strong></div></div>
-                <div className="pdv-cash-actions"><button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Suprimento de caixa" }); setCashModal("SUPPLY"); }}><ArrowDownCircle size={16} /> Suprimento</button><button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Sangria de caixa" }); setCashModal("WITHDRAW"); }}><ArrowUpCircle size={16} /> Sangria</button><button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CLOSE"); }}>Fechar caixa</button></div>
+                <div className="pdv-cash-metrics"><div><CalendarClock size={19}/><span>Aberto em</span><strong>{formatDateTime(openSession.dataAbertura)}</strong></div><div><Banknote size={19}/><span>Valor inicial</span><strong>{formatCurrency(openSession.valorAbertura)}</strong></div><div><UserRound size={19}/><span>Operador</span><strong>{openSession.usuarioAbertura?.nome || "—"}</strong></div></div>
+                <div className="pdv-cash-actions"><button className="ghost-button pdv-cash-supply" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Suprimento de caixa" }); setCashModal("SUPPLY"); }}><ArrowDownCircle size={16} /> Suprimento</button><button className="ghost-button pdv-cash-withdraw" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Sangria de caixa" }); setCashModal("WITHDRAW"); }}><ArrowUpCircle size={16} /> Sangria</button><button className="primary-button pdv-cash-close" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CLOSE"); }}><LockKeyhole size={17}/> Fechar caixa</button></div>
               </>
             ) : (
               <div className="empty-state pdv-cash-empty"><Store size={30} /><strong>Caixa fechado</strong><p>Selecione um caixa cadastrado para iniciar as vendas.</p>{cashes.length ? <button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: cashes[0].id, valor: "0", descricao: "" }); setCashModal("OPEN"); }}>Abrir caixa</button> : canManageCash ? <button className="primary-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "Caixa principal" }); setCashModal("CREATE"); }}>Criar primeiro caixa</button> : null}</div>
             )}
           </div>
           <div className="panel">
-            <div className="panel__heading"><div><span>Cadastros</span><h2>Caixas deste CNPJ</h2></div>{canManageCash ? <button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CREATE"); }}><Plus size={14} /> Novo caixa</button> : null}</div>
-            <div className="pdv-cash-list">{cashes.map((cash) => <div className="pdv-cash-row" key={cash.id}><div><strong>{cash.nome}</strong><span>{cash.descricao || "Sem descrição"}</span></div><span className={`badge ${cash.sessoes?.length ? "badge--success" : "badge--muted"}`}>{cash.sessoes?.length ? "Aberto" : "Fechado"}</span></div>)}</div>
+            <div className="panel__heading pdv-cash-list-heading"><span className="pdv-review-icon"><Store size={22}/></span><div><span>CADASTROS</span><h2>Caixas deste CNPJ</h2></div>{canManageCash ? <button className="ghost-button" type="button" onClick={() => { setCashForm({ caixaId: "", valor: "0", descricao: "" }); setCashModal("CREATE"); }}><Plus size={14} /> Novo caixa</button> : null}</div>
+            <div className="pdv-cash-list">{cashes.map((cash) => <div className="pdv-cash-row" key={cash.id}><span className="pdv-history-icon"><WalletCards size={19}/></span><div><strong>{cash.nome}</strong><span>{cash.descricao || "Sem descrição"}</span></div><span className={`badge ${cash.sessoes?.length ? "badge--success" : "badge--muted"}`}>{cash.sessoes?.length ? "Aberto" : "Fechado"}</span></div>)}</div>
           </div>
         </section>
       ) : null}
 
       {tab === "HISTORICO" ? (
-        <>
-        {intelligentPreference&&<section className="panel table-panel pdv-unified-history-main" aria-label="Histórico de vendas unificadas">
-          <div className="toolbar"><div>
-           <strong className="table-main-text">Vendas unificadas concluídas</strong>
-           <div className="table-subtext">Uma comanda pode conter vendas de vários CNPJs. Para estornar, abra a comanda original e faça o estorno integral.</div>
-          </div><span className="toolbar__count">{(unifiedCompletedQuery.data||[]).length} comandas</span></div>
-          {!canCancel&&<InlineNotice tone="error">Este operador não possui pdv.cancelar_venda no CNPJ selecionado. Confira a permissão em todos os CNPJs participantes.</InlineNotice>}
-          {missingReversalCompanies.length>0&&<InlineNotice tone="error">Para estornar uma comanda unificada, é necessária a permissão pdv.cancelar_venda em todas as empresas. Revise: {missingReversalCompanies.map(c=>c.nomeFantasia).join(", ")}.</InlineNotice>}
-          {!unifiedStatus.data?.estornoUnificadoDisponivel&&<InlineNotice tone="error">O estorno integral está desabilitado para o CNPJ selecionado. A venda continua registrada; não cancele as vendas-filhas individualmente.</InlineNotice>}
-          {unifiedCompletedQuery.isLoading&&<div className="loading-state">Consultando vendas unificadas...</div>}
-          {unifiedCompletedQuery.isError&&<InlineNotice tone="error">Não foi possível consultar as comandas concluídas: {getApiErrorMessage(unifiedCompletedQuery.error)}</InlineNotice>}
-          {!unifiedCompletedQuery.isLoading&&!unifiedCompletedQuery.isError&&canCancel&&unifiedStatus.data?.estornoUnificadoDisponivel&&!(unifiedCompletedQuery.data||[]).length&&
-           <div className="table-subtext pdv-unified-history-empty">Nenhuma comanda unificada concluída disponível para este operador. Verifique se ele possui acesso e permissão de estorno nos dois CNPJs.</div>}
-          {(unifiedCompletedQuery.data||[]).length>0&&<div className="pdv-unified-history-cards">
-           {unifiedCompletedQuery.data.map(order=><div key={order.id} className="pdv-unified-history-row">
-            <div><strong>Comanda unificada #{order.numero}</strong>
-             <small>{order.cliente?.nome||"Consumidor não identificado"} · {formatDateTime(order.createdAt)}</small>
-             <small>Operação conjunta — não cancelar as vendas de cada CNPJ separadamente.</small>
-            </div>
-            <strong>{formatCurrency((order.itens||[]).reduce((sum,item)=>sum+money(item.valorTotal),0))}</strong>
-            <button className="ghost-button" type="button" onClick={()=>{
-              setUnifiedDraftToOpen(order.id);
-              setUnifiedInitialClient(null);setUnifiedInitialPet(null);
-              setIndividualFallback(false);setTab("VENDA");
-            }}>Abrir comanda para estorno integral</button>
-           </div>)}
-          </div>}
-        </section>}
-        <section className="panel table-panel">
-          <div className="toolbar"><strong className="table-main-text">Últimas vendas do CNPJ selecionado</strong><span className="toolbar__count">{sales.length} registros</span></div>
-          <div className="table-scroll"><table><thead><tr><th>Venda</th><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th>Total</th><th>Status</th><th>Ações</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>#{sale.numero}</td><td>{formatDateTime(sale.createdAt)}</td><td>{sale.cliente?.nome || "Consumidor"}</td><td>{sale._count?.itens || 0}</td><td>{sale.pagamentos?.map((p) => paymentLabels[p.forma]).join(" + ") || "—"}</td><td><strong>{formatCurrency(sale.valorTotal)}</strong></td><td><span className={`badge ${sale.status === "FINALIZADA" ? "badge--success" : "badge--muted"}`}>{saleStatusLabel(sale.status)}</span></td><td><button className="icon-button table-action" type="button" onClick={() => setSaleDetailId(sale.id)}><Eye size={15} /></button></td></tr>)}</tbody></table></div>
+        <section className="panel table-panel pdv-history-polish" aria-label="Histórico de vendas">
+          <div className="pdv-history-heading"><span className="pdv-review-icon"><History size={24}/></span><div><span>OPERAÇÃO / HISTÓRICO</span><h2>Histórico de vendas</h2><p>Consulte vendas e comandas concluídas. Abra os detalhes para conferir os recebimentos e as ações disponíveis.</p></div><span className="pdv-history-count">{historyRows.length} registros</span></div>
+          <div className="pdv-history-scope"><Store size={16}/><span>{selectedCompany?.nomeFantasia||"CNPJ selecionado"} · Vendas recentes e comandas conjuntas autorizadas</span></div>
+          {salesQuery.isError&&<InlineNotice tone="error">{getApiErrorMessage(salesQuery.error)}</InlineNotice>}
+          {unifiedCompletedQuery.isError&&<InlineNotice tone="error">Não foi possível consultar as comandas conjuntas. As vendas do CNPJ continuam disponíveis; estornos individuais de origem não confirmada permanecem bloqueados.</InlineNotice>}
+          {salesQuery.isLoading||unifiedCompletedQuery.isLoading?<div className="loading-state">Consultando histórico...</div>:!historyRows.length?<div className="pdv-orders-empty"><ReceiptText size={28}/><strong>Nenhuma venda encontrada</strong><p>As operações registradas aparecerão aqui.</p></div>:
+          <div className="table-scroll"><table className="pdv-history-table"><thead><tr><th>Operação</th><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento / empresa</th><th>Total</th><th>Status</th><th>Ação</th></tr></thead><tbody>
+           {historyRows.map(row=><tr key={row.key}>
+            <td><div className="pdv-history-identity"><span className="pdv-history-icon">{row.kind==="UNIFICADA"?<ClipboardList size={18}/>:<ReceiptText size={18}/>}</span><div><strong>{row.kind==="UNIFICADA"?"Comanda":"Venda"} #{row.number}</strong><small>{row.kind==="UNIFICADA"?"Operação conjunta":"Venda do CNPJ"}</small></div></div></td>
+            <td><div className="pdv-history-meta"><CalendarClock size={14}/><span>{formatDateTime(row.date)}<small>{row.dateKind==="Abertura"?"Abertura da comanda":"Registro da venda"}</small></span></div></td>
+            <td><div className="pdv-history-meta"><UserRound size={15}/><span>{row.client}</span></div></td><td>{row.items}</td>
+            <td>{row.kind==="UNIFICADA"?<div className="pdv-history-meta"><Store size={15}/><span>{row.companies.join(" + ")||"Empresas participantes"}<small>Recebimentos nos detalhes</small></span></div>:<div className="pdv-history-meta"><CreditCard size={15}/><span>{row.sale.pagamentos?.map(p=>paymentLabels[p.forma]||p.forma).join(" + ")||"—"}</span></div>}</td>
+            <td><strong className="pdv-history-value">{formatCurrency(row.total)}</strong></td>
+            <td><span className={`pdv-history-status ${["FINALIZADA","FECHADA"].includes(row.status)?"is-completed":["CANCELADA","ESTORNADA"].includes(row.status)?"is-reversed":""}`}>{row.status==="FECHADA"?"Concluída":saleStatusLabel(row.status)}</span></td>
+            <td><button className="ghost-button pdv-history-open" type="button" aria-label={`Ver ${row.kind==="UNIFICADA"?"comanda":"venda"} #${row.number}`} onClick={()=>{if(row.kind==="UNIFICADA"){setSaleDetailId(null);setClosedUnifiedOrder(row.order);}else{setClosedUnifiedOrder(null);setSaleDetailId(row.sale.id);}}}><Eye size={16}/> Ver</button></td>
+           </tr>)}
+          </tbody></table></div>}
         </section>
-        </>
       ) : null}
 
       <Modal open={Boolean(cashModal)} title={{ CREATE: "Novo caixa", OPEN: "Abrir caixa", SUPPLY: "Suprimento", WITHDRAW: "Sangria", CLOSE: "Fechar caixa" }[cashModal]} onClose={() => setCashModal(null)} footer={<><button className="ghost-button" type="button" onClick={() => setCashModal(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => cashMutation.mutate()} disabled={cashMutation.isPending}>Confirmar</button></>}>
@@ -1097,6 +1168,20 @@ export default function PdvPage() {
         <p className="pdv-review-note"><ShieldCheck size={17}/> Confira os itens e valores. Para alterar, volte à comanda antes de continuar.</p>
        </div>}
       </Modal>
+      <Modal open={Boolean(resumeOrder)} title="Retomar pagamento" size="lg"
+       subtitle={resumeOrder?`Comanda #${resumeOrder.numero}`:""}
+       onClose={()=>{if(!resumeLock.current)setResumeOrder(null);}}
+       footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={resumeMutation.isPending} onClick={()=>setResumeOrder(null)}><ArrowLeft size={17}/> Voltar às comandas</button><button className="primary-button" type="button" disabled={!resumed||resumeBlocked||resumeOrderQuery.isFetching||resumeOrderQuery.isError||resumeMutation.isPending||!intelligentCheckoutEnabled} onClick={continueResumedOrder}><WalletCards size={18}/>{resumeMutation.isPending?"Conferindo reserva...":"Continuar para pagamento"}</button></div>}>
+       {resumeOrderQuery.isFetching?<div className="loading-state">Consultando comanda e reserva...</div>:resumeOrderQuery.isError?<InlineNotice tone="error">{getApiErrorMessage(resumeOrderQuery.error)}</InlineNotice>:resumed&&<div className="pdv-review-polish">
+        <section className="pdv-review-hero"><div className="pdv-review-hero__title"><span className="pdv-review-icon"><WalletCards size={25}/></span><div><small>PAGAMENTO PENDENTE</small><h3>Comanda #{resumed.saved.numero}</h3></div></div><div className="pdv-review-metrics"><div><UserRound size={18}/><span>Tutor<strong>{resumed.saved.cliente?.nome||"Consumidor não identificado"}</strong></span></div><div><Boxes size={18}/><span>Itens<strong>{resumed.saved.itens.length}</strong></span></div></div></section>
+        <div className="pdv-review-section-heading"><ListChecks size={18}/><h3>Itens registrados</h3><small>Somente leitura</small></div>
+        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
+        <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round(resumed.saved.itens.reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
+        {resumeBlocked?<InlineNotice tone="error">Esta comanda requer revisão técnica da reserva. Não repita o recebimento nem crie outra venda.</InlineNotice>:<p className="pdv-review-note"><ShieldCheck size={17}/>{resumed.preparation?"Pagamentos já preparados. Valores e caixas serão preservados.":"Nenhum recebimento será registrado sem sua confirmação."}</p>}
+        {!intelligentCheckoutEnabled&&<InlineNotice tone="error">Fechamento conjunto indisponível para o CNPJ atual.</InlineNotice>}
+        {resumeMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(resumeMutation.error)}</InlineNotice>}
+       </div>}
+      </Modal>
       {modalCheckout&&<UnifiedCommandCheckoutModal key={modalCheckout.draft.id} checkout={modalCheckout}
        onFinished={()=>{invalidatePdv();queryClient.invalidateQueries({queryKey:["pdv-unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-completed"]});}}
        onReturn={()=>{setModalCheckout(null);invalidatePdv();}}
@@ -1128,9 +1213,19 @@ export default function PdvPage() {
         {packageReceive ? <><div className="pdv-package-receive-summary"><span>Valor do pacote</span><strong>{formatCurrency(packageReceive.valorPacote)}</strong></div><PaymentEditor payments={packagePayments} total={money(packageReceive.valorPacote)} onChange={setPackagePayments} /></> : null}
       </Modal>
 
-      <Modal open={Boolean(saleDetailId)} title={saleDetailQuery.data ? `Venda #${saleDetailQuery.data.numero}` : "Venda"} onClose={() => setSaleDetailId(null)} size="lg" footer={unifiedOrderForSelectedSale ? <button className="ghost-button" type="button" onClick={()=>{setSaleDetailId(null);setUnifiedDraftToOpen(unifiedOrderForSelectedSale.id);setUnifiedInitialClient(null);setUnifiedInitialPet(null);setIndividualFallback(false);setTab("VENDA");}}>Abrir comanda para estorno integral</button> : saleDetailQuery.data?.status === "FINALIZADA" && canCancel ? <button className="ghost-button pdv-danger" type="button" onClick={() => { setCancelSale(saleDetailQuery.data); setSaleDetailId(null); }}>Cancelar venda</button> : null}>
-        {saleDetailQuery.isLoading ? <div className="loading-state">Carregando...</div> : saleDetailQuery.data ? <div className="pdv-sale-detail"><div className="pdv-sale-detail__summary"><div><span>Cliente</span><strong>{saleDetailQuery.data.cliente?.nome || "Consumidor"}</strong></div><div><span>Data</span><strong>{formatDateTime(saleDetailQuery.data.createdAt)}</strong></div><div><span>Total</span><strong>{formatCurrency(saleDetailQuery.data.valorTotal)}</strong></div><div><span>Status</span><strong>{saleStatusLabel(saleDetailQuery.data.status)}</strong></div></div><div className="table-scroll"><table><thead><tr><th>Item</th><th>Pet</th><th>Qtd.</th><th>Unitário</th><th>Total</th></tr></thead><tbody>{saleDetailQuery.data.itens.map((item) => <tr key={item.id}><td>{item.descricao}</td><td>{item.pet?.nome || "—"}</td><td>{money(item.quantidade)}</td><td>{formatCurrency(item.valorUnitario)}</td><td>{formatCurrency(item.valorTotal)}</td></tr>)}</tbody></table></div><div className="pdv-sale-payment-tags">{saleDetailQuery.data.pagamentos.map((p) => <span key={p.id}><CreditCard size={13} /> {paymentLabels[p.forma]} · {formatCurrency(p.valor)}</span>)}</div></div> : null}
-      </Modal>
+      {(closedUnifiedOrder||saleDetailId&&unifiedOrderForSelectedSale)&&<PdvUnifiedClosedSaleModal
+       key={unifiedOrderForSelectedSale.id} order={unifiedOrderForSelectedSale} companyId={selectedCompany?.id} organizationId={selectedOrganization?.id}
+       permissions={unifiedReversalPermissions} reversalEnabled={unifiedStatus.data?.estornoUnificadoDisponivel===true} canCancel={canCancel}
+       pets={clients.find(c=>c.id===unifiedOrderForSelectedSale.cliente?.id)?.pets||[]} selectedSale={saleDetailQuery.data}
+       onClose={()=>{setClosedUnifiedOrder(null);setSaleDetailId(null);invalidatePdv();}}
+       onReversed={()=>{queryClient.invalidateQueries({queryKey:["unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-reversals"]});}}/>}
+      {(saleDetailId||closedCommandId)&&!unifiedOrderForSelectedSale&&<PdvClosedSaleModal
+       sale={saleDetailQuery.data} order={closedCommandId?ordinaryClosedQuery.data:null} companyId={selectedCompany?.id}
+       loading={Boolean(saleDetailId&&(saleDetailQuery.isFetching||unifiedCompletedQuery.isFetching)||closedCommandId&&ordinaryClosedQuery.isFetching)}
+       error={saleDetailQuery.isError?getApiErrorMessage(saleDetailQuery.error):closedCommandId&&ordinaryClosedQuery.isError?getApiErrorMessage(ordinaryClosedQuery.error):""}
+       canCancel={canCancel&&(closedCommandId?Boolean(ordinaryClosedQuery.data&&!ordinaryClosedQuery.isFetching&&!ordinaryClosedQuery.isError):ordinarySaleConfirmed)}
+       onClose={()=>{setSaleDetailId(null);setClosedCommandId(null);}}
+       onCancel={sale=>{setCancelReason("");setCancelSale(sale);setSaleDetailId(null);setClosedCommandId(null);}}/>}
 
       <Modal open={Boolean(cancelSale)} title="Cancelar venda" subtitle={cancelSale ? `Venda #${cancelSale.numero} · ${formatCurrency(cancelSale.valorTotal)}` : ""} onClose={() => setCancelSale(null)} footer={<><button className="ghost-button" type="button" onClick={() => setCancelSale(null)}>Voltar</button><button className="primary-button" type="button" disabled={cancelReason.trim().length < 3 || cancelSaleMutation.isPending} onClick={() => cancelSaleMutation.mutate()}>Confirmar cancelamento</button></>}>
         <InlineNotice tone="warning">O cancelamento estorna pagamentos, restaura o estoque e reabre os itens da comanda quando aplicável.</InlineNotice><FormField label="Motivo"><textarea className="form-control form-control--textarea" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Informe o motivo..." /></FormField>

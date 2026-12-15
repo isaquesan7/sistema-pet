@@ -3,7 +3,7 @@
  * Este componente nao cobra, nao movimenta caixa, nao cria orcamentos implicitos.
  */
 import {useMemo,useState} from "react";
-import {ClipboardList,Search,Plus,Store,Eye,WalletCards,ArrowRight,ArrowDownCircle,ArrowUpCircle,CalendarClock} from "lucide-react";
+import {ClipboardList,Search,Plus,Store,Eye,WalletCards,ArrowRight,ArrowDownCircle,ArrowUpCircle,CalendarClock,LockKeyhole} from "lucide-react";
 import {formatCurrency,formatDateTime,formatDocument} from "../lib/formatters.js";
 
 const labels={ABERTA:"Aberta",PARCIALMENTE_FECHADA:"Parcialmente fechada",RESERVADA:"Reservada",FECHADA:"Fechada",FINALIZADA:"Finalizada",ESTORNADA:"Estornada",CANCELADA:"Cancelada"};
@@ -135,13 +135,13 @@ export default function PdvOrdersHome({
    </section>
    <section className="panel pdv-orders-cash"><div className="pdv-orders-side-head"><Store size={17}/><strong>Caixa · {companyName||"CNPJ selecionado"}</strong></div>
     <div className="pdv-orders-side-body">
-     <div className="pdv-orders-cash-status"><span className={openSession?"pdv-order-status is-closed":"pdv-order-status"}>{openSession?"Aberto":"Fechado"}</span><strong>{openSession?.caixa?.nome||"Sem caixa aberto"}</strong></div>
+     <div className="pdv-orders-cash-status"><span className="pdv-history-icon"><WalletCards size={22}/></span><div><strong>{openSession?.caixa?.nome||"Sem caixa aberto"}</strong><small>Sessão do CNPJ atual</small></div><span className={openSession?"pdv-order-status is-closed":"pdv-order-status"}>{openSession?"Aberto":"Fechado"}</span></div>
      <p>As operações financeiras são feitas no caixa do CNPJ atual, sem conexão automática com bancos ou maquininhas.</p>
      <div className="pdv-orders-cash-actions">
       <button className="ghost-button" type="button" onClick={onCash}><WalletCards size={15}/> Resumo e caixas</button>
-      {openSession&&<button className="ghost-button" type="button" onClick={()=>onCashAction("SUPPLY")}><ArrowDownCircle size={15}/> Suprimento</button>}
-      {openSession&&<button className="ghost-button" type="button" onClick={()=>onCashAction("WITHDRAW")}><ArrowUpCircle size={15}/> Sangria</button>}
-      {openSession&&<button className="ghost-button pdv-danger" type="button" onClick={()=>onCashAction("CLOSE")}>Fechar caixa</button>}
+      {openSession&&<button className="ghost-button pdv-cash-supply" type="button" onClick={()=>onCashAction("SUPPLY")}><ArrowDownCircle size={15}/> Suprimento</button>}
+      {openSession&&<button className="ghost-button pdv-cash-withdraw" type="button" onClick={()=>onCashAction("WITHDRAW")}><ArrowUpCircle size={15}/> Sangria</button>}
+      {openSession&&<button className="ghost-button pdv-cash-close" type="button" onClick={()=>onCashAction("CLOSE")}><LockKeyhole size={15}/> Fechar caixa</button>}
      </div>
     </div>
    </section>

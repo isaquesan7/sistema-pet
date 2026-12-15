@@ -193,3 +193,38 @@ test("cabeçalho e CTA compactos; modais retêm scroll/foco e ações destrutiva
  assert.match(modal,/document\.removeEventListener\("focusin"/);
  assert.match(modal,/event.key!=="Tab"/);
 });
+
+import {formsFromSavedPreparation} from "../src/lib/unifiedModalCheckout.js";
+test("retomada de comanda utiliza modal de leitura e reserva existente, sem catálogo",()=>{
+ assert.ok(page.includes('onOpenDraft={draft=>{setCheckoutNotice("");resumeMutation.reset();setResumeOrder(draft)'));
+ const resume=page.slice(page.indexOf("const resumeOrderQuery="),page.indexOf("const resumeMutation="));
+ assert.doesNotMatch(resume,/api.post|api.put/);
+ assert.match(resume,/preparacao-execucao/);
+ assert.match(page,/title="Retomar pagamento"/);
+ assert.match(page,/if\(!reservation\)\{/);
+ assert.match(page,/commandReviewMatches\(saved,fresh\)/);
+ const modal=read("../src/components/UnifiedCommandCheckoutModal.jsx");
+ assert.match(modal,/if\(immutable\)/);
+ assert.match(modal,/prep.fingerprint!==preparation.fingerprint/);
+ assert.match(modal,/disabled=\{pending\|\|immutable\}/);
+ assert.match(modal,/useState\(false\)/);
+});
+test("preparação recuperada preserva valores e não supõe parcelas do crédito",()=>{
+ const reservation={id:"r",operacoes:[{empresaId:"a",valor:"50.00"}]};
+ const prep={status:"PREPARADA",versao:2,reservaId:"r",operacoes:[{empresaId:"a",sessaoCaixaId:"cx",pagamentos:[{forma:"CARTAO_CREDITO",valorCentavos:5000}]}]};
+ const forms=formsFromSavedPreparation(prep,reservation,2);
+ assert.equal(forms.a.pagamentos[0].valor,"50.00");
+ assert.equal(forms.a.pagamentos[0].parcelas,"");
+ assert.equal(validModalPaymentMetadata(forms),false);
+ assert.throws(()=>formsFromSavedPreparation({...prep,reservaId:"other"},reservation,2));
+ assert.throws(()=>formsFromSavedPreparation({...prep,versao:3},reservation,2));
+ assert.throws(()=>formsFromSavedPreparation({...prep,operacoes:[{...prep.operacoes[0],pagamentos:[{forma:"PIX",valorCentavos:4900}]}]},reservation,2));
+});
+
+test("caixa mantém ações existentes com hierarquia e ícones próprios",()=>{
+ for(const marker of ["pdv-cash-hero","pdv-cash-supply","pdv-cash-withdraw","pdv-cash-close","LockKeyhole"])assert.ok(page.includes(marker),marker);
+ for(const marker of ["pdv-cash-supply","pdv-cash-withdraw","pdv-cash-close","LockKeyhole"])assert.ok(home.includes(marker),marker);
+ assert.match(page,/setCashModal\("SUPPLY"\)/);
+ assert.match(page,/setCashModal\("WITHDRAW"\)/);
+ assert.match(page,/setCashModal\("CLOSE"\)/);
+});
