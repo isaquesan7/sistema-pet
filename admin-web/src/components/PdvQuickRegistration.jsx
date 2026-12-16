@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
 import {ClientRegistrationModal,PetRegistrationModal} from "./RegistrationModals.jsx";
-import {emptyClientForm,emptyPetForm,clientRegistrationPayload,petRegistrationPayload} from "../lib/registrationForms.js";
+import {emptyClientForm,emptyPetForm,clientRegistrationPayload,petRegistrationPayload,validateClientForm} from "../lib/registrationForms.js";
 import {useAuth} from "../context/AuthContext.jsx";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import api,{getApiErrorMessage} from "../lib/api.js";
@@ -18,7 +18,7 @@ export default function PdvQuickRegistration({kind,tutor,onClose,onCreated}){
  const mutation=useMutation({retry:false,mutationFn:async()=>{
   if(!companyId||getSelectedCompanyId()!==companyId||!hasPermission(isPet?"pets.criar":"clientes.criar"))throw Error("Cadastro indisponível para o CNPJ atual.");
   if(isPet&&(!tutor?.id||form.clienteId!==tutor.id||!form.especieId||!form.nome.trim()))throw Error("Preencha tutor, espécie e nome do pet.");
-  if(!isPet&&!form.nome.trim())throw Error("Informe o nome do cliente.");
+  if(!isPet&&validateClientForm(form))throw Error(validateClientForm(form));
   const data=(await api.post(isPet?"/pets":"/clientes",isPet?petRegistrationPayload(form):clientRegistrationPayload(form))).data;
   const saved=isPet?data.pet:data.cliente;
   if(!saved?.id||isPet&&(saved.clienteId||saved.cliente?.id)!==tutor.id)throw Error("Cadastro não confirmado. Consulte os cadastros antes de repetir.");
@@ -30,7 +30,8 @@ export default function PdvQuickRegistration({kind,tutor,onClose,onCreated}){
  const close=()=>{if(!lock.current&&!mutation.isPending)onClose();};
  const updateField=(name,value)=>setForm(current=>({...current,[name]:value}));
  const submit=e=>{e.preventDefault();e.stopPropagation();if(lock.current||mutation.isPending)return;setError("");lock.current=true;mutation.mutate();};
- const common={open:true,form,updateField,submit,formError:error||(speciesQuery.isError?"Não foi possível consultar as espécies.":breedsQuery.isError?"Não foi possível consultar as raças.":""),pending:mutation.isPending,closeModal:close};
+ const common={open:true,form,setForm,updateField,submit,formError:error||(speciesQuery.isError?"Não foi possível consultar as espécies.":breedsQuery.isError?"Não foi possível consultar as raças.":""),pending:mutation.isPending,closeModal:close};
  return isPet?<PetRegistrationModal {...common} formId="pdv-quick-pet-form" setForm={setForm} clients={tutor?[tutor]:[]} species={speciesQuery.data||[]} breeds={breedsQuery.data||[]} lockedTutor/>:<ClientRegistrationModal {...common} formId="pdv-quick-client-form"/>;
 }
+
 

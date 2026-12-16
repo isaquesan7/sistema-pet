@@ -2,72 +2,21 @@ import StyledSelect from "./StyledSelect.jsx";
 import Modal from "./Modal.jsx";
 import FormField from "./FormField.jsx";
 import InlineNotice from "./InlineNotice.jsx";
-export function ClientRegistrationModal({open,editingClient,form,updateField,submit,formError,pending,closeModal,formId="client-form"}){return (
-      <Modal
-        open={open}
-        title={editingClient ? "Editar cliente" : "Novo cliente"}
-        subtitle={editingClient ? "Atualize os dados do tutor sem perder o histórico." : "Cadastre um novo tutor na organização."}
-        onClose={closeModal}
-        size="lg"
-        drawer
-        footer={
-          <>
-            <button type="button" className="ghost-button" onClick={closeModal} disabled={pending}>Cancelar</button>
-            <button type="submit" form={formId} className="primary-button" disabled={pending}>
-              {pending ? "Salvando..." : editingClient ? "Salvar alterações" : "Cadastrar cliente"}
-            </button>
-          </>
-        }
-      >
-        <form id={formId} className="form-stack" onSubmit={submit}>
-          <InlineNotice tone="error">{formError}</InlineNotice>
-
-          <div className="form-section">
-            <div className="form-section__heading">
-              <strong>Identificação</strong>
-              <span>Dados principais do tutor.</span>
-            </div>
-            <div className="form-grid form-grid--2">
-              <FormField label="Nome completo" className="form-field--wide">
-                <input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required />
-              </FormField>
-              <FormField label="CPF / CNPJ">
-                <input className="form-control" value={form.cpfCnpj} onChange={(e) => updateField("cpfCnpj", e.target.value)} placeholder="Somente números ou formatado" />
-              </FormField>
-              <FormField label="Data de nascimento">
-                <input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} />
-              </FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Contato</strong><span>Informações usadas pela recepção e pelo portal.</span></div>
-            <div className="form-grid form-grid--3">
-              <FormField label="WhatsApp"><input className="form-control" value={form.whatsapp} onChange={(e) => updateField("whatsapp", e.target.value)} /></FormField>
-              <FormField label="Telefone"><input className="form-control" value={form.telefone} onChange={(e) => updateField("telefone", e.target.value)} /></FormField>
-              <FormField label="E-mail"><input className="form-control" type="email" value={form.email} onChange={(e) => updateField("email", e.target.value)} /></FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Endereço</strong><span>Opcional, mas útil para cadastro completo e documentos.</span></div>
-            <div className="form-grid form-grid--4">
-              <FormField label="CEP"><input className="form-control" value={form.cep} onChange={(e) => updateField("cep", e.target.value)} /></FormField>
-              <FormField label="Logradouro" className="form-field--span-2"><input className="form-control" value={form.logradouro} onChange={(e) => updateField("logradouro", e.target.value)} /></FormField>
-              <FormField label="Número"><input className="form-control" value={form.numero} onChange={(e) => updateField("numero", e.target.value)} /></FormField>
-              <FormField label="Complemento"><input className="form-control" value={form.complemento} onChange={(e) => updateField("complemento", e.target.value)} /></FormField>
-              <FormField label="Bairro"><input className="form-control" value={form.bairro} onChange={(e) => updateField("bairro", e.target.value)} /></FormField>
-              <FormField label="Cidade"><input className="form-control" value={form.cidade} onChange={(e) => updateField("cidade", e.target.value)} /></FormField>
-              <FormField label="UF"><input className="form-control" maxLength={2} value={form.estado} onChange={(e) => updateField("estado", e.target.value.toUpperCase())} /></FormField>
-            </div>
-          </div>
-
-          <FormField label="Observações">
-            <textarea className="form-control form-control--textarea" rows={3} value={form.observacoes} onChange={(e) => updateField("observacoes", e.target.value)} />
-          </FormField>
-        </form>
-      </Modal>
-);}
+import ClientIdentityFields from "./ClientIdentityFields.jsx";
+import { useState,useEffect } from "react";
+import { registrationErrors } from "../lib/clientRegistrationRules.js";
+export function ClientRegistrationModal({open,editingClient,form,updateField,setForm,submit,formError,pending,closeModal,formId="client-form"}){
+ const [submitted,setSubmitted]=useState(false);
+ useEffect(()=>{if(!open)setSubmitted(false);},[open]);
+ const handleSubmit=e=>{e.preventDefault();e.stopPropagation();setSubmitted(true);if(Object.keys(registrationErrors(form)).length||pending)return;submit(e);};
+ return <Modal open={open} title={editingClient?"Editar cliente":"Novo cliente"} subtitle={editingClient?"Atualize os dados do tutor preservando o histórico.":"Cadastre o tutor para iniciar o atendimento."} onClose={closeModal} size="lg" drawer footer={<><button type="button" className="ghost-button" onClick={closeModal} disabled={pending}>Cancelar</button><button type="submit" form={formId} className="primary-button" disabled={pending}>{pending?"Salvando...":editingClient?"Salvar alterações":"Cadastrar cliente"}</button></>}>
+  <form id={formId} className="form-stack pv-registration-form" noValidate onSubmit={handleSubmit}>
+    <InlineNotice tone="error">{formError}</InlineNotice>
+    {submitted&&Object.keys(registrationErrors(form)).length>0&&<InlineNotice tone="error">Confira os campos destacados antes de salvar.</InlineNotice>}
+    <ClientIdentityFields key={editingClient?.id||"new"} open={open} editingClient={editingClient} form={form} updateField={updateField} setForm={setForm} pending={pending} submitted={submitted}/>
+  </form>
+ </Modal>;
+}
 export function PetRegistrationModal({open,editingPet,form,updateField,submit,formError,pending,closeModal,setForm,clients,species,breeds,lockedTutor=false,formId="pet-form"}){return (
       <Modal
         open={open}
@@ -112,4 +61,5 @@ export function PetRegistrationModal({open,editingPet,form,updateField,submit,fo
         </form>
       </Modal>
 );}
+
 
