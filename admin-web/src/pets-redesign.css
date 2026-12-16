@@ -1,0 +1,28 @@
+/* Pets: shared PointVet directory and registration patterns. */
+.pv-pet-directory .pv-client-hero{background:linear-gradient(115deg,#fff 45%,#e9f9f4);border-color:#dceee8}
+.pv-pet-directory .pv-client-hero-icon,.pv-pet-directory .avatar-soft{background:#e3f6ef;color:#087d63}
+.pv-pet-directory .pv-directory-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pv-pet-directory .pv-directory-toolbar-head h2 svg{color:#087d63}
+.pv-pet-directory .pv-directory-toolbar-head>span{color:#087d63;background:#e7f8f2}
+.pv-pet-directory .pv-pet-species{display:inline-flex;align-items:center;gap:5px;font-size:12px;border-radius:7px;padding:4px 8px;color:#08765d;background:#e7f6f1;font-weight:700}
+.pv-pet-directory .pv-pet-contact,.pv-pet-directory .pv-pet-weight{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.pv-pet-contact svg{color:#57708e}.pv-pet-weight svg{color:#2869bb}.pv-pet-weight strong{color:#2869bb;font-variant-numeric:tabular-nums}
+.pv-pet-directory .table-action--weight{color:#2869bb;background:#edf5ff}.pv-pet-directory .table-action--edit{color:#6553ce;background:#f0edff}
+.pv-pet-registration .pv-registration-section{overflow:visible}.pv-pet-tutor-row{align-items:flex-start}.pv-pet-tutor-row>.pv-quick-select-button{height:44px}
+.pv-tutor-search{flex:1;min-width:0;display:grid;gap:6px}.pv-tutor-search-input{position:relative;display:flex;align-items:center;gap:6px;min-width:0}
+.pv-tutor-search-input>svg{position:absolute;left:12px;color:#68758b;pointer-events:none}.pv-tutor-search-input input{width:100%;min-width:0;padding-left:36px;padding-right:36px}
+.pv-tutor-search-input .icon-button{position:absolute;right:5px;min-width:30px;width:30px;height:30px;min-height:30px;border:0;background:transparent}
+.pv-tutor-selected{display:flex;gap:5px;align-items:center;color:#08765d;font-size:12px;font-weight:650}
+.pv-tutor-results{border:1px solid #dce3ed;border-radius:10px;box-shadow:0 5px 15px #2236560b;overflow:hidden;background:#fff;min-width:0}
+.pv-tutor-results [role=listbox]{max-height:215px;overflow:auto;overscroll-behavior:contain}
+.pv-tutor-results [role=option]{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;cursor:pointer;gap:8px;border-bottom:1px solid #edf0f5;color:#2b3951}
+.pv-tutor-results [role=option]>span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.pv-tutor-results [role=option] strong{font-size:14px}.pv-tutor-results [role=option] small{font-size:12px;color:#63718a}
+.pv-tutor-results [role=option]:hover,.pv-tutor-results [role=option].is-active{background:#f0edff;color:#5546b6}.pv-tutor-results [role=option][aria-selected=true]{background:#e8f7ef;color:#08765d}
+.pv-tutor-results p{font-size:13px;color:#52617a;line-height:1.5;margin:0;padding:12px}.pv-tutor-result-message button{margin:0 12px 10px}
+.pv-tutor-pagination{display:flex;justify-content:space-between;align-items:center;padding:5px 8px;color:#54637a}.pv-tutor-pagination .icon-button{min-height:31px;min-width:31px}
+.pv-weight-context{display:flex;gap:12px;align-items:center;border:1px solid #d9e9fb;background:#f2f7ff;padding:14px;border-radius:12px;color:#2869bb}
+.pv-weight-context>div{display:grid;gap:4px}.pv-weight-context small{color:#536783}.pv-weight-context strong{font-size:21px;color:#263e62}
+@media(max-width:620px){.pv-pet-directory .pv-directory-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-pet-directory .pv-directory-metric:first-child{grid-column:1/-1}.pv-pet-registration .pv-quick-select-row{gap:6px}}
+.pv-drawer:has(.pv-pet-registration) .pv-care-modal-heading,.modal-card:has(#weight-form) .pv-care-modal-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.pv-drawer:has(.pv-pet-registration) .pv-care-modal-icon,.modal-card:has(#weight-form) .pv-care-modal-icon{display:grid;place-items:center;flex:none;width:45px;height:45px;border-radius:13px;background:#e7f8f2;color:#087d63}
+.modal-card:has(#weight-form) .pv-care-modal-icon{background:#eaf3ff;color:#2869bb}

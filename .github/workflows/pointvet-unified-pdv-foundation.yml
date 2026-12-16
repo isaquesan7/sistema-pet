@@ -302,6 +302,11 @@ on:
       - "admin-web/tests/fixtures/package-model-picker.*"
       - "admin-web/tests/fixtures/grooming-redesign.*"
       - "admin-web/tests/fixtures/client-redesign.*"
+      - "admin-web/tests/fixtures/pets-redesign.*"
+      - "admin-web/tests/pet-registration.test.mjs"
+      - "admin-web/src/pages/PetsPage.jsx"
+      - "admin-web/src/components/TutorSearchSelect.jsx"
+      - "admin-web/src/pets-redesign.css"
       - "admin-web/src/care-redesign.css"
       - "admin-web/src/components/GroomingDatePicker.jsx"
       - "admin-web/src/components/GroomingAttachments.jsx"
@@ -512,6 +517,7 @@ jobs:
           npm ci
           node --test tests/unified-role-acceptance.test.mjs tests/unified-pdv-layout.test.mjs tests/pdv-layout.test.mjs tests/unified-context.test.mjs tests/pdv-single-screen.test.mjs tests/pdv-uniform-ux.test.mjs tests/pdv-orders-first.test.mjs tests/pdv-visual-reference.test.mjs tests/pdv-order-quantity.test.mjs tests/pdv-unified-guided-checkout.test.mjs tests/pdv-unified-history-reversal.test.mjs
           node --test tests/finance-overview.test.mjs
+          node --test tests/pet-registration.test.mjs
           node --test tests/package-model-picker.browser.test.mjs
           npm run build
       - name: Client portal build
@@ -648,6 +654,7 @@ jobs:
       - name: M.5.73 apply 22 then 28 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 
 

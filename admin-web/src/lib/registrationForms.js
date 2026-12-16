@@ -61,8 +61,8 @@ const payload = {
       cor: form.cor || null,
       microchip: form.microchip || null,
       fotoUrl: form.fotoUrl || null,
-      alergias: form.alergias || null,
-      doencasPreexistentes: form.doencasPreexistentes || null,
+      // Clinical alerts are managed in clinical workflows, not registration.
+      // Omit them to preserve historical values on PATCH.
       observacoes: form.observacoes || null,
       ...(form.peso ? { peso: Number(form.peso) } : {}),
     };
@@ -73,3 +73,4 @@ const payload = {
 
 export function clientFormFromRecord(client){return Object.fromEntries(Object.keys(emptyClientForm).map(k=>[k,k==="dataNascimento"?String(client?.[k]||"").slice(0,10):client?.[k]||""]));}
 export function validateClientForm(form){return Object.values(registrationErrors(form)).join(" ");}
+
