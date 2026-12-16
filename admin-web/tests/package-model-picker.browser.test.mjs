@@ -47,3 +47,6 @@ test("grooming and package redesign: mobile modal flow and calendar", {timeout:9
 
 test("customer workspace: desktop directory, profile tabs and CEP editing", {timeout:90000}, t=>runBrowser(t,{fixture:"client-redesign",dataset:"clientTest",errorKey:"clientError"}));
 test("customer workspace: mobile drawer and CEP editing", {timeout:90000}, t=>runBrowser(t,{fixture:"client-redesign",dataset:"clientTest",errorKey:"clientError",width:390,height:844}));
+
+test("pet directory: desktop drawer, searchable tutor, quick registration and preserved clinical data", {timeout:90000}, t=>runBrowser(t,{fixture:"pets-redesign",dataset:"petsTest",errorKey:"petsError"}));
+test("pet directory: mobile drawer and nested registration", {timeout:90000}, t=>runBrowser(t,{fixture:"pets-redesign",dataset:"petsTest",errorKey:"petsError",width:390,height:844}));
