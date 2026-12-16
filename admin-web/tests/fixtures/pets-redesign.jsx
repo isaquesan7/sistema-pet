@@ -55,7 +55,7 @@ async function run(){
  btn("Novo pet").click();const parent=await until(()=>dialog()?.getAttribute("aria-label")==="Novo pet"&&dialog(),"pet drawer");
  const rect=parent.getBoundingClientRect();assert(parent.classList.contains("pv-drawer")&&Math.abs(rect.right-innerWidth)<2&&rect.left>=-1,"drawer anchored to right");
  assert(!parent.textContent.includes("Saúde e manejo")&&!parent.textContent.includes("Alergias"),"clinical sections removed");
- const tutorInput=labelled("Tutor",parent);tutorInput.focus();await until(()=>parent.querySelector('[role="option"]')?.textContent.includes("Tutor inicial"),"initial tutor list");
+ const tutorInput=labelled("Tutor",parent);await until(()=>document.activeElement===parent||parent.contains(document.activeElement),"drawer focus established");tutorInput.focus();tutorInput.click();await until(()=>tutorInput.getAttribute("aria-expanded")==="true","tutor dropdown opened");await until(()=>parent.querySelector('[role="option"]')?.textContent.includes("Tutor inicial"),"initial tutor list");
  labelled("Próximos tutores",parent).click();await until(()=>parent.querySelector('[role="option"]')?.textContent.includes("Tutor remoto"),"tutor pagination");
  inputValue(tutorInput,"Tutor remoto");await until(()=>reads.some(r=>r.path==="/clientes"&&r.params.busca==="Tutor remoto")&&parent.querySelector('[role="option"]')?.textContent.includes("Tutor remoto"),"search beyond first page");
  keyboard(tutorInput,"ArrowDown");await until(()=>tutorInput.getAttribute("aria-activedescendant"),"active result");keyboard(tutorInput,"Enter");await until(()=>parent.textContent.includes("Tutor vinculado")&&tutorInput.value==="Tutor remoto","keyboard selection");
