@@ -50,3 +50,6 @@ test("customer workspace: mobile drawer and CEP editing", {timeout:90000}, t=>ru
 
 test("pet directory: desktop drawer, searchable tutor, quick registration and preserved clinical data", {timeout:90000}, t=>runBrowser(t,{fixture:"pets-redesign",dataset:"petsTest",errorKey:"petsError"}));
 test("pet directory: mobile drawer and nested registration", {timeout:90000}, t=>runBrowser(t,{fixture:"pets-redesign",dataset:"petsTest",errorKey:"petsError",width:390,height:844}));
+
+test("catalog: desktop drawers, pricing, filters and preserved product/service configuration", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError"}));
+test("catalog: mobile drawers, pricing and history", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError",width:390,height:844}));

@@ -303,6 +303,10 @@ on:
       - "admin-web/tests/fixtures/grooming-redesign.*"
       - "admin-web/tests/fixtures/client-redesign.*"
       - "admin-web/tests/fixtures/pets-redesign.*"
+      - "admin-web/tests/fixtures/catalog-redesign.*"
+      - "admin-web/tests/catalog-registration.test.mjs"
+      - "admin-web/src/catalog-redesign.css"
+      - "admin-web/src/lib/catalogRegistration.js"
       - "admin-web/tests/pet-registration.test.mjs"
       - "admin-web/src/pages/PetsPage.jsx"
       - "admin-web/src/components/TutorSearchSelect.jsx"
@@ -517,7 +521,7 @@ jobs:
           npm ci
           node --test tests/unified-role-acceptance.test.mjs tests/unified-pdv-layout.test.mjs tests/pdv-layout.test.mjs tests/unified-context.test.mjs tests/pdv-single-screen.test.mjs tests/pdv-uniform-ux.test.mjs tests/pdv-orders-first.test.mjs tests/pdv-visual-reference.test.mjs tests/pdv-order-quantity.test.mjs tests/pdv-unified-guided-checkout.test.mjs tests/pdv-unified-history-reversal.test.mjs
           node --test tests/finance-overview.test.mjs
-          node --test tests/pet-registration.test.mjs
+          node --test tests/pet-registration.test.mjs tests/catalog-registration.test.mjs
           node --test tests/package-model-picker.browser.test.mjs
           npm run build
       - name: Client portal build
@@ -530,7 +534,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Docker Official Image, published on Amazon ECR Public (avoids Docker Hub auth throttling).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: pointvet_ci
           POSTGRES_PASSWORD: pointvet_ci_only
@@ -623,7 +628,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        # Docker Official Image, published on Amazon ECR Public (avoids Docker Hub auth throttling).
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: pointvet_upgrade_ci
           POSTGRES_PASSWORD: pointvet_upgrade_ci_only
@@ -654,6 +660,7 @@ jobs:
       - name: M.5.73 apply 22 then 28 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 
 

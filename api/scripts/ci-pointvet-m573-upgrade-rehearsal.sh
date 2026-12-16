@@ -33,7 +33,7 @@ restore_checkout(){
 trap restore_checkout EXIT
 psql_ci(){
  docker run --rm -i --network host \
-  -e PGPASSWORD=pointvet_upgrade_ci_only postgres:18 \
+  -e PGPASSWORD=pointvet_upgrade_ci_only public.ecr.aws/docker/library/postgres:18 \
   psql -X -q -A -t -v ON_ERROR_STOP=1 \
   -h 127.0.0.1 -p 5434 -U pointvet_upgrade_ci -d pointvet_upgrade_ci "$@"
 }
