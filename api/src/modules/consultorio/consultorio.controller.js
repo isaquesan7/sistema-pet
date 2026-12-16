@@ -44,6 +44,13 @@ function mapError(error, res, next) {
     ITEM_NAO_CONTROLA_ESTOQUE: [409, "O item selecionado não possui controle de estoque."],
     ESTOQUE_INSUFICIENTE: [409, "Estoque insuficiente para registrar este consumo."],
     QUANTIDADE_INVALIDA: [400, "Quantidade inválida."],
+    QUANTIDADE_SERVICO_INTEIRA: [400, "Serviços exigem quantidade inteira, a partir de 1."],
+    LOTE_INVALIDO: [400, "Lote não pertence ao produto selecionado."],
+    HORARIO_INVALIDO: [400,"Horário de atendimento inválido."],
+    PERIODO_INVALIDO: [400,"Período inválido."],
+    HORARIO_INDISPONIVEL: [409,"O horário selecionado já está ocupado."],
+    ATENDIMENTO_NAO_INICIADO: [409,"Inicie o atendimento antes de finalizar."],
+    CANCELAMENTO_CLINICO_REQUER_CONFERENCIA: [409,"Este atendimento possui vínculo ou registros clínicos. Confira a comanda e o prontuário antes de cancelar."],
     ATENDIMENTO_ENCERRADO: [409, "Este atendimento já está encerrado e não pode receber esta alteração."],
     EXAME_NAO_ENCONTRADO: [404, "Exame não encontrado neste atendimento."],
   };
@@ -69,14 +76,14 @@ export async function resumo(req, res, next) {
   try {
     const dados = await service.resumo({ empresaId: req.empresa.id, inicio: req.query.inicio, fim: req.query.fim });
     res.json({ success: true, dados });
-  } catch (error) { next(error); }
+  } catch (error) { mapError(error, res, next); }
 }
 
 export async function listar(req, res, next) {
   try {
     const dados = await service.listarAtendimentos({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, busca: req.query.busca?.trim(), status: req.query.status, inicio: req.query.inicio, fim: req.query.fim });
     res.json({ success: true, dados });
-  } catch (error) { next(error); }
+  } catch (error) { mapError(error, res, next); }
 }
 
 export async function criar(req, res, next) {
@@ -114,7 +121,8 @@ export async function iniciar(req, res, next) {
 
 export async function finalizar(req, res, next) {
   try {
-    const atendimento = await service.finalizarAtendimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: req.params.id });
+    const dados=parse(atendimentoAtualizarSchema,req.body||{},res); if(!dados)return;
+    const atendimento = await service.finalizarAtendimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: req.params.id, dados });
     await auditar(req, "FINALIZAR_ATENDIMENTO", "AtendimentoClinico", atendimento.id);
     res.json({ success: true, atendimento });
   } catch (error) { mapError(error, res, next); }

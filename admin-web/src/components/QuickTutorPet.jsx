@@ -23,7 +23,7 @@ export default function QuickTutorPet({clients,clienteId,petId,onTutorChange,onP
    setNewPets(items=>[...items.filter(p=>p.id!==saved.id),{...saved,clienteId:saved.clienteId||tutor.id}]);
    onPetChange(saved.id);
   }
-  for(const key of ["grooming-clients","package-clients","pet-hub","pet-service-hub","grooming-checklists"])void qc.invalidateQueries({queryKey:[key]});
+  for(const key of ["grooming-clients","package-clients","pet-hub","pet-service-hub","grooming-checklists","clinic-clients"])void qc.invalidateQueries({queryKey:[key]});
  };
  const scope=`${selectedOrganization?.id}:${selectedCompany?.id}`;
  return <>
