@@ -315,9 +315,9 @@
 .pv-care .grooming-ficha { background:#fff; }
 .pv-care .grooming-ficha>.primary-button { justify-self:end; }
 .pv-os-count { background:#ede9fe; color:#5142b5; font-weight:700; padding:3px 8px; border-radius:999px; font-size:12px; }
-.pv-os-attach-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.pv-os-attach-fields { display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); gap:12px; }
 .pv-os-file-input { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.pv-os-upload-area { border:1.5px dashed #b9afea; border-radius:12px; background:#faf9ff; color:#5142b5; padding:22px 12px; display:grid; gap:7px; place-items:center; cursor:pointer; width:100%; text-align:center; }
+.pv-os-upload-area { border:1.5px dashed #b9afea; border-radius:12px; background:#faf9ff; color:#5142b5; padding:15px 12px; display:grid; gap:6px; place-items:center; cursor:pointer; width:100%; text-align:center; }
 .pv-os-upload-area:hover,.pv-os-upload-area:focus-visible { border-color:#6355d5; background:#f0edff; }
 .pv-os-upload-area span,.pv-os-file-selected small { font-size:12px; color:#64748b; }
 .pv-os-file-selected,.pv-os-attachment-row { display:flex; align-items:center; gap:10px; border:1px solid #e1e7ef; padding:12px; border-radius:10px; background:#f8fafc; }
@@ -343,5 +343,6 @@
   .pv-care .pv-os-summary strong { font-size:12px; }
   .pv-care .grooming-ficha .form-grid--3 { grid-template-columns:1fr; }
   .pv-care .grooming-detail-section,.pv-care .grooming-ficha { padding:13px; }
+  .pv-os-attach-fields { grid-template-columns:minmax(0,1fr); }
   .pv-os-upload-button { justify-self:stretch; }
 }
