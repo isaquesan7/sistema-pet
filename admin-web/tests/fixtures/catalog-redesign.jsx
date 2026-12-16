@@ -46,7 +46,7 @@ const checkbox=(scope,label)=>[...scope.querySelectorAll(".pv-catalog-check")].f
 function checkDrawer(d){
  const rect=d.getBoundingClientRect();assert(d.classList.contains("pv-drawer")&&Math.abs(rect.right-innerWidth)<2&&rect.left>=-1,"drawer anchored right");
  const body=d.querySelector(".modal-card__body");assert(body.scrollWidth<=body.clientWidth+2,"drawer has horizontal overflow");
- assert(d.querySelector(".modal-card__footer").getBoundingClientRect().bottom<=innerHeight+2,"footer outside viewport");
+ const footer=d.querySelector(".modal-card__footer").getBoundingClientRect();assert(footer.bottom<=innerHeight+2&&footer.top>=0,"footer outside viewport: "+JSON.stringify({bottom:footer.bottom,top:footer.top,innerHeight,drawerBottom:rect.bottom}));
 }
 async function run(){
  await until(()=>labelled("Editar Ração CI"),"product list");

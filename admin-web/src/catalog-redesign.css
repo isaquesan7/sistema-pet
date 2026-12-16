@@ -60,3 +60,9 @@
 .pv-catalog-history dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
 .pv-catalog-history dd{margin:3px 0 0;font-size:13px;color:#26364f;font-weight:650;overflow-wrap:anywhere}
 @media(max-width:620px){.pv-catalog-tabs{width:100%}.pv-catalog-tabs button{flex:1;padding:11px 12px}.pv-catalog-page .pv-catalog-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-catalog-page .pv-catalog-metrics>article:first-child{grid-column:1/-1}.pv-catalog-page .pv-directory-filter{max-width:none}.pv-catalog-page .pv-catalog-metric-note{font-size:11px}.pv-catalog-pricing{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-catalog-pricing>div:first-child{grid-column:1/-1}.pv-catalog-history-head{flex-wrap:wrap}}
+/* A full-height drawer must not move its footer below the viewport on open. */
+.modal-layer:has(.pv-catalog-form){animation:pv-catalog-drawer-fade .14s ease-out}
+@keyframes pv-catalog-drawer-fade{from{opacity:0}to{opacity:1}}
+.modal-card.pv-drawer:has(.pv-catalog-form){height:100dvh;max-height:100dvh}
+.modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__body{flex:1 1 0;min-height:0;overflow:auto}
+.modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__header,.modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__footer{flex:0 0 auto}
