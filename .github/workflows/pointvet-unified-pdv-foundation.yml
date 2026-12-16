@@ -534,7 +534,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Docker Official Image, published on Amazon ECR Public (avoids Docker Hub auth throttling).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: pointvet_ci
           POSTGRES_PASSWORD: pointvet_ci_only
@@ -627,7 +628,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        # Docker Official Image, published on Amazon ECR Public (avoids Docker Hub auth throttling).
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: pointvet_upgrade_ci
           POSTGRES_PASSWORD: pointvet_upgrade_ci_only
