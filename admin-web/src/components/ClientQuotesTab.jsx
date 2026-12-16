@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /** Client quotes: real service-backed creation, approvals and searchable history. */
 import {useState} from "react";
 import {useQuery,useMutation,useQueryClient} from "@tanstack/react-query";
@@ -19,7 +20,7 @@ export default function ClientQuotesTab({clientId,pets=[],companyId,canCreate=fa
  const updateItem=(index,key,value)=>setForm(f=>({...f,itens:f.itens.map((item,i)=>i===index?{...item,[key]:value}:item)}));
  return <div className="pv-client-quotes">
   <div className="pv-detail-section-actions"><h3>Orçamentos do cliente</h3>{canCreate&&<button className="primary-button" onClick={()=>setDrawer(true)}><Plus size={17}/> Novo orçamento</button>}</div>
-  <div className="pv-client-quote-filters"><label>Situação<select className="form-control" value={filter} onChange={e=>setFilter(e.target.value)}><option value="TODOS">Todos</option>{["RASCUNHO","ENVIADO","APROVADO","REJEITADO","CANCELADO","EXPIRADO"].map(x=><option key={x} value={x}>{x.replaceAll("_"," ")}</option>)}</select></label></div>
+  <div className="pv-client-quote-filters"><label>Situação<StyledSelect className="form-control" value={filter} onChange={e=>setFilter(e.target.value)}><option value="TODOS">Todos</option>{["RASCUNHO","ENVIADO","APROVADO","REJEITADO","CANCELADO","EXPIRADO"].map(x=><option key={x} value={x}>{x.replaceAll("_"," ")}</option>)}</StyledSelect></label></div>
   {error&&<p className="alert alert--error">{error}</p>}
   <p className="pv-dashboard-note">Propostas comerciais por empresa. A aprovação não cria venda, pagamento, crédito disponível, estoque ou documento fiscal. Para usar no PDV Unificado será exigida vinculação segura ao catálogo.</p>
   <div className="pv-detail-ledger">{query.isLoading?<p>Carregando orçamentos...</p>:query.isError?<p className="alert alert--error">{getApiErrorMessage(query.error)}</p>:quotes.length?quotes.map(q=><div key={q.id} className="pv-quote-row"><strong>Orçamento #{q.numero}</strong><span>{q.status} · {new Date(q.createdAt).toLocaleDateString("pt-BR")}</span><strong>{formatCurrency(q.total)}</strong><small>{q.itens?.map(i=>i.descricao).join(", ")}</small><div className="pv-pet-card-actions">{canCreate&&q.status==="RASCUNHO"&&<button className="ghost-button" disabled={change.isPending} onClick={()=>change.mutate({id:q.id,status:"ENVIADO"})}>Marcar enviado</button>}{canCreate&&["RASCUNHO","ENVIADO"].includes(q.status)&&<><button className="ghost-button" disabled={change.isPending} onClick={()=>change.mutate({id:q.id,status:"APROVADO"})}>Aprovar</button><button className="ghost-button pv-danger-action" disabled={change.isPending} onClick={()=>{if(window.confirm("Cancelar este orçamento?"))change.mutate({id:q.id,status:"CANCELADO"});}}>Cancelar</button></>}{canPreview&&q.status==="APROVADO"&&<button type="button" className="ghost-button" onClick={()=>{setPreviewQuote(q);setMappings({});setCatalogSearch("");setPreviewResult(null);setPreviewError("");}}>Conferir no PDV</button>}<button className="ghost-button" onClick={()=>window.print()}><Printer size={16}/> Imprimir</button></div></div>):<p className="pv-empty">Nenhum orçamento encontrado.</p>}</div>
@@ -29,7 +30,7 @@ export default function ClientQuotesTab({clientId,pets=[],companyId,canCreate=fa
     <label>Pesquisar catálogo da empresa<input className="form-control" value={catalogSearch} placeholder="Nome do produto ou serviço" onChange={e=>{setCatalogSearch(e.target.value);setPreviewResult(null);}}/></label>
     {catalogQuery.isError&&<p className="alert alert--error">{getApiErrorMessage(catalogQuery.error)}</p>}
     {catalogQuery.isLoading&&<p>Carregando catálogo...</p>}
-    {(previewQuote?.itens||[]).map(i=><label key={i.id} className="pv-quote-preview-mapping"><span><strong>{i.descricao}</strong> · {Number(i.quantidade)} × {formatCurrency(i.valorUnitario)}</span><select className="form-control" value={mappings[i.id]||""} onChange={e=>{setMappings(m=>({...m,[i.id]:e.target.value}));setPreviewResult(null);}}><option value="">Escolha um item da mesma empresa</option>{shownCatalog.map(c=><option key={c.id} value={c.id}>{c.nome} · {formatCurrency(c.precoVenda)}</option>)}{mappings[i.id]&&!shownCatalog.some(c=>c.id===mappings[i.id])&&<option value={mappings[i.id]}>Item escolhido (fora do filtro)</option>}</select></label>)}
+    {(previewQuote?.itens||[]).map(i=><label key={i.id} className="pv-quote-preview-mapping"><span><strong>{i.descricao}</strong> · {Number(i.quantidade)} × {formatCurrency(i.valorUnitario)}</span><StyledSelect className="form-control" value={mappings[i.id]||""} onChange={e=>{setMappings(m=>({...m,[i.id]:e.target.value}));setPreviewResult(null);}}><option value="">Escolha um item da mesma empresa</option>{shownCatalog.map(c=><option key={c.id} value={c.id}>{c.nome} · {formatCurrency(c.precoVenda)}</option>)}{mappings[i.id]&&!shownCatalog.some(c=>c.id===mappings[i.id])&&<option value={mappings[i.id]}>Item escolhido (fora do filtro)</option>}</StyledSelect></label>)}
     {previewError&&<p className="alert alert--error">{previewError}</p>}
     {previewResult&&<div className="pv-quote-preview-confirmation"><strong>Conferência concluída — {formatCurrency(previewResult.total)}</strong><p>Os itens correspondem ao catálogo atual. Nenhuma venda, comanda ou movimentação foi criada.</p><small>Esta é somente a prévia; a conversão efetiva ainda está em testes.</small></div>}
    </div>
@@ -40,7 +41,7 @@ export default function ClientQuotesTab({clientId,pets=[],companyId,canCreate=fa
    <label>Validade<input type="date" className="form-control" value={form.validade} onChange={e=>setForm(f=>({...f,validade:e.target.value}))}/></label>
    {form.itens.map((item,index)=><div className="pv-quote-item" key={index}>
     <strong>Item {index+1}</strong><label>Descrição<input className="form-control" required minLength={2} value={item.descricao} onChange={e=>updateItem(index,"descricao",e.target.value)}/></label>
-    <label>Pet<select className="form-control" value={item.petId} onChange={e=>updateItem(index,"petId",e.target.value)}><option value="">Sem pet específico</option>{pets.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
+    <label>Pet<StyledSelect className="form-control" value={item.petId} onChange={e=>updateItem(index,"petId",e.target.value)}><option value="">Sem pet específico</option>{pets.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></label>
     <div className="pv-quote-numbers"><label>Quantidade<input className="form-control" type="number" min="0.001" step="0.001" required value={item.quantidade} onChange={e=>updateItem(index,"quantidade",e.target.value)}/></label><label>Preço unitário<input className="form-control" type="number" min="0" step="0.01" required value={item.valorUnitario} onChange={e=>updateItem(index,"valorUnitario",e.target.value)}/></label></div>
     {form.itens.length>1&&<button type="button" className="ghost-button" onClick={()=>setForm(f=>({...f,itens:f.itens.filter((_,i)=>i!==index)}))}>Remover item</button>}
    </div>)}
@@ -52,3 +53,4 @@ export default function ClientQuotesTab({clientId,pets=[],companyId,canCreate=fa
   </Modal>
  </div>;
 }
+

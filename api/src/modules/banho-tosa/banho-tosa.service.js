@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createChecklistSnapshot } from "./grooming-checklist.js";
 import { presignObject } from "../../config/storage.js";
 import { uploadArquivo, excluirArquivo } from "../seguranca/seguranca.service.js";
 import { PRIVATE_ATTACHMENT_PREFIX, privateAttachmentId, validateAttachmentContent } from "./grooming-attachment.js";
@@ -445,6 +446,9 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
   await validarProfissional(tx, { empresaId, organizacaoId, profissionalId: dados.profissionalId });
 
   const anterior=agendamento?.ordem;
+  if(anterior&&await tx.checklistEntradaBanhoTosa.findUnique({where:{ordemId:anterior.id},select:{ordemId:true}}))throw Error("AGENDAMENTO_JA_CHECKIN");
+  const operador=await tx.usuario.findUnique({where:{id:usuarioId},select:{nome:true}});
+  const checklistEntrada=createChecklistSnapshot(dados.checklist,{usuarioId,usuarioNome:operador?.nome});
   let comandaId=dados.comandaId||anterior?.comandaId||null;
   if(dados.comandaId&&dados.comandaId!==anterior?.comandaId)await validarComandaServico(tx,{comandaId:dados.comandaId,organizacaoId,clienteId:dados.clienteId,empresaId,usuarioId});
   if(anterior?.comandaId){
@@ -467,6 +471,8 @@ async function criarOrdemNoTx(tx, { empresaId, organizacaoId, usuarioId, dados, 
       ...dataOrdem,
     },
   });
+
+  await tx.checklistEntradaBanhoTosa.create({data:{ordemId:ordem.id,dados:checklistEntrada}});
 
   await criarItensOrdem(tx, {
     ordem,
@@ -519,6 +525,7 @@ export async function checkinAgendamento({ empresaId, organizacaoId, usuarioId, 
         profissionalId: dados.profissionalId || agendamento.profissionalId,
         previsaoSaida: dados.previsaoSaida,
         observacoesEntrada: dados.observacoesEntrada,
+        checklist: dados.checklist,
         itens,
       },
     });
@@ -560,17 +567,19 @@ export async function listarOrdens({ empresaId, organizacaoId, data, inicio: ini
 export async function buscarOrdem({ empresaId, organizacaoId, id }) {
   const ordem = await prisma.ordemServicoBanhoTosa.findFirst({
     where: { id, empresaId, empresa: { organizacaoId } },
-    include: ordemInclude,
+    include: { ...ordemInclude, checklistRegistro:{select:{dados:true}} },
   });
   if (!ordem) throw new Error("ORDEM_NAO_ENCONTRADA");
+  const {checklistRegistro,...resto}=ordem;
+  const ordemComChecklist={...resto,checklistEntrada:checklistRegistro?.dados||null};
   const ids = ordem.anexos.map(a => privateAttachmentId(a.url)).filter(Boolean);
-  if (!ids.length) return ordem;
+  if (!ids.length) return ordemComChecklist;
   const arquivos = await prisma.arquivoPetRise.findMany({
     where: { ...attachmentScope(ordem, organizacaoId), id: { in: ids } },
     select: { id: true, nomeOriginal: true, mimeType: true, tamanhoBytes: true },
   });
   const byId = new Map(arquivos.map(a => [a.id, a]));
-  return { ...ordem, anexos: ordem.anexos.map(a => {
+  return { ...ordemComChecklist, anexos: ordem.anexos.map(a => {
     const id = privateAttachmentId(a.url);
     if (!id) return a;
     const arquivo = byId.get(id);
@@ -771,3 +780,18 @@ export async function resumoPet({empresaId,organizacaoId,petId}){
  return {ordens,pacotes:pacotes.map(p=>({...p,itens:p.itens.map(i=>({nome:i.itemCatalogo.nome,total:Number(i.quantidadeTotal),consumida:Number(i.quantidadeConsumida)}))})),agendamentos};
 }
 
+
+
+/** Permanent per-order snapshots, paginated rather than limited to recent services. */
+export async function historicoChecklists({empresaId,organizacaoId,petId,pagina=1}){
+ const pet=await prisma.pet.findFirst({where:{id:petId,cliente:{organizacaoId}},select:{id:true}});
+ if(!pet)throw Error("PET_NAO_ENCONTRADO");
+ const where={petId,empresaId,empresa:{organizacaoId},checklistRegistro:{isNot:null}};
+ const limit=15;
+ const page=Math.min(Math.max(Number.isSafeInteger(pagina)?pagina:1,1),100000);
+ const [dados,total]=await Promise.all([
+  prisma.ordemServicoBanhoTosa.findMany({where,orderBy:[{entrada:"desc"},{id:"desc"}],skip:(page-1)*limit,take:limit,select:{id:true,numero:true,entrada:true,status:true,checklistRegistro:{select:{dados:true}}}}),
+  prisma.ordemServicoBanhoTosa.count({where}),
+ ]);
+ return {dados:dados.map(({checklistRegistro,...ordem})=>({...ordem,checklistEntrada:checklistRegistro.dados})),total,pagina:page,limite:limit};
+}

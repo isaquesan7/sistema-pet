@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -171,7 +172,7 @@ export default function ReportsPage() {
       <div className="reports-filter-fields">
         <label><CalendarDays size={14}/><span>De</span><input type="date" value={period.dataInicio} onChange={(e) => setPeriod((p) => ({ ...p, dataInicio: e.target.value }))}/></label>
         <label><CalendarDays size={14}/><span>Até</span><input type="date" value={period.dataFim} onChange={(e) => setPeriod((p) => ({ ...p, dataFim: e.target.value }))}/></label>
-        {canConsolidate ? <label className="reports-scope"><Building2 size={14}/><span>Escopo</span><select value={scope} onChange={(e) => setScope(e.target.value)}><option value="empresa">CNPJ atual</option><option value="organizacao">Organização consolidada</option></select></label> : null}
+        {canConsolidate ? <label className="reports-scope"><Building2 size={14}/><span>Escopo</span><StyledSelect value={scope} onChange={(e) => setScope(e.target.value)}><option value="empresa">CNPJ atual</option><option value="organizacao">Organização consolidada</option></StyledSelect></label> : null}
         <button className="secondary-button reports-refresh" onClick={() => query.refetch()} disabled={query.isFetching}><RefreshCw size={14} className={query.isFetching ? "spin" : ""}/>{query.isFetching ? "Atualizando..." : "Atualizar"}</button>
       </div>
     </section>
@@ -248,3 +249,4 @@ export default function ReportsPage() {
     </> : null}
   </div>;
 }
+

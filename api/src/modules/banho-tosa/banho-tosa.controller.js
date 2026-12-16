@@ -59,6 +59,7 @@ function mapError(error, res, next) {
     ARQUIVO_VAZIO: [400, "Arquivo vazio."],
     ARQUIVO_MUITO_GRANDE: [413, "Arquivo maior que o limite permitido."],
     TIPO_ARQUIVO_NAO_PERMITIDO: [400, "Formato ou conteúdo de arquivo não permitido."],
+    CHECKLIST_ENTRADA_INCOMPLETO: [400, "Responda todas as perguntas e descreva as respostas afirmativas do checklist."],
     ANEXO_NAO_ENCONTRADO: [404, "Anexo não encontrado."],
   };
   const item = mapa[error.message];
@@ -128,7 +129,8 @@ export async function criarOrdem(req, res, next) {
   try {
     const dados = parse(ordemDiretaSchema, req.body, res); if (!dados) return;
     const ordem = await service.criarOrdemDireta({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, dados });
-    await auditar(req, "CRIAR_OS_BANHO_TOSA", "OrdemServicoBanhoTosa", ordem.id, dados);
+    const {checklist,...dadosAuditaveis}=dados;
+    await auditar(req, "CRIAR_OS_BANHO_TOSA", "OrdemServicoBanhoTosa", ordem.id, {...dadosAuditaveis,checklistRegistrado:true});
     res.status(201).json({ success: true, ordem });
   } catch (error) { mapError(error, res, next); }
 }
@@ -214,3 +216,12 @@ export async function resumoPet(req,res,next){
 export async function capacidade(req,res,next){try{const scope={organizacaoId:req.organizacao.id,empresaId:req.empresa.id};const [config,candidatos]=await Promise.all([lerCapacidade(prisma,scope),candidatosCapacidade(prisma,scope)]);return res.json({success:true,dados:{config,...candidatos}});}catch(error){mapError(error,res,next);}}
 export async function atualizarCapacidade(req,res,next){try{const dados=parse(capacidadeSchema,req.body,res);if(!dados)return;const config=await prisma.$transaction(tx=>salvarCapacidade(tx,{organizacaoId:req.organizacao.id,empresaId:req.empresa.id,dados}));await auditar(req,"CONFIGURAR_CAPACIDADE_BANHO_TOSA","Empresa",req.empresa.id,dados);return res.json({success:true,dados:config});}catch(error){mapError(error,res,next);}}
 
+
+
+export async function historicoChecklists(req,res,next){
+ try{
+  const pagina=Number(req.query.pagina||1);
+  if(!Number.isSafeInteger(pagina)||pagina<1||pagina>100000)return res.status(400).json({success:false,message:"Página inválida."});
+  return res.json({success:true,...await service.historicoChecklists({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,petId:req.params.petId,pagina})});
+ }catch(error){mapError(error,res,next);}
+}

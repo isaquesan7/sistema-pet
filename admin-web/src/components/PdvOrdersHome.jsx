@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /** M.5.71 — entrada por comandas, inspirada apenas na hierarquia operacional
  * das referencias enviadas; identidade visual, permissoes e contratos PointVet.
  * Este componente nao cobra, nao movimenta caixa, nao cria orcamentos implicitos.
@@ -90,12 +91,12 @@ export default function PdvOrdersHome({
     <label className="search-box pdv-orders-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)}
      aria-label="Buscar comanda por número, tutor, pet ou CPF" placeholder="Buscar ordem, cliente, CPF ou pet..." /></label>
     <div className="pdv-orders-filter-line">
-     <label><span>Filtrar por tutor</span><select className="form-control" aria-label="Filtrar por tutor" value={filterClient} onChange={e=>{setFilterClient(e.target.value);setFilterPet("");}}>
+     <label><span>Filtrar por tutor</span><StyledSelect className="form-control" aria-label="Filtrar por tutor" value={filterClient} onChange={e=>{setFilterClient(e.target.value);setFilterPet("");}}>
        <option value="">Todos os tutores</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}
-     </select></label>
-     <label><span>Filtrar por pet</span><select className="form-control" aria-label="Filtrar por pet" value={filterPet} disabled={!filterClient} onChange={e=>setFilterPet(e.target.value)}>
+     </StyledSelect></label>
+     <label><span>Filtrar por pet</span><StyledSelect className="form-control" aria-label="Filtrar por pet" value={filterPet} disabled={!filterClient} onChange={e=>setFilterPet(e.target.value)}>
        <option value="">Todos os pets</option>{(filteredClient?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}
-     </select></label>
+     </StyledSelect></label>
     </div>
    </div>
    <div className="pdv-orders-list-caption"><span>COMANDA / CLIENTE</span><span>ABERTA EM</span><span>VALOR</span><span>AÇÃO</span></div>
@@ -119,8 +120,8 @@ export default function PdvOrdersHome({
    <section className="panel pdv-orders-create pdv-order-create-polish"><div className="pdv-orders-side-head"><ClipboardList size={19}/><strong>Abrir ordem</strong></div>
     <div className="pdv-orders-side-body">
      <div className="pdv-registration-hint"><UserRound size={18}/><div><strong>Identificação do atendimento</strong><small>Selecione ou cadastre sem sair do PDV.</small></div></div>
-     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-tutor"><UserRound size={15}/> Tutor <small>Opcional para produtos</small></label><div className="pdv-registration-control"><select id="pdv-new-order-tutor" aria-label="Tutor (opcional para produtos)" className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}><option value="">Consumidor não identificado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setRegistration("CLIENT")}><UserPlus size={20}/></button>}</div></div>
-     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-pet"><PawPrint size={15}/> Pet <small>Obrigatório para serviços</small></label><div className="pdv-registration-control"><select id="pdv-new-order-pet" aria-label="Pet (obrigatório apenas para serviços)" className="form-control" value={petId} onChange={e=>setPetId(e.target.value)} disabled={!clientId}><option value="">Selecionar depois</option>{(client?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select>{canCreatePet&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" disabled={!client} onClick={()=>setRegistration("PET")}><PawPrint size={18}/><Plus className="pdv-registration-plus" size={12}/></button>}</div></div>
+     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-tutor"><UserRound size={15}/> Tutor <small>Opcional para produtos</small></label><div className="pdv-registration-control"><StyledSelect id="pdv-new-order-tutor" aria-label="Tutor (opcional para produtos)" className="form-control" value={clientId} onChange={e=>{setClientId(e.target.value);setPetId("");}}><option value="">Consumidor não identificado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setRegistration("CLIENT")}><UserPlus size={20}/></button>}</div></div>
+     <div className="pdv-registration-field"><label htmlFor="pdv-new-order-pet"><PawPrint size={15}/> Pet <small>Obrigatório para serviços</small></label><div className="pdv-registration-control"><StyledSelect id="pdv-new-order-pet" aria-label="Pet (obrigatório apenas para serviços)" className="form-control" value={petId} onChange={e=>setPetId(e.target.value)} disabled={!clientId}><option value="">Selecionar depois</option>{(client?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect>{canCreatePet&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" disabled={!client} onClick={()=>setRegistration("PET")}><PawPrint size={18}/><Plus className="pdv-registration-plus" size={12}/></button>}</div></div>
      <label className="pdv-orders-budget"><input type="checkbox" checked={budget} onChange={e=>setBudget(e.target.checked)}/> Criar orçamento em vez de comanda</label>
      {budget&&<p className="pdv-orders-hint">Orçamentos são criados no perfil do tutor e permanecem separados das vendas. Selecione um tutor para continuar.</p>}
      {error&&<p className="alert alert--error" role="alert">{error}</p>}
@@ -148,3 +149,4 @@ export default function PdvOrdersHome({
   {registration&&<PdvQuickRegistration kind={registration} tutor={client} onClose={()=>setRegistration(null)} onCreated={saved=>{if(registration==="CLIENT"){onClientCreated?.(saved);setClientId(saved.id);setPetId("");}else{onPetCreated?.(saved,client.id);setPetId(saved.id);}}}/>}
  </section>;
 }
+

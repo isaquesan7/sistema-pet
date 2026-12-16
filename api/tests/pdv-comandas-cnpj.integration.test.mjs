@@ -215,34 +215,36 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   const consulta="ci-consulta-"+suffix,banho="ci-banho-"+suffix;
   await prisma.itemCatalogo.createMany({data:[{id:consulta,empresaId:co1,nome:"Consulta CI",tipo:"SERVICO",precoVenda:80},{id:banho,empresaId:co2,nome:"Banho CI",tipo:"SERVICO",precoVenda:50}]});
   const optionsArgs={organizacaoId:org,usuarioId,empresaId:co2,clienteId:cliente};
+  const checklist={alergico:false,pulgas:false,carrapatos:false,lesao:false,problemaSaude:false,quedaRecente:false,agressivoReativoMedroso:false,emboloNo:false,itemDeixado:false}; // Explicit synthetic intake
   const options=await listarComandasVinculaveis(prisma,optionsArgs);
   assert.ok(options.some(o=>o.id===shared.id));assert.ok(options.some(o=>o.id===other.id));assert.ok(!options.some(o=>o.id===vazia.id||o.id===a.id));
   assert.deepEqual(await listarComandasVinculaveis(prisma,{...optionsArgs,clienteId:"outro-tutor"}),[]);
   await prisma.usuarioEmpresa.update({where:{usuarioId_empresaId:{usuarioId,empresaId:co1}},data:{ativo:false}});
   assert.ok(!(await listarComandasVinculaveis(prisma,optionsArgs)).some(o=>o.id===shared.id));
-  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_SEM_ACESSO/);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_SEM_ACESSO/);
   await prisma.usuarioEmpresa.update({where:{usuarioId_empresaId:{usuarioId,empresaId:co1}},data:{ativo:true}});
   const countBefore=await prisma.comanda.count({where:{organizacaoId:org}});
   await adicionarItemComanda({empresaId:co1,organizacaoId:org,usuarioId,comandaId:shared.id,dados:{itemCatalogoId:item1,quantidade:1,desconto:0}});
   const clinic=await criarAtendimento({organizacaoId:org,empresaId:co1,usuarioId,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itemConsultaId:consulta,lancarComanda:true}});
   // Walk-in now reserves an actual professional and a slot in the agenda.
-  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/CAPACIDADE_NAO_CONFIGURADA/);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/CAPACIDADE_NAO_CONFIGURADA/);
   const worker=await prisma.funcionario.create({data:{organizacaoId:org,nome:"Tosador CI",empresas:{create:{empresaId:co2,ativo:true}}}});
   await prisma.moduloOrganizacao.create({data:{organizacaoId:org,modulo:"BANHO_TOSA",configuracao:{capacidadeAgendaPorEmpresa:{[co2]:{banheiras:1,mesas:1,equipe:[{id:worker.id,habilidades:["BANHO"]}],servicos:[{id:banho,recursos:["BANHO"]}]}}}}});
-  const order=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
+  const order=await criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
   assert.equal(clinic.comandaId,shared.id);assert.equal(order.comandaId,shared.id);
+  assert.equal(order.checklistEntrada.usuarioId,usuarioId);assert.equal(order.checklistEntrada.pulgas,false);
   assert.equal(await prisma.comanda.count({where:{organizacaoId:org}}),countBefore);
   const linked=await buscarComandaCentral({organizacaoId:org,usuarioId,id:shared.id});
   assert.equal(linked.itens.length,3);assert.equal(linked.itens.reduce((sum,i)=>sum+Number(i.valorTotal),0),140);
   assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:other.id})).itens.length,0);
-  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:vazia.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:vazia.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
   assert(order.agendamentoId);
-  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/PET_HORARIO_OCUPADO/);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/PET_HORARIO_OCUPADO/);
   await prisma.agendamentoBanhoTosa.update({where:{id:order.agendamentoId},data:{status:"CONCLUIDO"}});
-  const independent=await criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
+  const independent=await criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,itens:[{itemCatalogoId:banho,quantidade:1}]}});
   criadas.push(independent.comandaId);assert.notEqual(independent.comandaId,shared.id);assert.notEqual(independent.comandaId,other.id);
   assert.equal((await converterComandaParaUnificada({...scope,id:shared.id})).id,shared.id);
-  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
+  await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:shared.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
 
 
 
@@ -251,6 +253,8 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
    if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
   if(criadas.length)await prisma.atendimentoClinico.deleteMany({where:{comandaId:{in:criadas}}});
+  // Cleanup exclusively in the disposable CI tenant, never an application deletion path.
+  if(criadas.length)await prisma.checklistEntradaBanhoTosa.deleteMany({where:{ordem:{empresaId:co2,comandaId:{in:criadas}}}});
   if(criadas.length)await prisma.ordemServicoBanhoTosa.deleteMany({where:{comandaId:{in:criadas}}});
   await prisma.agendamentoBanhoTosa.deleteMany({where:{empresaId:{in:[co1,co2]}}});
   await prisma.funcionario.deleteMany({where:{organizacaoId:org}});

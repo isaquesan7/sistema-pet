@@ -1,3 +1,5 @@
+import QuickTutorPet from "../components/QuickTutorPet.jsx";
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -222,7 +224,7 @@ function ItemEditor({ items, catalog, onChange }) {
             const selected = catalog.find((entry) => entry.id === item.itemCatalogoId);
             return (
               <div className="package-item-edit-row" key={`${item.itemCatalogoId}-${index}`}>
-                <select
+                <StyledSelect
                   className="form-control"
                   aria-label="Item do pacote"
                   value={item.itemCatalogoId}
@@ -234,7 +236,7 @@ function ItemEditor({ items, catalog, onChange }) {
                       {entry.nome} · {entry.tipo === "PRODUTO" ? "Produto" : "Serviço"} · {formatCurrency(entry.precoVenda)}
                     </option>
                   ))}
-                </select>
+                </StyledSelect>
                 <input
                   className="form-control"
                   type="number"
@@ -480,9 +482,6 @@ export default function PackagesPage() {
     }));
   }
 
-  const saleClient = clients.find((client) => client.id === saleForm.clienteId);
-  const salePets = saleClient?.pets || [];
-
   function submitSale(event) {
     event.preventDefault();
     setSaleError("");
@@ -633,7 +632,7 @@ export default function PackagesPage() {
             />
           </label>
 
-          <select className="compact-select" aria-label="Filtrar por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <StyledSelect className="compact-select" aria-label="Filtrar por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             <option value="TODOS">Todos</option>
             {tab === "MODELOS" ? (
               <>
@@ -648,7 +647,7 @@ export default function PackagesPage() {
                 <option value="CANCELADO">Cancelados</option>
               </>
             )}
-          </select>
+          </StyledSelect>
         </div>
 
         {(tab==="MODELOS"?modelsQuery:packagesQuery).isError?<div className="grooming-inline-error"><InlineNotice tone="error">Não foi possível carregar os pacotes. <button type="button" className="text-button" onClick={()=>(tab==="MODELOS"?modelsQuery:packagesQuery).refetch()}>Tentar novamente</button></InlineNotice></div>:tab === "MODELOS" ? (
@@ -808,10 +807,10 @@ export default function PackagesPage() {
                 <input className="form-control" value={modelForm.nome} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, nome: value })); }} placeholder="Ex.: Pacote Mensal 4 Banhos" />
               </FormField>
               <FormField label="Tipo">
-                <select className="form-control" value={modelForm.tipo} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, tipo: value })); }}>
+                <StyledSelect className="form-control" value={modelForm.tipo} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, tipo: value })); }}>
                   <option value="FIXO">Fixo</option>
                   <option value="TEMPORARIO">Temporário</option>
-                </select>
+                </StyledSelect>
               </FormField>
               <FormField label="Valor do pacote">
                 <input className="form-control" type="number" min="0.01" step="0.01" value={modelForm.valorPacote} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, valorPacote: value })); }} />
@@ -887,18 +886,8 @@ export default function PackagesPage() {
           <div className="form-section">
             <div className="form-section__heading"><strong><UserRound size={18}/> Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
             <div className="form-grid form-grid--2">
-              <FormField label="Cliente">
-                <select className="form-control" value={saleForm.clienteId} onChange={(e) => { const value = e.currentTarget.value; setSaleForm((f) => ({ ...f, clienteId: value, petId: "" })); }}>
-                  <option value="">Selecione...</option>
-                  {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
-                </select>
-              </FormField>
-              <FormField label="Pet" hint="Opcional">
-                <select className="form-control" value={saleForm.petId} onChange={(e) => updateSale("petId", e.target.value)} disabled={!saleForm.clienteId}>
-                  <option value="">Qualquer pet do cliente</option>
-                  {salePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
-                </select>
-              </FormField>
+              <QuickTutorPet key={`package:${selectedOrganization?.id}:${selectedCompany?.id}`} clients={clients} clienteId={saleForm.clienteId} petId={saleForm.petId} tutorLabel="Cliente" optionalPet disabled={saleMutation.isPending} onTutorChange={clienteId=>setSaleForm(f=>({...f,clienteId,petId:""}))} onPetChange={petId=>updateSale("petId",petId)}/>
+
             </div>
           </div>
 
@@ -1051,23 +1040,23 @@ export default function PackagesPage() {
         <form id="package-consume-form" className="form-stack" onSubmit={submitConsume}>
           <InlineNotice tone="error">{consumeError}</InlineNotice>
           <FormField label="Crédito / Item">
-            <select className="form-control" value={consumeForm.itemId} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, itemId: value, quantidade: "1" })); }}>
+            <StyledSelect className="form-control" value={consumeForm.itemId} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, itemId: value, quantidade: "1" })); }}>
               <option value="">Selecione...</option>
               {(consumePackage?.itens || []).map((item) => {
                 const remaining = availableCredit(item);
                 return <option key={item.id} value={item.id} disabled={remaining <= 0}>{item.itemCatalogo?.nome} · saldo {remaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</option>;
               })}
-            </select>
+            </StyledSelect>
           </FormField>
           <div className="form-grid form-grid--2">
             <FormField label="Quantidade" hint={`Saldo disponível: ${consumeRemaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}`}>
               <input className="form-control" type="number" min={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} max={consumeRemaining || undefined} step={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} value={consumeForm.quantidade} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, quantidade: value })); }} />
             </FormField>
             <FormField label="Pet">
-              <select className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, petId: value })); }}>
+              <StyledSelect className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, petId: value })); }}>
                 <option value="">Não informar</option>
                 {consumePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
-              </select>
+              </StyledSelect>
             </FormField>
           </div>
           <FormField label="Observação">
@@ -1078,4 +1067,5 @@ export default function PackagesPage() {
     </div>
   );
 }
+
 

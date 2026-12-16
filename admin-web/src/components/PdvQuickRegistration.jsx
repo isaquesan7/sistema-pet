@@ -29,7 +29,8 @@ export default function PdvQuickRegistration({kind,tutor,onClose,onCreated}){
  },onError:e=>{if(mounted.current)setError(getApiErrorMessage(e));},onSettled:()=>{lock.current=false;}});
  const close=()=>{if(!lock.current&&!mutation.isPending)onClose();};
  const updateField=(name,value)=>setForm(current=>({...current,[name]:value}));
- const submit=e=>{e.preventDefault();if(lock.current||mutation.isPending)return;setError("");lock.current=true;mutation.mutate();};
+ const submit=e=>{e.preventDefault();e.stopPropagation();if(lock.current||mutation.isPending)return;setError("");lock.current=true;mutation.mutate();};
  const common={open:true,form,updateField,submit,formError:error||(speciesQuery.isError?"Não foi possível consultar as espécies.":breedsQuery.isError?"Não foi possível consultar as raças.":""),pending:mutation.isPending,closeModal:close};
  return isPet?<PetRegistrationModal {...common} formId="pdv-quick-pet-form" setForm={setForm} clients={tutor?[tutor]:[]} species={speciesQuery.data||[]} breeds={breedsQuery.data||[]} lockedTutor/>:<ClientRegistrationModal {...common} formId="pdv-quick-client-form"/>;
 }
+

@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 import Modal from "./Modal.jsx";
 import FormField from "./FormField.jsx";
 import InlineNotice from "./InlineNotice.jsx";
@@ -83,17 +84,17 @@ export function PetRegistrationModal({open,editingPet,form,updateField,submit,fo
             <div className="form-section__heading"><strong>Identificação</strong><span>Informações principais do animal.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Tutor" className="form-field--wide">
-                <select className="form-control" value={form.clienteId} onChange={(e) => updateField("clienteId", e.target.value)} disabled={Boolean(editingPet)||lockedTutor} required={!editingPet}>
+                <StyledSelect className="form-control" value={form.clienteId} onChange={(e) => updateField("clienteId", e.target.value)} disabled={Boolean(editingPet)||lockedTutor} required={!editingPet}>
                   <option value="">Selecione o tutor</option>
                   {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
-                </select>
+                </StyledSelect>
               </FormField>
               <FormField label="Nome"><input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required /></FormField>
-              <FormField label="Sexo"><select className="form-control" value={form.sexo} onChange={(e) => updateField("sexo", e.target.value)}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></select></FormField>
-              <FormField label="Espécie"><select className="form-control" value={form.especieId} onChange={(e) => setForm((current) => ({ ...current, especieId: e.target.value, racaId: "" }))} required><option value="">Selecione</option>{species.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
-              <FormField label="Raça"><select className="form-control" value={form.racaId} onChange={(e) => updateField("racaId", e.target.value)} disabled={!form.especieId}><option value="">Não informada / SRD</option>{breeds.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
+              <FormField label="Sexo"><StyledSelect className="form-control" value={form.sexo} onChange={(e) => updateField("sexo", e.target.value)}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></StyledSelect></FormField>
+              <FormField label="Espécie"><StyledSelect className="form-control" value={form.especieId} onChange={(e) => setForm((current) => ({ ...current, especieId: e.target.value, racaId: "" }))} required><option value="">Selecione</option>{species.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</StyledSelect></FormField>
+              <FormField label="Raça"><StyledSelect className="form-control" value={form.racaId} onChange={(e) => updateField("racaId", e.target.value)} disabled={!form.especieId}><option value="">Não informada / SRD</option>{breeds.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</StyledSelect></FormField>
               <FormField label="Nascimento"><input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} /></FormField>
-              <FormField label="Castrado"><select className="form-control" value={form.castrado} onChange={(e) => updateField("castrado", e.target.value)}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></select></FormField>
+              <FormField label="Castrado"><StyledSelect className="form-control" value={form.castrado} onChange={(e) => updateField("castrado", e.target.value)}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></StyledSelect></FormField>
               <FormField label={editingPet ? "Novo peso (opcional)" : "Peso inicial (kg)"} hint={editingPet ? "Se preenchido, será criado um novo registro no histórico." : "Opcional."}><input className="form-control" type="number" min="0" step="0.01" value={form.peso} onChange={(e) => updateField("peso", e.target.value)} /></FormField>
               <FormField label="Cor"><input className="form-control" value={form.cor} onChange={(e) => updateField("cor", e.target.value)} /></FormField>
               <FormField label="Microchip"><input className="form-control" value={form.microchip} onChange={(e) => updateField("microchip", e.target.value)} /></FormField>
@@ -111,3 +112,4 @@ export function PetRegistrationModal({open,editingPet,form,updateField,submit,fo
         </form>
       </Modal>
 );}
+

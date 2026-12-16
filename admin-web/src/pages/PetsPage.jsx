@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit3, PawPrint, Plus, Scale, Search } from "lucide-react";
@@ -252,7 +253,7 @@ export default function PetsPage() {
           <div className="form-grid form-grid--2">
             <FormField label="Peso (kg)"><input className="form-control" type="number" min="0.01" step="0.01" value={weightForm.peso} onChange={(e) => setWeightForm((current) => ({ ...current, peso: e.target.value }))} autoFocus /></FormField>
             <FormField label="Data"><input className="form-control" type="date" value={weightForm.data} onChange={(e) => setWeightForm((current) => ({ ...current, data: e.target.value }))} /></FormField>
-            <FormField label="Origem"><select className="form-control" value={weightForm.origem} onChange={(e) => setWeightForm((current) => ({ ...current, origem: e.target.value }))}><option value="MANUAL">Manual</option><option value="CONSULTORIO">Consultório</option><option value="BANHO_TOSA">Banho e Tosa</option><option value="CADASTRO">Cadastro</option></select></FormField>
+            <FormField label="Origem"><StyledSelect className="form-control" value={weightForm.origem} onChange={(e) => setWeightForm((current) => ({ ...current, origem: e.target.value }))}><option value="MANUAL">Manual</option><option value="CONSULTORIO">Consultório</option><option value="BANHO_TOSA">Banho e Tosa</option><option value="CADASTRO">Cadastro</option></StyledSelect></FormField>
             <FormField label="Observação"><input className="form-control" value={weightForm.observacao} onChange={(e) => setWeightForm((current) => ({ ...current, observacao: e.target.value }))} /></FormField>
           </div>
         </form>
@@ -260,3 +261,4 @@ export default function PetsPage() {
     </div>
   );
 }
+

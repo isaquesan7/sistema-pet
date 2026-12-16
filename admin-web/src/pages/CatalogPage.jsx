@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -377,11 +378,11 @@ export default function CatalogPage() {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nome, código ou código de barras..." />
           </label>
 
-          <select className="compact-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <StyledSelect className="compact-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="ATIVOS">Ativos</option>
             <option value="INATIVOS">Inativos</option>
             <option value="TODOS">Todos</option>
-          </select>
+          </StyledSelect>
         </div>
 
         {itemsQuery.isLoading ? (
@@ -472,7 +473,7 @@ export default function CatalogPage() {
             <div className="form-section__heading"><strong>Identificação</strong><span>Dados que aparecem no catálogo e no PDV.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Tipo">
-                <select
+                <StyledSelect
                   className="form-control"
                   value={form.tipo}
                   disabled
@@ -480,13 +481,13 @@ export default function CatalogPage() {
                 >
                   <option value="PRODUTO">Produto</option>
                   <option value="SERVICO">Serviço</option>
-                </select>
+                </StyledSelect>
               </FormField>
               <FormField label="Categoria" hint={!categories.length ? "Crie categorias em Configurações → Categorias." : undefined}>
-                <select className="form-control" value={form.categoriaId} onChange={(e) => updateField("categoriaId", e.target.value)}>
+                <StyledSelect className="form-control" value={form.categoriaId} onChange={(e) => updateField("categoriaId", e.target.value)}>
                   <option value="">Sem categoria</option>
                   {categories.map((category) => <option key={category.id} value={category.id}>{category.pai ? `${category.pai.nome} › ` : ""}{category.nome}</option>)}
-                </select>
+                </StyledSelect>
               </FormField>
               <FormField label="Nome" className="form-field--wide">
                 <input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required />
@@ -529,9 +530,9 @@ export default function CatalogPage() {
               <div className="form-section__heading"><strong>Produto e estoque</strong><span>Configurações operacionais do produto.</span></div>
               <div className="form-grid form-grid--3">
                 <FormField label="Unidade" hint={editing?"Após saldo, lote ou histórico de venda, a unidade não pode ser alterada. Para ração a granel, o preço por quilograma exige unidade Quilograma.":"Para ração a granel vendida a R$/kg, selecione Quilograma."}>
-                  <select className="form-control" value={form.produto.unidade} onChange={(e) => updateNested("produto", "unidade", e.target.value)}>
+                  <StyledSelect className="form-control" value={form.produto.unidade} onChange={(e) => updateNested("produto", "unidade", e.target.value)}>
                     {unitOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  </StyledSelect>
                 </FormField>
                 <FormField label="Marca">
                   <input className="form-control" value={form.produto.marca} onChange={(e) => updateNested("produto", "marca", e.target.value)} />
@@ -592,3 +593,4 @@ export default function CatalogPage() {
     </div>
   );
 }
+

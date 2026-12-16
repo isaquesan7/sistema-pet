@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checklistSchema } from "./grooming-checklist.js";
 
 const decimalPositivo = z
   .union([z.number(), z.string()])
@@ -35,6 +36,7 @@ export const agendamentoAtualizarSchema = z.object({
 });
 
 export const ordemDiretaSchema = z.object({
+  checklist: checklistSchema,
   comandaId: z.string().trim().min(1).optional().nullable(),
   clienteId: z.string().min(1),
   petId: z.string().min(1),
@@ -45,6 +47,7 @@ export const ordemDiretaSchema = z.object({
 });
 
 export const checkinSchema = z.object({
+  checklist: checklistSchema,
   comandaId: z.string().trim().min(1).optional().nullable(),
   profissionalId: z.string().optional().nullable(),
   previsaoSaida: z.string().optional().nullable(),

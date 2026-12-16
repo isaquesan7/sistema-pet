@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useMemo, useState, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -24,6 +25,8 @@ import ServiceCommandSelector,{useServiceCommandOptions} from "../components/Ser
 import GroomingCapacityModal from "../components/GroomingCapacityModal.jsx";
 import GroomingDatePicker from "../components/GroomingDatePicker.jsx";
 import GroomingAttachments from "../components/GroomingAttachments.jsx";
+import GroomingChecklist,{emptyChecklist,checklistComplete} from "../components/GroomingChecklist.jsx";
+import QuickTutorPet from "../components/QuickTutorPet.jsx";
 import "../care-redesign.css";
 
 const statusLabels = {
@@ -93,18 +96,6 @@ const blankAppointment = {
   itens: [{ itemCatalogoId: "", quantidade: 1, pacoteClienteItemId:"" }],
 };
 
-const blankFicha = {
-  tipoPelagem: "",
-  temperamento: "",
-  aceitaSecador: "",
-  aceitaMaquina: "",
-  aceitaUnhas: "",
-  alergiaProdutos: "",
-  shampooPreferencial: "",
-  restricoes: "",
-  observacoes: "",
-};
-
 export default function BanhoTosaPage() {
   const { hasPermission,selectedCompany,selectedOrganization } = useAuth();
   const qc = useQueryClient();
@@ -124,7 +115,8 @@ export default function BanhoTosaPage() {
   const [checkinComandaId,setCheckinComandaId]=useState("");
   const [directOpen,setDirectOpen]=useState(false);
   const [directForm,setDirectForm]=useState({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});
-  const [fichaForm, setFichaForm] = useState({ ...blankFicha });
+  const [checkinChecklist,setCheckinChecklist]=useState(emptyChecklist);
+  const [directChecklist,setDirectChecklist]=useState(emptyChecklist);
   const [error, setError] = useState("");
   const range = useMemo(() => dayRange(date), [date]);
 
@@ -136,7 +128,7 @@ export default function BanhoTosaPage() {
   const ready=Boolean(capacity&&!capacityQuery.isError);
 
   const clientsQuery = useQuery({
-    queryKey: ["grooming-clients"],
+    queryKey: ["grooming-clients",selectedOrganization?.id,selectedCompany?.id],
     queryFn: async () => (await api.get("/clientes", { params: { limite: 100 } })).data.dados || [],
   });
   const catalogQuery = useQuery({
@@ -185,6 +177,7 @@ export default function BanhoTosaPage() {
     qc.invalidateQueries({ queryKey: ["client-packages"] }),
     qc.invalidateQueries({ queryKey: ["client-package-detail"] }),
     qc.invalidateQueries({ queryKey: ["grooming-credits"] }),
+    qc.invalidateQueries({ queryKey: ["grooming-checklists"] }),
   ]);
 
   const createAppointmentMutation = useMutation({
@@ -239,7 +232,8 @@ export default function BanhoTosaPage() {
   const directCredits=useQuery({queryKey:["grooming-credits",selectedCompany?.id,directForm.clienteId,directForm.petId],enabled:directOpen&&Boolean(selectedCompany?.id&&directForm.clienteId&&directForm.petId),queryFn:async()=>(await api.get("/banho-tosa/creditos",{params:{clienteId:directForm.clienteId,petId:directForm.petId}})).data.dados||[],retry:false});
   const checkinMutation = useMutation({
     retry:false,
-    mutationFn: async () => {if(!checkinOptions.valid)throw Error("Confira a comanda selecionada.");return (await api.post(`/banho-tosa/agenda/${checkinAppointment.id}/checkin`, {
+    mutationFn: async () => {if(!checklistComplete(checkinChecklist))throw Error("Preencha o checklist obrigatório.");if(!checkinOptions.valid)throw Error("Confira a comanda selecionada.");return (await api.post(`/banho-tosa/agenda/${checkinAppointment.id}/checkin`, {
+      checklist:checkinChecklist,
       comandaId:checkinBillable?checkinComandaId||null:null,
       profissionalId: checkinAppointment.profissionalId || null,
       itens: checkinItems.map((i) => ({ itemCatalogoId: i.itemCatalogoId, quantidade: Number(i.quantidade) || 1, pacoteClienteItemId: i.pacoteClienteItemId || null })),
@@ -250,54 +244,36 @@ export default function BanhoTosaPage() {
       setCheckinItems([]);setCheckinComandaId("");
       setTab("producao");
       setDetailId(ordem.id);
-      hydrateFicha(ordem.pet?.fichaBanhoTosa);
+      setCheckinChecklist(emptyChecklist());
     },
     onError: (e) => setError(getApiErrorMessage(e)),
   });
 
   const directMutation=useMutation({retry:false,mutationFn:async()=>{
+   if(!checklistComplete(directChecklist))throw Error("Preencha o checklist obrigatório.");
    if(!directOptions.valid||!directForm.clienteId||!directForm.petId||!directForm.itens.length||directForm.itens.some(i=>!i.itemCatalogoId||!Number.isSafeInteger(Number(i.quantidade))||Number(i.quantidade)<1))throw Error("Confira tutor, pet e serviços.");
-   return (await api.post("/banho-tosa/ordens",{...directForm,comandaId:directBillable?directForm.comandaId||null:null,profissionalId:directForm.profissionalId||null,itens:directForm.itens.map(i=>({...i,quantidade:Number(i.quantidade),pacoteClienteItemId:i.pacoteClienteItemId||null}))})).data.ordem;
-  },onSuccess:async ordem=>{await refresh();setDirectOpen(false);setTab("producao");setDetailId(ordem.id);hydrateFicha(ordem.pet?.fichaBanhoTosa);setError("");},onError:e=>setError(getApiErrorMessage(e))});
+   return (await api.post("/banho-tosa/ordens",{...directForm,checklist:directChecklist,comandaId:directBillable?directForm.comandaId||null:null,profissionalId:directForm.profissionalId||null,itens:directForm.itens.map(i=>({...i,quantidade:Number(i.quantidade),pacoteClienteItemId:i.pacoteClienteItemId||null}))})).data.ordem;
+  },onSuccess:async ordem=>{await refresh();setDirectOpen(false);setTab("producao");setDetailId(ordem.id);setDirectChecklist(emptyChecklist());setError("");},onError:e=>setError(getApiErrorMessage(e))});
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }) => (await api.patch(`/banho-tosa/ordens/${id}/status`, { status })).data.ordem,
     onSuccess: async()=>{await refresh();setError("");},
     onError: (e) => setError(getApiErrorMessage(e)),
   });
 
-  const fichaMutation = useMutation({
-    mutationFn: async () => (await api.put(`/banho-tosa/pets/${detailQuery.data.petId}/ficha`, normalizeFicha(fichaForm))).data.ficha,
-    onSuccess: async () => { await refresh(); setError(""); },
-    onError: (e) => setError(getApiErrorMessage(e)),
-  });
-
   const clients = clientsQuery.data || [];
   const services = catalogQuery.data || [];
   const professionals = professionalsQuery.data || [];
-  const selectedClient = clients.find((c) => c.id === appointmentForm.clienteId);
-  const pets = selectedClient?.pets || [];
   const orders = ordersQuery.data || [];
   const credits = creditsQuery.data || [];
-
-  function hydrateFicha(ficha) {
-    setFichaForm({
-      ...blankFicha,
-      ...(ficha || {}),
-      aceitaSecador: ficha?.aceitaSecador === null || ficha?.aceitaSecador === undefined ? "" : String(ficha.aceitaSecador),
-      aceitaMaquina: ficha?.aceitaMaquina === null || ficha?.aceitaMaquina === undefined ? "" : String(ficha.aceitaMaquina),
-      aceitaUnhas: ficha?.aceitaUnhas === null || ficha?.aceitaUnhas === undefined ? "" : String(ficha.aceitaUnhas),
-    });
-  }
 
   function openDetail(ordem) {
     setError("");
     setDetailId(ordem.id);
-    hydrateFicha(ordem.pet?.fichaBanhoTosa);
   }
 
   function openCheckin(agendamento) {
     setError("");
-    setCheckinAppointment(agendamento);setCheckinComandaId("");
+    setCheckinAppointment(agendamento);setCheckinComandaId("");setCheckinChecklist(emptyChecklist());
     setCheckinItems(agendamento.itens.map((i) => ({ itemCatalogoId: i.itemCatalogoId, quantidade: Number(i.quantidade), pacoteClienteItemId: i.pacoteClienteItemId || "" })));
   }
 
@@ -311,7 +287,7 @@ export default function BanhoTosaPage() {
           <h1>Banho e Tosa</h1>
           <p>Agenda, check-in, ficha técnica, produção em tempo real, pacotes e comanda integrados.</p>
         </div></div>
-        <div className="pv-grooming-heading-actions"><button className="secondary-button" type="button" disabled={!canManage||!ready} onClick={()=>{setDirectForm({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});setError("");setDirectOpen(true);}}><Scissors size={17}/> Atendimento imediato</button>
+        <div className="pv-grooming-heading-actions"><button className="secondary-button" type="button" disabled={!canManage||!ready} onClick={()=>{setDirectForm({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});setError("");setDirectChecklist(emptyChecklist());setDirectOpen(true);}}><Scissors size={17}/> Atendimento imediato</button>
         <button className="primary-button" type="button" onClick={() => { setAppointmentForm({ ...blankAppointment, inicio: toDateTimeLocal(date, "09:00") }); setError(""); setAppointmentOpen(true); }} disabled={!canSchedule||!ready}>
           <Plus size={17} /> Novo agendamento
         </button>{canConfigure&&<button className="pv-care-icon-button pv-care-settings" type="button" aria-label="Configurar capacidade" title="Configurar capacidade" disabled={!capacityQuery.data||capacityQuery.isFetching} onClick={()=>setCapacityOpen(true)}><Settings size={21}/></button>}</div>
@@ -391,25 +367,24 @@ export default function BanhoTosaPage() {
       <Modal icon={CalendarDays} open={appointmentOpen} title="Novo agendamento" subtitle="Reserve o horário do pet e os serviços previstos." size="lg" onClose={() => setAppointmentOpen(false)} footer={<><button className="secondary-button" type="button" onClick={() => setAppointmentOpen(false)}>Cancelar</button><button className="primary-button" type="button" onClick={() => createAppointmentMutation.mutate()} disabled={createAppointmentMutation.isPending||!ready||appointmentCredits.isFetching||appointmentCredits.isError||!appointmentForm.clienteId||!appointmentForm.petId||!appointmentForm.itens.length||appointmentForm.itens.some(i=>!i.itemCatalogoId)}>Salvar agendamento</button></>}>
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
         <div className="pv-care-section"><h3><UserRound size={18}/> Dados do agendamento</h3><div className="form-grid form-grid--2">
-          <FormField label="Tutor"><select value={appointmentForm.clienteId} onChange={(e) => {const clienteId=e.currentTarget.value;setAppointmentForm(f=>({...f,clienteId,petId:"",itens:clearAppointmentCredits(f.itens)}));}}><option value="">Selecione</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
-          <FormField label="Pet"><select disabled={!appointmentForm.clienteId} value={appointmentForm.petId} onChange={(e) => {const petId=e.currentTarget.value;setAppointmentForm(f=>({...f,petId,itens:clearAppointmentCredits(f.itens)}));}}><option value="">Selecione</option>{pets.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
-          <FormField label="Profissional"><select value={appointmentForm.profissionalId} onChange={e=>{const value=e.currentTarget.value;setAppointmentForm(f=>({...f,profissionalId:value}));}}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map((p) => <option key={p.id} value={p.id}>{p.nome}{p.funcao?.nome ? ` — ${p.funcao.nome}` : ""}</option>)}</select></FormField>
+          <QuickTutorPet key={`appointment:${selectedOrganization?.id}:${selectedCompany?.id}`} clients={clients} clienteId={appointmentForm.clienteId} petId={appointmentForm.petId} disabled={createAppointmentMutation.isPending} onTutorChange={clienteId=>setAppointmentForm(f=>({...f,clienteId,petId:"",itens:clearAppointmentCredits(f.itens)}))} onPetChange={petId=>setAppointmentForm(f=>({...f,petId,itens:clearAppointmentCredits(f.itens)}))}/>
+          <FormField label="Profissional"><StyledSelect value={appointmentForm.profissionalId} onChange={e=>{const value=e.currentTarget.value;setAppointmentForm(f=>({...f,profissionalId:value}));}}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map((p) => <option key={p.id} value={p.id}>{p.nome}{p.funcao?.nome ? ` — ${p.funcao.nome}` : ""}</option>)}</StyledSelect></FormField>
           <FormField label="Data e hora"><input type="datetime-local" value={appointmentForm.inicio} onChange={(e) => {const inicio=e.currentTarget.value;setAppointmentForm(f=>({...f,inicio,itens:clearAppointmentCredits(f.itens)}));}} /></FormField>
-          <FormField label="Origem"><select value={appointmentForm.origem} onChange={e=>{const value=e.currentTarget.value;setAppointmentForm(f=>({...f,origem:value}));}}><option value="INTERNO">Interno</option><option value="BALCAO">Balcão</option><option value="WHATSAPP">WhatsApp</option><option value="TELEFONE">Telefone</option><option value="APP">App</option></select></FormField>
+          <FormField label="Origem"><StyledSelect value={appointmentForm.origem} onChange={e=>{const value=e.currentTarget.value;setAppointmentForm(f=>({...f,origem:value}));}}><option value="INTERNO">Interno</option><option value="BALCAO">Balcão</option><option value="WHATSAPP">WhatsApp</option><option value="TELEFONE">Telefone</option><option value="APP">App</option></StyledSelect></FormField>
         </div></div>
         <div className="grooming-service-editor">
           <div className="section-title"><strong><Scissors size={17}/> Serviços</strong><button className="text-button" type="button" onClick={() => setAppointmentForm((f) => ({ ...f, itens: [...f.itens, { itemCatalogoId: "", quantidade: 1,pacoteClienteItemId:"" }] }))}><Plus size={16}/> Adicionar</button></div>
           {appointmentForm.itens.map((line,index)=><div key={index} className="pv-direct-service-row">
             <div className="grooming-service-line">
-              <select aria-label="Serviço" className="form-control" value={line.itemCatalogoId} onChange={e=>{const itemCatalogoId=e.currentTarget.value;setAppointmentForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,itemCatalogoId,pacoteClienteItemId:""}:i)}));}}><option value="">Selecione o serviço</option>{services.filter(s=>capacity?.servicos.some(c=>c.id===s.id)).map(s=><option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</select>
+              <StyledSelect aria-label="Serviço" className="form-control" value={line.itemCatalogoId} onChange={e=>{const itemCatalogoId=e.currentTarget.value;setAppointmentForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,itemCatalogoId,pacoteClienteItemId:""}:i)}));}}><option value="">Selecione o serviço</option>{services.filter(s=>capacity?.servicos.some(c=>c.id===s.id)).map(s=><option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</StyledSelect>
               <input className="form-control" aria-label="Quantidade" type="number" min="1" step="1" value={line.quantidade} onChange={e=>{const quantidade=e.currentTarget.value;setAppointmentForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,quantidade,pacoteClienteItemId:""}:i)}));}}/>
               <button className="table-action" type="button" aria-label="Remover serviço" onClick={()=>setAppointmentForm(f=>({...f,itens:f.itens.filter((_,ix)=>ix!==index)}))}><Trash2 size={16}/></button>
             </div>
             <FormField label="Cobrança do serviço" hint={line.pacoteClienteItemId?"Crédito reservado agora; consumo automático quando o pet ficar pronto.":"Escolha um pacote disponível ou mantenha a cobrança avulsa."}>
-              <select className="form-control" value={line.pacoteClienteItemId||""} disabled={!appointmentForm.petId||!line.itemCatalogoId||appointmentCredits.isFetching} onChange={e=>{const pacoteClienteItemId=e.currentTarget.value;setAppointmentForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,pacoteClienteItemId}:i)}));}}>
+              <StyledSelect className="form-control" value={line.pacoteClienteItemId||""} disabled={!appointmentForm.petId||!line.itemCatalogoId||appointmentCredits.isFetching} onChange={e=>{const pacoteClienteItemId=e.currentTarget.value;setAppointmentForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,pacoteClienteItemId}:i)}));}}>
                 <option value="">Cobrar na comanda</option>
                 {(appointmentCredits.data||[]).filter(c=>c.itemCatalogoId===line.itemCatalogoId&&c.saldoDisponivel>=Number(line.quantidade)).map(c=><option key={c.id} value={c.id}>{c.pacoteCliente.nome} — {c.saldoDisponivel} disponível(is)</option>)}
-              </select>
+              </StyledSelect>
             </FormField>
           </div>)}
           {appointmentCredits.isFetching&&<small>Consultando pacotes do pet...</small>}
@@ -421,23 +396,24 @@ export default function BanhoTosaPage() {
         </div></div>
       </Modal>
 
-      <Modal icon={Scissors} open={directOpen} title="Nova ordem de serviço" subtitle="Atendimento imediato: cria o agendamento, a OS e a comanda em conjunto." size="lg" onClose={()=>{if(!directMutation.isPending)setDirectOpen(false);}} footer={<><button className="secondary-button" disabled={directMutation.isPending} onClick={()=>setDirectOpen(false)}>Cancelar</button><button className="primary-button" disabled={directMutation.isPending||directCredits.isFetching||directCredits.isError||!directOptions.valid||!directForm.clienteId||!directForm.petId||!directForm.itens.length||directForm.itens.some(i=>!i.itemCatalogoId)} onClick={()=>directMutation.mutate()}>Abrir ordem de serviço</button></>}>
+      <Modal icon={Scissors} open={directOpen} title="Nova ordem de serviço" subtitle="Atendimento imediato: cria o agendamento, a OS e a comanda em conjunto." size="lg" onClose={()=>{if(!directMutation.isPending)setDirectOpen(false);}} footer={<><button className="secondary-button" disabled={directMutation.isPending} onClick={()=>setDirectOpen(false)}>Cancelar</button><button className="primary-button" disabled={directMutation.isPending||!checklistComplete(directChecklist)||directCredits.isFetching||directCredits.isError||!directOptions.valid||!directForm.clienteId||!directForm.petId||!directForm.itens.length||directForm.itens.some(i=>!i.itemCatalogoId)} onClick={()=>directMutation.mutate()}>Abrir ordem de serviço</button></>}>
        {error&&<InlineNotice tone="error">{error}</InlineNotice>}
        <div className="pv-care-section"><h3><UserRound size={18}/> Dados do atendimento</h3><div className="form-grid form-grid--2">
-        <FormField label="Tutor"><select value={directForm.clienteId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,clienteId:value,petId:"",comandaId:"",itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}}><option value="">Selecione</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField>
-        <FormField label="Pet"><select value={directForm.petId} disabled={directMutation.isPending||!directForm.clienteId} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,petId:value,itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}}><option value="">Selecione</option>{(clients.find(c=>c.id===directForm.clienteId)?.pets||[]).filter(p=>p.ativo!==false).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
-        <FormField label="Profissional"><select value={directForm.profissionalId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,profissionalId:value}));}}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></FormField>
+        <QuickTutorPet key={`direct:${selectedOrganization?.id}:${selectedCompany?.id}`} clients={clients} clienteId={directForm.clienteId} petId={directForm.petId} disabled={directMutation.isPending} onTutorChange={clienteId=>{setDirectChecklist(emptyChecklist());setDirectForm(f=>({...f,clienteId,petId:"",comandaId:"",itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}} onPetChange={petId=>{setDirectChecklist(emptyChecklist());setDirectForm(f=>({...f,petId,itens:f.itens.map(i=>({...i,pacoteClienteItemId:""}))}));}}/>
+        <FormField label="Profissional"><StyledSelect value={directForm.profissionalId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,profissionalId:value}));}}><option value="">Automático — profissional disponível</option>{professionals.filter(p=>capacity?.equipe.some(e=>e.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></FormField>
        </div></div>
+       {directForm.petId&&<GroomingChecklist value={directChecklist} onChange={setDirectChecklist} disabled={directMutation.isPending}/>}
        <div className="grooming-service-editor"><div className="section-title"><strong><Scissors size={17}/> Serviços</strong><button type="button" className="text-button" disabled={directMutation.isPending} onClick={()=>setDirectForm(f=>({...f,itens:[...f.itens,{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]}))}><Plus size={16}/> Adicionar</button></div>
-       {directForm.itens.map((line,index)=><div key={index} className="pv-direct-service-row"><div className="grooming-service-line"><select aria-label="Serviço" value={line.itemCatalogoId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,itemCatalogoId:value,pacoteClienteItemId:""}:i)}));}}><option value="">Selecione o serviço</option>{services.map(s=><option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</select><input aria-label="Quantidade" type="number" min="1" step="1" value={line.quantidade} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,quantidade:value}:i)}));}}/><button aria-label="Remover serviço" className="table-action" type="button" disabled={directMutation.isPending} onClick={()=>setDirectForm(f=>({...f,itens:f.itens.filter((_,ix)=>ix!==index)}))}><Trash2 size={16}/></button></div>
-        <select className="form-control" aria-label="Cobrança do serviço" value={line.pacoteClienteItemId} disabled={directMutation.isPending||directCredits.isFetching||!line.itemCatalogoId||!directForm.petId} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,pacoteClienteItemId:value}:i)}));}}><option value="">Cobrar na comanda</option>{(directCredits.data||[]).filter(c=>c.itemCatalogoId===line.itemCatalogoId&&c.saldoDisponivel>=Number(line.quantidade)).map(c=><option key={c.id} value={c.id}>{c.pacoteCliente.nome} — saldo {c.saldoDisponivel}</option>)}</select></div>)}
+       {directForm.itens.map((line,index)=><div key={index} className="pv-direct-service-row"><div className="grooming-service-line"><StyledSelect aria-label="Serviço" value={line.itemCatalogoId} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,itemCatalogoId:value,pacoteClienteItemId:""}:i)}));}}><option value="">Selecione o serviço</option>{services.map(s=><option key={s.id} value={s.id}>{s.nome} — {formatCurrency(s.precoVenda)}</option>)}</StyledSelect><input aria-label="Quantidade" type="number" min="1" step="1" value={line.quantidade} disabled={directMutation.isPending} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,quantidade:value}:i)}));}}/><button aria-label="Remover serviço" className="table-action" type="button" disabled={directMutation.isPending} onClick={()=>setDirectForm(f=>({...f,itens:f.itens.filter((_,ix)=>ix!==index)}))}><Trash2 size={16}/></button></div>
+        <StyledSelect className="form-control" aria-label="Cobrança do serviço" value={line.pacoteClienteItemId} disabled={directMutation.isPending||directCredits.isFetching||!line.itemCatalogoId||!directForm.petId} onChange={e=>{const value=e.currentTarget.value;setDirectForm(f=>({...f,itens:f.itens.map((i,ix)=>ix===index?{...i,pacoteClienteItemId:value}:i)}));}}><option value="">Cobrar na comanda</option>{(directCredits.data||[]).filter(c=>c.itemCatalogoId===line.itemCatalogoId&&c.saldoDisponivel>=Number(line.quantidade)).map(c=><option key={c.id} value={c.id}>{c.pacoteCliente.nome} — saldo {c.saldoDisponivel}</option>)}</StyledSelect></div>)}
        {directCredits.isFetching&&<small>Consultando pacotes do pet...</small>}{directForm.petId&&!directCredits.isFetching&&!directCredits.isError&&!(directCredits.data||[]).length&&<InlineNotice>Nenhum crédito disponível para este pet e CNPJ. Confira saldo, validade e reservas.</InlineNotice>}{directCredits.isError&&<InlineNotice tone="error">Não foi possível consultar os créditos. Confira o pacote antes de cobrar.</InlineNotice>}<small>Créditos selecionados ficam reservados até o pet ficar pronto.</small>
        </div>
        {directBillable&&<ServiceCommandSelector clienteId={directForm.clienteId} value={directForm.comandaId} optionsState={directOptions} disabled={directMutation.isPending} onChange={comandaId=>setDirectForm(f=>({...f,comandaId}))}/>}
       </Modal>
-      <Modal icon={LogIn} open={Boolean(checkinAppointment)} title="Fazer check-in" subtitle={checkinAppointment ? `${checkinAppointment.pet.nome} • ${checkinAppointment.cliente.nome}` : ""} size="lg" onClose={() => setCheckinAppointment(null)} footer={<><button className="secondary-button" type="button" onClick={() => setCheckinAppointment(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => checkinMutation.mutate()} disabled={checkinMutation.isPending||!checkinOptions.valid||creditsQuery.isFetching||creditsQuery.isError}>Confirmar entrada</button></>}>
+      <Modal icon={LogIn} open={Boolean(checkinAppointment)} title="Fazer check-in" subtitle={checkinAppointment ? `${checkinAppointment.pet.nome} • ${checkinAppointment.cliente.nome}` : ""} size="lg" onClose={() => setCheckinAppointment(null)} footer={<><button className="secondary-button" type="button" onClick={() => setCheckinAppointment(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => checkinMutation.mutate()} disabled={checkinMutation.isPending||!checklistComplete(checkinChecklist)||!checkinOptions.valid||creditsQuery.isFetching||creditsQuery.isError}>Confirmar entrada</button></>}>
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
         {checkinAppointment?.ordem&&<InlineNotice>OS #{checkinAppointment.ordem.numero} e comanda #{checkinAppointment.ordem.comanda?.numero||"—"} já abertas. O check-in reaproveita esses registros, salvo escolha explícita de outra comanda.</InlineNotice>}
+        {checkinAppointment&&<GroomingChecklist value={checkinChecklist} onChange={setCheckinChecklist} disabled={checkinMutation.isPending}/>}
         <p className="modal-help">Créditos vinculados ao agendamento serão mantidos. O consumo ocorre automaticamente quando o pet ficar pronto; serviços avulsos são lançados na comanda.</p>
         {checkinBillable&&<ServiceCommandSelector clienteId={checkinAppointment?.clienteId} value={checkinComandaId} optionsState={checkinOptions} disabled={checkinMutation.isPending} onChange={setCheckinComandaId}/>}
         <div className="grooming-checkin-lines">
@@ -445,7 +421,7 @@ export default function BanhoTosaPage() {
             const service = services.find((s) => s.id === line.itemCatalogoId);
             const reserved=checkinAppointment?.itens.find(i=>i.itemCatalogoId===line.itemCatalogoId&&i.pacoteClienteItemId);
             const available = credits.filter(c=>c.itemCatalogoId===line.itemCatalogoId&&c.saldoDisponivel>=Number(line.quantidade)&&c.id!==reserved?.pacoteClienteItemId);
-            return <div className="grooming-checkin-line" key={`${line.itemCatalogoId}-${index}`}><div><strong>{service?.nome || "Serviço"}</strong><span>{formatCurrency(service?.precoVenda || 0)} · qtd. {line.quantidade}</span></div><select className="form-control" aria-label="Cobrança do serviço" value={line.pacoteClienteItemId} disabled={Boolean(reserved)||creditsQuery.isFetching||checkinMutation.isPending} onChange={e=>{const pacoteClienteItemId=e.currentTarget.value;setCheckinItems(items=>items.map((i,ix)=>ix===index?{...i,pacoteClienteItemId}:i));}}><option value="">Cobrar na comanda</option>{reserved&&<option value={reserved.pacoteClienteItemId}>{reserved.pacoteClienteItem?.pacoteCliente?.nome||"Pacote"} — reservado</option>}{available.map(c=><option key={c.id} value={c.id}>{c.pacoteCliente.nome} — {c.saldoDisponivel} disponível(is)</option>)}</select></div>;
+            return <div className="grooming-checkin-line" key={`${line.itemCatalogoId}-${index}`}><div><strong>{service?.nome || "Serviço"}</strong><span>{formatCurrency(service?.precoVenda || 0)} · qtd. {line.quantidade}</span></div><StyledSelect className="form-control" aria-label="Cobrança do serviço" value={line.pacoteClienteItemId} disabled={Boolean(reserved)||creditsQuery.isFetching||checkinMutation.isPending} onChange={e=>{const pacoteClienteItemId=e.currentTarget.value;setCheckinItems(items=>items.map((i,ix)=>ix===index?{...i,pacoteClienteItemId}:i));}}><option value="">Cobrar na comanda</option>{reserved&&<option value={reserved.pacoteClienteItemId}>{reserved.pacoteClienteItem?.pacoteCliente?.nome||"Pacote"} — reservado</option>}{available.map(c=><option key={c.id} value={c.id}>{c.pacoteCliente.nome} — {c.saldoDisponivel} disponível(is)</option>)}</StyledSelect></div>;
           })}
         </div>
       </Modal>
@@ -462,7 +438,8 @@ export default function BanhoTosaPage() {
             <GroomingAttachments key={`${selectedCompany?.id}:${detail.id}`} order={detail} companyId={selectedCompany?.id} canManage={canManage} onSaved={()=>detailQuery.refetch()}/>
 
           </section>
-          <aside className="grooming-ficha"><div className="section-title"><strong><ClipboardList size={17}/> Ficha técnica do pet</strong></div><FormField label="Tipo de pelagem"><input value={fichaForm.tipoPelagem} onChange={(e) => setFichaForm((f) => ({ ...f, tipoPelagem: e.target.value }))} /></FormField><FormField label="Temperamento"><input value={fichaForm.temperamento} onChange={(e) => setFichaForm((f) => ({ ...f, temperamento: e.target.value }))} /></FormField><div className="form-grid form-grid--3"><BooleanSelect label="Aceita secador" value={fichaForm.aceitaSecador} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaSecador: v }))} /><BooleanSelect label="Aceita máquina" value={fichaForm.aceitaMaquina} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaMaquina: v }))} /><BooleanSelect label="Aceita unhas" value={fichaForm.aceitaUnhas} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaUnhas: v }))} /></div><FormField label="Shampoo preferencial"><input value={fichaForm.shampooPreferencial} onChange={(e) => setFichaForm((f) => ({ ...f, shampooPreferencial: e.target.value }))} /></FormField><FormField label="Alergias a produtos"><textarea rows="2" value={fichaForm.alergiaProdutos} onChange={(e) => setFichaForm((f) => ({ ...f, alergiaProdutos: e.target.value }))} /></FormField><FormField label="Restrições"><textarea rows="3" value={fichaForm.restricoes} onChange={(e) => setFichaForm((f) => ({ ...f, restricoes: e.target.value }))} /></FormField><FormField label="Observações"><textarea rows="3" value={fichaForm.observacoes} onChange={(e) => setFichaForm((f) => ({ ...f, observacoes: e.target.value }))} /></FormField><button className="primary-button" type="button" disabled={!canManage || fichaMutation.isPending} onClick={() => fichaMutation.mutate()}>Salvar ficha</button></aside>
+          <GroomingChecklist value={detail.checklistEntrada} readOnly/>
+
         </div> : <div className="empty-state">Carregando...</div>}
       </Modal>
     </div>
@@ -471,24 +448,5 @@ export default function BanhoTosaPage() {
 
 function Summary({ icon: Icon, label, value, tone }) {
   return <article className="grooming-summary-card" data-tone={tone}><span><Icon size={23} /></span><div><small>{label}</small><strong>{value}</strong></div></article>;
-}
-
-function BooleanSelect({ label, value, onChange }) {
-  return <FormField label={label}><select value={value} onChange={(e) => onChange(e.target.value)}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></select></FormField>;
-}
-
-function normalizeFicha(form) {
-  const bool = (v) => v === "" ? null : v === true || v === "true";
-  return {
-    tipoPelagem: form.tipoPelagem || null,
-    temperamento: form.temperamento || null,
-    aceitaSecador: bool(form.aceitaSecador),
-    aceitaMaquina: bool(form.aceitaMaquina),
-    aceitaUnhas: bool(form.aceitaUnhas),
-    alergiaProdutos: form.alergiaProdutos || null,
-    shampooPreferencial: form.shampooPreferencial || null,
-    restricoes: form.restricoes || null,
-    observacoes: form.observacoes || null,
-  };
 }
 
