@@ -738,6 +738,14 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
     const file=await prisma.arquivoPetRise.findUnique({where:{id:fileId}});
     assert.equal(file.empresaId,service);assert.equal(file.organizacaoId,org);assert.equal(file.petId,pet.id);assert.equal(file.status,"ATIVO");assert.equal(file.privado,true);
     await request("POST",prefix,400,{tipo:"ENTRADA",url:row.url},auth,service);
+    // The cashier fixture had manage permission only: prove the read ACL is independent.
+    await request("GET",prefix+"/"+item.id+"/url",403,null,auth,service);
+    for(const codigo of ["banho_tosa.acessar","arquivos.gerenciar"]){
+      const perm=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});
+      await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:perm.id}],skipDuplicates:true});
+    }
+    await request("GET","/api/seguranca/arquivos/"+fileId+"/url",404,null,auth,service);
+    await request("DELETE","/api/seguranca/arquivos/"+fileId,404,null,auth,service);
     const detail=(await request("GET","/api/banho-tosa/ordens/"+reservedOrder.id,200,null,auth,service)).ordem;
     assert.equal(detail.anexos[0].arquivo.tamanhoBytes,"8");assert.equal(detail.anexos[0].url,null);
     const link=(await request("GET",prefix+"/"+item.id+"/url",200,null,auth,service)).url;
