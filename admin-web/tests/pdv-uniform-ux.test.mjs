@@ -25,7 +25,7 @@ test("ambos os motores usam o mesmo cliente, totais, pagamentos e CTA",()=>{
 test("o campo de cliente é único em repouso e pesquisa aparece sob demanda",()=>{
  assert.match(shared,/aria-expanded=\{searchOpen\}/);
  assert.match(shared,/searchOpen&&onSearch&&<input/);
- assert.match(shared,/<select id="pdv-sale-customer-select"/);
+ assert.match(shared,/<StyledSelect id="pdv-sale-customer-select"/);
  assert.match(intelligent,/visibleUnifiedClients\(clients\.data,selectedClient\)/);
  assert.match(intelligent,/value=\{clientId\} disabled=\{isReserved\}/);
  assert.match(individual,/clients=\{clients\.filter/);

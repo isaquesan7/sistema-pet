@@ -81,10 +81,11 @@ async function chooseCombo(el,label){
  assert(el?.getAttribute("role")==="combobox","custom combobox not present");
  el.focus();el.click();
  const items=await until(()=>document.querySelector(".pv-select-list")?.querySelectorAll('[role="option"]').length&&[...document.querySelectorAll(".pv-select-list [role='option']")],"visual options opened");
- const opt=items.find(o=>o.textContent.trim()===label);
+ const normalize=text=>text.replace(/\s+/g," ").trim();
+ const opt=items.find(o=>normalize(o.textContent)===normalize(label));
  assert(opt&&opt.getBoundingClientRect().height>=35,"option not styled");
  opt.click();
- await until(()=>!document.querySelector(".pv-select-list")&&el.textContent.includes(label),"custom option selected");
+ await until(()=>!document.querySelector(".pv-select-list")&&normalize(el.textContent).includes(normalize(label)),"custom option selected");
 }
 function inputValue(el,value){
  const proto=el.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -142,7 +143,13 @@ async function run(){
  await quickRegister(modal);
  const tutorCombo=modal.querySelector('[role="combobox"][aria-label="Tutor"]');
  await chooseCombo(tutorCombo,"Cliente Teste");
- await chooseCombo(modal.querySelector('[role="combobox"][aria-label="Pet"]'),"Thor");
+ const petCombo=modal.querySelector('[role="combobox"][aria-label="Pet"]');
+ petCombo.focus();petCombo.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}));
+ await until(()=>document.querySelector(".pv-select-list"),"keyboard opens list");
+ petCombo.dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}));
+ await sleep();
+ petCombo.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+ await until(()=>petCombo.textContent.includes("Thor")&&!document.querySelector(".pv-select-list"),"keyboard selects pet");
  await chooseCombo(modal.querySelector('[role="combobox"][aria-label="Serviço"]'),"Banho para pequeno porte — R$ 50,00");
  button("Adicionar",modal).click();
  await until(()=>modal.querySelectorAll(".pv-direct-service-row").length===2,"added service");
