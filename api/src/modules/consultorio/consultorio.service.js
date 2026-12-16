@@ -1,20 +1,12 @@
 import prisma from "../../config/prisma.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
+import {periodoAtendimento,fimHorarioClinico,reservarHorarioClinico} from "./consultorio-agenda.js";
+import {validarQuantidadeClinica,exigirAtendimentoNaoCancelado,exigirLoteDoProduto} from "./consultorio-integridade.js";
 
 function n(value) {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function dataInicioFim(inicio, fim) {
-  const where = {};
-  if (inicio || fim) {
-    where.createdAt = {};
-    if (inicio) where.createdAt.gte = new Date(inicio);
-    if (fim) where.createdAt.lt = new Date(fim);
-  }
-  return where;
 }
 
 async function validarAtendimento(tx, { id, empresaId, organizacaoId, include = {},lock=false }) {
@@ -78,9 +70,10 @@ async function garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) {
 }
 
 async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId, quantidade = 1, observacoes, lancarComanda = true }) {
+  exigirAtendimentoNaoCancelado(atendimento);
+  const comanda = lancarComanda ? await garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) : null;
   const item = await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId });
-  const qtd = n(quantidade);
-  if (qtd <= 0) throw new Error("QUANTIDADE_INVALIDA");
+  const qtd = validarQuantidadeClinica(item, quantidade);
 
   const procedimento = await tx.procedimentoClinico.create({
     data: {
@@ -94,7 +87,6 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
 
   if (!lancarComanda) return procedimento;
 
-  const comanda = await garantirComanda(tx, atendimento, { organizacaoId, usuarioId });
   const valorTotal = Math.round((n(item.precoVenda) * qtd + Number.EPSILON) * 100) / 100;
   const comandaItem = await tx.comandaItem.create({
     data: {
@@ -121,8 +113,10 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
 async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProdutoId, quantidade, origemTipo, origemId }) {
   if (!item?.produto?.controlaEstoque) throw new Error("ITEM_NAO_CONTROLA_ESTOQUE");
   const produto = item.produto;
-  const qtd = n(quantidade);
-  if (qtd <= 0) throw new Error("QUANTIDADE_INVALIDA");
+  const qtd = validarQuantidadeClinica(item, quantidade);
+  // Saldo e lote são lidos sob lock antes de calcular o lançamento auditado.
+  await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${produto.id} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${produto.id} ORDER BY "id" FOR UPDATE`;
 
   let lote = null;
   if (produto.controlaLote) {
@@ -130,7 +124,7 @@ async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProd
     hoje.setHours(0, 0, 0, 0);
     if (loteProdutoId) {
       lote = await tx.loteProduto.findFirst({
-        where: { id: loteProdutoId, produtoId: produto.id },
+        where: { id: loteProdutoId, produtoId: produto.id, OR: [{dataValidade:null},{dataValidade:{gte:hoje}}] },
       });
     } else {
       lote = await tx.loteProduto.findFirst({
@@ -183,7 +177,7 @@ async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProd
   return lote;
 }
 
-const atendimentoInclude = {
+const atendimentoInclude = empresaId => ({
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
   pet: {
     include: {
@@ -193,10 +187,13 @@ const atendimentoInclude = {
     },
   },
   veterinario: { select: { id: true, nome: true, email: true } },
+  // O prontuário não concede acesso a dados financeiros de outro CNPJ.
+  itemAgendado: { select: { id:true,nome:true,precoVenda:true,ativo:true } },
   comanda: {
-    include: {
-      itens: { where: { status: { not: "CANCELADO" } }, include: { itemCatalogo: true } },
-      vendas: { select: { id: true, numero: true, status: true, valorTotal: true } },
+    select: {
+      id:true,numero:true,status:true,
+      itens: { where: { empresaId, status: { not: "CANCELADO" } }, include: { itemCatalogo: true } },
+      vendas: { where: { empresaId }, select: { id: true, numero: true, status: true, valorTotal: true } },
     },
   },
   prescricoes: { include: { veterinario: { select: { id: true, nome: true } }, itens: { include: { itemCatalogo: { select: { id: true, nome: true } } } } }, orderBy: { emitidaEm: "desc" } },
@@ -205,10 +202,10 @@ const atendimentoInclude = {
   exames: { include: { itemCatalogo: { select: { id: true, nome: true } } }, orderBy: { solicitadoEm: "desc" } },
   procedimentos: { include: { itemCatalogo: { select: { id: true, nome: true, tipo: true } }, comandaItem: true }, orderBy: { realizadoEm: "desc" } },
   documentos: { orderBy: { emitidoEm: "desc" } },
-};
+});
 
 export async function resumo({ empresaId, inicio, fim }) {
-  const periodo = dataInicioFim(inicio, fim);
+  const periodo = periodoAtendimento(inicio, fim);
   const base = { empresaId, ...periodo };
   const [aguardando, emAtendimento, finalizados, cancelados, total] = await Promise.all([
     prisma.atendimentoClinico.count({ where: { ...base, status: "AGUARDANDO" } }),
@@ -226,14 +223,13 @@ export async function listarAtendimentos({ empresaId, organizacaoId, busca, stat
       empresaId,
       empresa: { organizacaoId },
       ...(status ? { status } : {}),
-      ...dataInicioFim(inicio, fim),
-      ...(busca ? {
+      AND: [periodoAtendimento(inicio, fim), ...(busca ? [{
         OR: [
           { cliente: { nome: { contains: busca, mode: "insensitive" } } },
           { pet: { nome: { contains: busca, mode: "insensitive" } } },
           { queixaPrincipal: { contains: busca, mode: "insensitive" } },
         ],
-      } : {}),
+      }] : [])],
     },
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     take: 150,
@@ -242,6 +238,7 @@ export async function listarAtendimentos({ empresaId, organizacaoId, busca, stat
       pet: { include: { especie: { select: { nome: true } }, raca: { select: { nome: true } } } },
       veterinario: { select: { id: true, nome: true } },
       comanda: { select: { id: true, numero: true, status: true } },
+      itemAgendado: { select: { id:true,nome:true } },
       _count: { select: { prescricoes: true, exames: true, vacinas: true, procedimentos: true } },
     },
   });
@@ -256,6 +253,11 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
       await validarClientePet(tx, { organizacaoId, clienteId: dados.clienteId, petId: dados.petId });
 
       if (dados.comandaId) await validarComandaServico(tx, { comandaId: dados.comandaId, organizacaoId, clienteId: dados.clienteId, empresaId, usuarioId });
+      const agendadoPara = dados.agendadoPara ? new Date(dados.agendadoPara) : null;
+      const itemConsulta = dados.itemConsultaId ? await validarItem(tx,{empresaId,organizacaoId,itemCatalogoId:dados.itemConsultaId}) : null;
+      if(itemConsulta && itemConsulta.tipo!=="SERVICO") throw Error("ITEM_DEVE_SER_SERVICO");
+      const agendamentoFim = agendadoPara ? fimHorarioClinico(agendadoPara,itemConsulta?.servico?.duracaoMinutos) : null;
+      if(agendadoPara) await reservarHorarioClinico(tx,{empresaId,inicio:agendadoPara,fim:agendamentoFim});
 
       const atendimento = await tx.atendimentoClinico.create({
         data: {
@@ -264,7 +266,8 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
           comandaId: dados.comandaId || null,
           petId: dados.petId,
           queixaPrincipal: dados.queixaPrincipal || null,
-          agendadoPara: dados.agendadoPara ? new Date(dados.agendadoPara) : null,
+          agendadoPara,
+          agendamentoFim,
         },
       });
 
@@ -280,14 +283,6 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
       }
 
       if (dados.itemConsultaId) {
-        const itemConsulta = await validarItem(tx, {
-          empresaId,
-          organizacaoId,
-          itemCatalogoId: dados.itemConsultaId,
-        });
-
-        if (itemConsulta.tipo !== "SERVICO") throw new Error("ITEM_DEVE_SER_SERVICO");
-
         await criarProcedimentoNoTx(tx, {
           atendimento,
           empresaId,
@@ -307,70 +302,95 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
 
   return prisma.atendimentoClinico.findUnique({
     where: { id: atendimentoId },
-    include: atendimentoInclude,
+    include: atendimentoInclude(empresaId),
   });
 }
 
 export async function buscarAtendimento({ empresaId, organizacaoId, id }) {
-  return validarAtendimento(prisma, { id, empresaId, organizacaoId, include: atendimentoInclude });
+  return validarAtendimento(prisma, { id, empresaId, organizacaoId, include: atendimentoInclude(empresaId) });
+}
+
+async function atualizarProntuarioNoTx(tx, atual, dados) {
+  exigirAtendimentoNaoCancelado(atual);
+  const { peso, agendadoPara, ...campos } = dados;
+  const update = {};
+  for (const [chave, valor] of Object.entries(campos)) if (valor !== undefined) update[chave] = valor;
+  if(agendadoPara !== undefined) {
+    if(atual.status!=="AGUARDANDO")throw Error("ATENDIMENTO_ENCERRADO");
+    const inicio=agendadoPara?new Date(agendadoPara):null;
+    const duracao=atual.agendamentoFim&&atual.agendadoPara?(atual.agendamentoFim-atual.agendadoPara)/60_000:30;
+    const fim=inicio?fimHorarioClinico(inicio,duracao):null;
+    if(inicio)await reservarHorarioClinico(tx,{empresaId:atual.empresaId,inicio,fim,ignorarId:atual.id});
+    update.agendadoPara=inicio;update.agendamentoFim=fim;
+  }
+  if (Object.keys(update).length) await tx.atendimentoClinico.update({ where: { id:atual.id }, data: update });
+  if (peso) await tx.petPeso.create({ data: { petId: atual.petId, peso, origem: "CONSULTORIO", observacao: `Atendimento ${atual.id}` } });
 }
 
 export async function atualizarAtendimento({ empresaId, organizacaoId, id, dados }) {
   return prisma.$transaction(async (tx) => {
-    const atual = await validarAtendimento(tx, { id, empresaId, organizacaoId });
-    if (atual.status === "CANCELADO") throw new Error("ATENDIMENTO_ENCERRADO");
-
-    const { peso, ...campos } = dados;
-    const update = {};
-    for (const [chave, valor] of Object.entries(campos)) {
-      if (valor !== undefined) update[chave] = chave === "agendadoPara" && valor ? new Date(valor) : valor;
-    }
-    if (Object.keys(update).length) await tx.atendimentoClinico.update({ where: { id }, data: update });
-    if (peso) {
-      await tx.petPeso.create({ data: { petId: atual.petId, peso, origem: "CONSULTORIO", observacao: `Atendimento ${id}` } });
-    }
-    return tx.atendimentoClinico.findUnique({ where: { id }, include: atendimentoInclude });
+    const atual = await validarAtendimento(tx, { id, empresaId, organizacaoId, lock:true });
+    await atualizarProntuarioNoTx(tx,atual,dados);
+    return tx.atendimentoClinico.findUnique({ where: { id }, include: atendimentoInclude(empresaId) });
   });
 }
 
 export async function iniciarAtendimento({ empresaId, organizacaoId, usuarioId, id }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id, empresaId, organizacaoId });
-    if (atendimento.status === "CANCELADO" || atendimento.status === "FINALIZADO") throw new Error("ATENDIMENTO_ENCERRADO");
+    const atendimento = await validarAtendimento(tx, { id, empresaId, organizacaoId, lock:true });
+    if (atendimento.status === "EM_ATENDIMENTO")
+      return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
+    if (atendimento.status !== "AGUARDANDO") throw Error("ATENDIMENTO_ENCERRADO");
+    // Portal registra apenas a reserva. Na primeira entrada, materializar o
+    // serviço agendado, sem cobrar duas vezes se o operador já o registrou.
+    if(atendimento.itemAgendadoId){
+      const existente=await tx.procedimentoClinico.findFirst({where:{atendimentoId:id,itemCatalogoId:atendimento.itemAgendadoId},select:{id:true}});
+      if(!existente){
+        const agendado=await validarItem(tx,{empresaId,organizacaoId,itemCatalogoId:atendimento.itemAgendadoId});
+        if(agendado.tipo!=="SERVICO")throw Error("ITEM_DEVE_SER_SERVICO");
+        await criarProcedimentoNoTx(tx,{atendimento,empresaId,organizacaoId,usuarioId,itemCatalogoId:atendimento.itemAgendadoId,quantidade:1,observacoes:"Serviço agendado pelo portal",lancarComanda:true});
+      }
+    }
     return tx.atendimentoClinico.update({
       where: { id },
       data: { status: "EM_ATENDIMENTO", veterinarioId: usuarioId, iniciadoEm: atendimento.iniciadoEm || new Date() },
-      include: atendimentoInclude,
+      include: atendimentoInclude(empresaId),
     });
-  });
+  },{maxWait:10000,timeout:30000});
 }
 
-export async function finalizarAtendimento({ empresaId, organizacaoId, usuarioId, id }) {
+export async function finalizarAtendimento({ empresaId, organizacaoId, usuarioId, id, dados = {} }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id, empresaId, organizacaoId });
-    if (atendimento.status === "CANCELADO") throw new Error("ATENDIMENTO_ENCERRADO");
+    const atendimento = await validarAtendimento(tx, { id, empresaId, organizacaoId, lock:true });
+    if(atendimento.status==="FINALIZADO")return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
+    exigirAtendimentoNaoCancelado(atendimento);
+    if (atendimento.status !== "EM_ATENDIMENTO") throw Error("ATENDIMENTO_NAO_INICIADO");
+    // Salvar as alterações da ficha e encerrá-la na MESMA transação.
+    await atualizarProntuarioNoTx(tx,atendimento,dados);
     return tx.atendimentoClinico.update({
       where: { id },
-      data: {
-        status: "FINALIZADO",
-        veterinarioId: atendimento.veterinarioId || usuarioId,
-        iniciadoEm: atendimento.iniciadoEm || new Date(),
-        finalizadoEm: new Date(),
-      },
-      include: atendimentoInclude,
+      data: { status: "FINALIZADO", veterinarioId: atendimento.veterinarioId || usuarioId, iniciadoEm: atendimento.iniciadoEm || new Date(), finalizadoEm: new Date() },
+      include: atendimentoInclude(empresaId),
     });
   });
 }
 
 export async function cancelarAtendimento({ empresaId, organizacaoId, id }) {
-  const atendimento = await validarAtendimento(prisma, { id, empresaId, organizacaoId });
-  if (atendimento.status === "FINALIZADO") throw new Error("ATENDIMENTO_ENCERRADO");
-  return prisma.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() }, include: atendimentoInclude });
+  return prisma.$transaction(async tx=>{
+    const atendimento=await validarAtendimento(tx,{id,empresaId,organizacaoId,lock:true});
+    if(atendimento.status==="CANCELADO")return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
+    // Desistência simples apenas antes de iniciar e sem cobrança/atividade clínica.
+    // Não apagar uma consulta executada, consumir/repor estoque ou estornar dinheiro.
+    if(atendimento.status!=="AGUARDANDO"||atendimento.comandaId)throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
+    const registros=await tx.atendimentoClinico.findUnique({where:{id},select:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}}});
+    if(Object.values(registros._count).some(q=>q>0))throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
+    return tx.atendimentoClinico.update({where:{id},data:{status:"CANCELADO",canceladoEm:new Date()},include:atendimentoInclude(empresaId)});
+  });
 }
 
 export async function criarPrescricao({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    exigirAtendimentoNaoCancelado(await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true }));
     for (const item of dados.itens) {
       if (item.itemCatalogoId) {
         const catalogo = await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: item.itemCatalogoId });
@@ -401,9 +421,11 @@ export async function criarPrescricao({ empresaId, organizacaoId, usuarioId, ate
 
 export async function aplicarVacina({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true });
+    exigirAtendimentoNaoCancelado(atendimento);
     const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
     if (item && item.tipo !== "PRODUTO") throw new Error("ITEM_DEVE_SER_PRODUTO");
+    exigirLoteDoProduto(item,dados.loteProdutoId);
     const aplicacao = await tx.vacinaAplicacao.create({
       data: {
         atendimentoId,
@@ -438,9 +460,11 @@ export async function aplicarVacina({ empresaId, organizacaoId, usuarioId, atend
 
 export async function aplicarVermifugo({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true });
+    exigirAtendimentoNaoCancelado(atendimento);
     const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
     if (item && item.tipo !== "PRODUTO") throw new Error("ITEM_DEVE_SER_PRODUTO");
+    exigirLoteDoProduto(item,dados.loteProdutoId);
     const aplicacao = await tx.vermifugacaoAplicacao.create({
       data: {
         atendimentoId,
@@ -474,6 +498,7 @@ export async function aplicarVermifugo({ empresaId, organizacaoId, usuarioId, at
 export async function solicitarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
     const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId,lock:true });
+    exigirAtendimentoNaoCancelado(atendimento);
     const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
     if (item && item.tipo !== "SERVICO") throw new Error("ITEM_DEVE_SER_SERVICO");
     const exame = await tx.exameClinico.create({ data: { atendimentoId, itemCatalogoId: item?.id || null, nome: dados.nome, observacoes: dados.observacoes || null } });
@@ -486,7 +511,7 @@ export async function solicitarExame({ empresaId, organizacaoId, usuarioId, aten
 
 export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, exameId, dados }) {
   return prisma.$transaction(async (tx) => {
-    await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    exigirAtendimentoNaoCancelado(await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true }));
     const exame = await tx.exameClinico.findFirst({ where: { id: exameId, atendimentoId } });
     if (!exame) throw new Error("EXAME_NAO_ENCONTRADO");
     const update = { ...dados };
@@ -505,7 +530,7 @@ export async function adicionarProcedimento({ empresaId, organizacaoId, usuarioI
 
 export async function criarDocumento({ empresaId, organizacaoId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
-    await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId });
+    exigirAtendimentoNaoCancelado(await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true }));
     return tx.documentoClinico.create({
       data: {
         atendimentoId,

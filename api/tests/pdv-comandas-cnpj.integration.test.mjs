@@ -4,7 +4,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/prisma.js";
-import {criarAtendimento} from "../src/modules/consultorio/consultorio.service.js";
+import {criarAtendimento,buscarAtendimento,iniciarAtendimento,finalizarAtendimento,adicionarProcedimento,listarAtendimentos,resumo as resumoClinico,criarDocumento} from "../src/modules/consultorio/consultorio.service.js";
+import {scheduleClinic,cancelAppointment} from "../src/modules/portal-cliente/portal-cliente.service.js";
 import {criarOrdemDireta} from "../src/modules/banho-tosa/banho-tosa.service.js";
 import {listarComandasVinculaveis} from "../src/modules/pdv/pdv-comanda-vinculo-servico.js";
 import {cancelarComandaComumSemPagamento} from "../src/modules/pdv/pdv-unificado.service.js";
@@ -236,6 +237,53 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   assert.equal(await prisma.comanda.count({where:{organizacaoId:org}}),countBefore);
   const linked=await buscarComandaCentral({organizacaoId:org,usuarioId,id:shared.id});
   assert.equal(linked.itens.length,3);assert.equal(linked.itens.reduce((sum,i)=>sum+Number(i.valorTotal),0),140);
+  // Consultório não concede leitura dos lançamentos do CNPJ de estética.
+  const clinicArgs={empresaId:co1,organizacaoId:org,usuarioId};
+  const clinicScoped=await buscarAtendimento({...clinicArgs,id:clinic.id});
+  assert.equal(clinicScoped.comanda.itens.length,2);
+  assert.ok(clinicScoped.comanda.itens.every(i=>i.empresaId===co1));
+  await assert.rejects(()=>buscarAtendimento({...clinicArgs,empresaId:co2,id:clinic.id}),/ATENDIMENTO_NAO_ENCONTRADO/);
+  // Procedimentos não podem contornar a regra de quantidade inteira do PDV.
+  await assert.rejects(()=>adicionarProcedimento({...clinicArgs,atendimentoId:clinic.id,dados:{itemCatalogoId:consulta,quantidade:1.5,lancarComanda:true}}),/QUANTIDADE_SERVICO_INTEIRA/);
+  assert.equal(await prisma.procedimentoClinico.count({where:{atendimentoId:clinic.id}}),1);
+  assert.equal(await prisma.comandaItem.count({where:{comandaId:shared.id,status:"ATIVO"}}),3);
+
+  // Portal clínico real: reserva concorrente, fila no dia agendado, entrada
+  // cria comanda + consulta uma única vez e finaliza salvando ficha/novo peso.
+  await prisma.servico.create({data:{itemId:consulta,duracaoMinutos:30,permiteAgendamento:true}});
+  const account={clienteId:cliente,organizacaoId:org};
+  const start=new Date(Date.now()+3*24*3600_000);
+  const booking={account,petId:pet.id,itemCatalogoId:consulta,inicio:start.toISOString(),complaint:"Avaliação CI"};
+  const attempts=await Promise.allSettled([scheduleClinic(booking),scheduleClinic(booking)]);
+  assert.equal(attempts.filter(a=>a.status==="fulfilled").length,1);
+  assert.match(attempts.find(a=>a.status==="rejected").reason.message,/HORARIO_INDISPONIVEL/);
+  const scheduled=attempts.find(a=>a.status==="fulfilled").value;
+  assert.equal(scheduled.comandaId,null);
+  const period={inicio:new Date(start.getTime()-60000).toISOString(),fim:new Date(start.getTime()+60000).toISOString()};
+  assert.deepEqual((await listarAtendimentos({...clinicArgs,...period,busca:"Avaliação CI"})).map(a=>a.id),[scheduled.id]);
+  assert.equal((await resumoClinico({...clinicArgs,...period})).aguardando,1);
+  assert.equal((await listarAtendimentos({...clinicArgs,...period,busca:"inexistente"})).length,0);
+  await assert.rejects(()=>criarAtendimento({...clinicArgs,dados:{clienteId:cliente,petId:pet.id,itemConsultaId:consulta,agendadoPara:start.toISOString(),lancarComanda:true}}),/HORARIO_INDISPONIVEL/);
+  await assert.rejects(()=>finalizarAtendimento({...clinicArgs,id:scheduled.id}),/ATENDIMENTO_NAO_INICIADO/);
+  const started=await Promise.all([iniciarAtendimento({...clinicArgs,id:scheduled.id}),iniciarAtendimento({...clinicArgs,id:scheduled.id})]);
+  assert.ok(started[0].comandaId);assert.equal(started[0].comandaId,started[1].comandaId);
+  criadas.push(started[0].comandaId);
+  assert.equal(await prisma.procedimentoClinico.count({where:{atendimentoId:scheduled.id}}),1);
+  const clinicLines=await prisma.comandaItem.findMany({where:{comandaId:started[0].comandaId,status:"ATIVO"}});
+  assert.equal(clinicLines.length,1);assert.equal(clinicLines[0].empresaId,co1);assert.equal(clinicLines[0].petId,pet.id);assert.equal(Number(clinicLines[0].valorTotal),80);
+  await assert.rejects(()=>cancelAppointment({account,type:"CONSULTORIO",id:scheduled.id}),/AGENDAMENTO_NAO_CANCELAVEL/);
+  const finished=await finalizarAtendimento({...clinicArgs,id:scheduled.id,dados:{diagnostico:"Diagnóstico de teste",conduta:"Conduta de teste",peso:12.5}});
+  const replay=await finalizarAtendimento({...clinicArgs,id:scheduled.id,dados:{peso:13}});
+  assert.equal(finished.status,"FINALIZADO");assert.equal(replay.finalizadoEm.getTime(),finished.finalizadoEm.getTime());
+  assert.equal(finished.diagnostico,"Diagnóstico de teste");
+  assert.equal(await prisma.petPeso.count({where:{petId:pet.id,observacao:`Atendimento ${scheduled.id}`}}),1);
+  const cancelled=await scheduleClinic({...booking,inicio:new Date(start.getTime()+60*60000).toISOString()});
+  await cancelAppointment({account,type:"CONSULTORIO",id:cancelled.id});
+  await assert.rejects(()=>iniciarAtendimento({...clinicArgs,id:cancelled.id}),/ATENDIMENTO_ENCERRADO/);
+  await assert.rejects(()=>criarDocumento({...clinicArgs,atendimentoId:cancelled.id,dados:{tipo:"OUTRO",titulo:"Não gravar",conteudo:"CI"}}),/ATENDIMENTO_ENCERRADO/);
+  assert.equal(await prisma.comanda.count({where:{id:started[0].comandaId,status:"ABERTA"}}),1);
+  assert.equal(await prisma.venda.count({where:{comandaId:started[0].comandaId}}),0);
+
   assert.equal((await buscarComandaCentral({organizacaoId:org,usuarioId,id:other.id})).itens.length,0);
   await assert.rejects(()=>criarOrdemDireta({...optionsArgs,dados:{checklist,clienteId:cliente,petId:pet.id,comandaId:vazia.id,itens:[{itemCatalogoId:banho,quantidade:1}]}}),/COMANDA_VINCULO_INDISPONIVEL/);
   assert(order.agendamentoId);
@@ -252,7 +300,11 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   for(const [key,value] of Object.entries(originalFlags)){
    if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
-  if(criadas.length)await prisma.atendimentoClinico.deleteMany({where:{comandaId:{in:criadas}}});
+  // Apenas CNPJ sintético desta fixture; inclui reserva cancelada sem comanda.
+  const clinicCommands=await prisma.atendimentoClinico.findMany({where:{empresaId:co1,comandaId:{not:null}},select:{comandaId:true}});
+  for(const c of clinicCommands)if(!criadas.includes(c.comandaId))criadas.push(c.comandaId);
+  await prisma.atendimentoClinico.deleteMany({where:{empresaId:co1}});
+  await prisma.petPeso.deleteMany({where:{petId:{in:petsCi}}});
   // Cleanup exclusively in the disposable CI tenant, never an application deletion path.
   if(criadas.length)await prisma.checklistEntradaBanhoTosa.deleteMany({where:{ordem:{empresaId:co2,comandaId:{in:criadas}}}});
   if(criadas.length)await prisma.ordemServicoBanhoTosa.deleteMany({where:{comandaId:{in:criadas}}});

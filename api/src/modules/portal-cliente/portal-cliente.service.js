@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../config/prisma.js";
+import {fimHorarioClinico,reservarHorarioClinico} from "../consultorio/consultorio-agenda.js";
 import {reservarCapacidade,lerCapacidade,candidatosCapacidade,lockAgenda} from "../banho-tosa/capacidade-agenda.js";
 import {criarVinculosAgendamentoNoTx,cancelarVinculosAgendamentoNoTx} from "../banho-tosa/banho-tosa.service.js";
 import { assinaturaBloqueada, verificarLimiteRecurso } from "../saas/saas.service.js";
@@ -384,10 +385,11 @@ export async function blockedIntervals({ organizationId, kind, start, end }) {
     return { empresa: company, capacidade: capacity, bloqueios: appointments };
   }
   const appointments = await prisma.atendimentoClinico.findMany({
-    where: { empresaId: company.id, agendadoPara: { lt: to }, agendamentoFim: { gt: from }, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] } },
+    where: { empresaId: company.id, agendadoPara: { lt: to }, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] },
+      OR:[{agendamentoFim:{gt:from}},{agendamentoFim:null,agendadoPara:{gt:new Date(from.getTime()-30*60000)}}] },
     select: { agendadoPara: true, agendamentoFim: true, status: true },
   });
-  return { empresa: company, capacidade: 1, bloqueios: appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim, status: a.status })) };
+  return { empresa: company, capacidade: 1, bloqueios: appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim||fimHorarioClinico(a.agendadoPara,30), status: a.status })) };
 }
 
 export async function scheduleClinic({ account, petId, itemCatalogoId, inicio, complaint }) {
@@ -396,13 +398,14 @@ export async function scheduleClinic({ account, petId, itemCatalogoId, inicio, c
   const item = await prisma.itemCatalogo.findFirst({ where: { id: itemCatalogoId, empresaId: company.id, tipo: "SERVICO", ativo: true }, include: { servico: true } });
   if (!item?.servico?.permiteAgendamento) throw new Error("SERVICO_INDISPONIVEL");
   const start = new Date(inicio);
-  const end = new Date(start.getTime() + Math.max(15, item.servico.duracaoMinutos || 30) * 60_000);
+  const end = fimHorarioClinico(start,item.servico.duracaoMinutos);
   if (start <= new Date()) throw new Error("HORARIO_INVALIDO");
-  const conflict = await prisma.atendimentoClinico.findFirst({ where: { empresaId: company.id, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] }, agendadoPara: { lt: end }, agendamentoFim: { gt: start } } });
-  if (conflict) throw new Error("HORARIO_INDISPONIVEL");
-  return prisma.atendimentoClinico.create({
-    data: { empresaId: company.id, clienteId: account.clienteId, petId, itemAgendadoId: item.id, origem: "APP", agendadoPara: start, agendamentoFim: end, queixaPrincipal: text(complaint) },
-    include: { pet: true, itemAgendado: true, empresa: true },
+  return prisma.$transaction(async tx=>{
+    await reservarHorarioClinico(tx,{empresaId:company.id,inicio:start,fim:end});
+    return tx.atendimentoClinico.create({
+      data: { empresaId: company.id, clienteId: account.clienteId, petId, itemAgendadoId: item.id, origem: "APP", agendadoPara: start, agendamentoFim: end, queixaPrincipal: text(complaint) },
+      include: { pet: true, itemAgendado: true, empresa: true },
+    });
   });
 }
 
@@ -477,10 +480,17 @@ export async function listAppointments({ account }) {
 
 export async function cancelAppointment({ account, type, id }) {
   if (type === "CONSULTORIO") {
-    const appointment = await prisma.atendimentoClinico.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } } });
-    if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-    if (["EM_ATENDIMENTO", "FINALIZADO"].includes(appointment.status)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
-    return prisma.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() } });
+    return prisma.$transaction(async tx=>{
+      // Mesma trava do início do atendimento; não cancelar pelo portal
+      // um registro que já entrou em operação clínica ou recebeu comanda.
+      await tx.$queryRaw`SELECT "id" FROM "atendimentos_clinicos" WHERE "id"=${id} AND "clienteId"=${account.clienteId} FOR UPDATE`;
+      const appointment = await tx.atendimentoClinico.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, origem:"APP" },
+        include:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}} });
+      if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
+      if (appointment.status==="CANCELADO")return appointment;
+      if (appointment.status!=="AGUARDANDO"||appointment.comandaId||Object.values(appointment._count).some(q=>q>0)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
+      return tx.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() } });
+    });
   }
   return prisma.$transaction(async tx=>{
     await lockAgenda(tx,account.organizacaoId);
