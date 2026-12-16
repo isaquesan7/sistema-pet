@@ -1,4 +1,7 @@
 import prisma from "../../config/prisma.js";
+import { presignObject } from "../../config/storage.js";
+import { uploadArquivo, excluirArquivo } from "../seguranca/seguranca.service.js";
+import { PRIVATE_ATTACHMENT_PREFIX, privateAttachmentId, validateAttachmentContent } from "./grooming-attachment.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {lockPacotePorItem} from "../pacotes/pacote-lock.js";
 import {travarPacotesDeCreditos, quantidadeReservada, comSaldoDisponivel, validarReservas} from "../pacotes/pacote-reserva.js";
@@ -560,7 +563,28 @@ export async function buscarOrdem({ empresaId, organizacaoId, id }) {
     include: ordemInclude,
   });
   if (!ordem) throw new Error("ORDEM_NAO_ENCONTRADA");
-  return ordem;
+  const ids = ordem.anexos.map(a => privateAttachmentId(a.url)).filter(Boolean);
+  if (!ids.length) return ordem;
+  const arquivos = await prisma.arquivoPetRise.findMany({
+    where: { ...attachmentScope(ordem, organizacaoId), id: { in: ids } },
+    select: { id: true, nomeOriginal: true, mimeType: true, tamanhoBytes: true },
+  });
+  const byId = new Map(arquivos.map(a => [a.id, a]));
+  return { ...ordem, anexos: ordem.anexos.map(a => {
+    const id = privateAttachmentId(a.url);
+    if (!id) return a;
+    const arquivo = byId.get(id);
+    return { ...a, url: null, privado: true, arquivo: arquivo ? attachmentInfo(arquivo) : null };
+  }) };
+}
+
+function attachmentScope(ordem, organizacaoId) {
+  return { organizacaoId, empresaId: ordem.empresaId, clienteId: ordem.clienteId, petId: ordem.petId,
+    tipo: "BANHO_TOSA", status: "ATIVO", privado: true,
+    metadata: { path: ["ordemId"], equals: ordem.id } };
+}
+function attachmentInfo(a) {
+  return { nomeOriginal: a.nomeOriginal, mimeType: a.mimeType, tamanhoBytes: String(a.tamanhoBytes ?? 0) };
 }
 
 const transicoes = {
@@ -690,13 +714,49 @@ export async function adicionarAnexo({ empresaId, organizacaoId, ordemId, dados 
   return prisma.anexoBanhoTosa.create({ data: { ordemId, tipo: dados.tipo, url: dados.url, legenda: dados.legenda || null } });
 }
 
-export async function removerAnexo({ empresaId, organizacaoId, ordemId, anexoId }) {
+export async function uploadAnexo({ empresaId, organizacaoId, usuarioId, ordemId, dados }) {
+  const ordem = await buscarOrdem({ empresaId, organizacaoId, id: ordemId });
+  validateAttachmentContent(dados);
+  const arquivo = await uploadArquivo({ organizacaoId, empresaId, usuarioId, data: {
+    tipo: "BANHO_TOSA", nomeOriginal: dados.nomeOriginal, mimeType: dados.mimeType, base64: dados.base64,
+    clienteId: ordem.clienteId, petId: ordem.petId, metadata: { origem: "OS_BANHO_TOSA", ordemId },
+  } });
+  try {
+    const anexo = await prisma.anexoBanhoTosa.create({ data: { ordemId, tipo: dados.tipo,
+      url: PRIVATE_ATTACHMENT_PREFIX + arquivo.id, legenda: dados.legenda || null } });
+    return { ...anexo, url: null, privado: true, arquivo: attachmentInfo(arquivo) };
+  } catch (error) {
+    try { await excluirArquivo({ organizacaoId, id: arquivo.id, internoOS: true }); }
+    catch { console.error("Falha na compensação de anexo da OS", arquivo.id); }
+    throw error;
+  }
+}
+
+export async function urlAnexo({ empresaId, organizacaoId, ordemId, anexoId }) {
   const anexo = await prisma.anexoBanhoTosa.findFirst({
     where: { id: anexoId, ordemId, ordem: { empresaId, empresa: { organizacaoId } } },
+    include: { ordem: true },
   });
-  if (!anexo) throw new Error("ANEXO_NAO_ENCONTRADO");
-  await prisma.anexoBanhoTosa.delete({ where: { id: anexoId } });
-  return true;
+  const id = privateAttachmentId(anexo?.url);
+  if (!id) throw new Error("ANEXO_NAO_ENCONTRADO");
+  const arquivo = await prisma.arquivoPetRise.findFirst({ where: { ...attachmentScope(anexo.ordem, organizacaoId), id } });
+  if (!arquivo) throw new Error("ANEXO_NAO_ENCONTRADO");
+  return presignObject({ key: arquivo.chave, method: "GET", expiresIn: 300 });
+}
+
+export async function removerAnexo({ empresaId, organizacaoId, ordemId, anexoId }) {
+  return prisma.$transaction(async tx => {
+    const anexo = await tx.anexoBanhoTosa.findFirst({
+      where: { id: anexoId, ordemId, ordem: { empresaId, empresa: { organizacaoId } } },
+      include: { ordem: true },
+    });
+    if (!anexo) throw new Error("ANEXO_NAO_ENCONTRADO");
+    const id = privateAttachmentId(anexo.url);
+    if (id) await tx.arquivoPetRise.updateMany({ where: { ...attachmentScope(anexo.ordem, organizacaoId), id },
+      data: { status: "EXCLUIDO", excluidoEm: new Date() } });
+    await tx.anexoBanhoTosa.delete({ where: { id: anexoId } });
+    return true;
+  });
 }
 
 /** Per-pet grooming records scoped to the selected establishment. */
@@ -710,3 +770,4 @@ export async function resumoPet({empresaId,organizacaoId,petId}){
  ]);
  return {ordens,pacotes:pacotes.map(p=>({...p,itens:p.itens.map(i=>({nome:i.itemCatalogo.nome,total:Number(i.quantidadeTotal),consumida:Number(i.quantidadeConsumida)}))})),agendamentos};
 }
+

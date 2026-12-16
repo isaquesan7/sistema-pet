@@ -31,6 +31,8 @@ router.get("/ordens", exigirPermissao("banho_tosa.acessar"), controller.ordens);
 router.post("/ordens", exigirPermissao("banho_tosa.gerenciar"), controller.criarOrdem);
 router.get("/ordens/:id", exigirPermissao("banho_tosa.acessar"), controller.buscarOrdem);
 router.patch("/ordens/:id/status", exigirPermissao("banho_tosa.gerenciar"), controller.statusOrdem);
+router.post("/ordens/:id/anexos/upload", exigirPermissao("banho_tosa.gerenciar"), controller.uploadAnexo);
+router.get("/ordens/:id/anexos/:anexoId/url", exigirPermissao("banho_tosa.acessar"), controller.urlAnexo);
 router.post("/ordens/:id/anexos", exigirPermissao("banho_tosa.gerenciar"), controller.adicionarAnexo);
 router.delete("/ordens/:id/anexos/:anexoId", exigirPermissao("banho_tosa.gerenciar"), controller.removerAnexo);
 
@@ -40,3 +42,4 @@ router.get("/pets/:petId/ficha", exigirPermissao("banho_tosa.acessar"), controll
 router.put("/pets/:petId/ficha", exigirPermissao("banho_tosa.gerenciar"), controller.salvarFicha);
 
 export default router;
+

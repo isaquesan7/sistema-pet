@@ -6,6 +6,7 @@ import {
   statusOrdemSchema,
   fichaSchema,
   anexoSchema,
+  anexoUploadSchema,
 } from "./banho-tosa.schema.js";
 import * as service from "./banho-tosa.service.js";
 import prisma from "../../config/prisma.js";
@@ -53,10 +54,16 @@ function mapError(error, res, next) {
     CREDITO_PACOTE_INVALIDO: [409, "O crédito selecionado não pode ser usado neste serviço."],
     PACOTE_FORA_VIGENCIA: [409, "O pacote selecionado está fora da vigência."],
     SALDO_PACOTE_INSUFICIENTE: [409, "O pacote não possui saldo suficiente."],
+    STORAGE_NAO_CONFIGURADO: [503, "Armazenamento de arquivos não configurado."],
+    ARQUIVO_BASE64_INVALIDO: [400, "Conteúdo do arquivo inválido."],
+    ARQUIVO_VAZIO: [400, "Arquivo vazio."],
+    ARQUIVO_MUITO_GRANDE: [413, "Arquivo maior que o limite permitido."],
+    TIPO_ARQUIVO_NAO_PERMITIDO: [400, "Formato ou conteúdo de arquivo não permitido."],
     ANEXO_NAO_ENCONTRADO: [404, "Anexo não encontrado."],
   };
   const item = mapa[error.message];
   if (item) return res.status(item[0]).json({ success: false, message: item[1] });
+  if (String(error?.message || "").startsWith("STORAGE_")) return res.status(502).json({ success: false, message: "Falha ao acessar o armazenamento de arquivos." });
   next(error);
 }
 
@@ -173,6 +180,25 @@ export async function adicionarAnexo(req, res, next) {
   } catch (error) { mapError(error, res, next); }
 }
 
+export async function uploadAnexo(req, res, next) {
+  try {
+    const dados = parse(anexoUploadSchema, req.body, res); if (!dados) return;
+    const anexo = await service.uploadAnexo({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id,
+      usuarioId: req.usuario.id, ordemId: req.params.id, dados });
+    await auditar(req, "ANEXAR_ARQUIVO_BANHO_TOSA", "AnexoBanhoTosa", anexo.id,
+      { ordemId: req.params.id, tipo: dados.tipo, nomeOriginal: dados.nomeOriginal });
+    res.status(201).json({ success: true, anexo });
+  } catch (error) { mapError(error, res, next); }
+}
+
+export async function urlAnexo(req, res, next) {
+  try {
+    const url = await service.urlAnexo({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id,
+      ordemId: req.params.id, anexoId: req.params.anexoId });
+    res.set("Cache-Control", "no-store").json({ success: true, url, expiraEmSegundos: 300 });
+  } catch (error) { mapError(error, res, next); }
+}
+
 export async function removerAnexo(req, res, next) {
   try {
     await service.removerAnexo({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, ordemId: req.params.id, anexoId: req.params.anexoId });
@@ -187,3 +213,4 @@ export async function resumoPet(req,res,next){
 
 export async function capacidade(req,res,next){try{const scope={organizacaoId:req.organizacao.id,empresaId:req.empresa.id};const [config,candidatos]=await Promise.all([lerCapacidade(prisma,scope),candidatosCapacidade(prisma,scope)]);return res.json({success:true,dados:{config,...candidatos}});}catch(error){mapError(error,res,next);}}
 export async function atualizarCapacidade(req,res,next){try{const dados=parse(capacidadeSchema,req.body,res);if(!dados)return;const config=await prisma.$transaction(tx=>salvarCapacidade(tx,{organizacaoId:req.organizacao.id,empresaId:req.empresa.id,dados}));await auditar(req,"CONFIGURAR_CAPACIDADE_BANHO_TOSA","Empresa",req.empresa.id,dados);return res.json({success:true,dados:config});}catch(error){mapError(error,res,next);}}
+

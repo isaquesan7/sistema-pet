@@ -4,7 +4,6 @@ import {
   Bath,
   CalendarDays,
   CalendarX,
-  Camera,
   CheckCircle2,
   Clock3,
   Droplets,
@@ -24,6 +23,7 @@ import InlineNotice from "../components/InlineNotice.jsx";
 import ServiceCommandSelector,{useServiceCommandOptions} from "../components/ServiceCommandSelector.jsx";
 import GroomingCapacityModal from "../components/GroomingCapacityModal.jsx";
 import GroomingDatePicker from "../components/GroomingDatePicker.jsx";
+import GroomingAttachments from "../components/GroomingAttachments.jsx";
 import "../care-redesign.css";
 
 const statusLabels = {
@@ -125,7 +125,6 @@ export default function BanhoTosaPage() {
   const [directOpen,setDirectOpen]=useState(false);
   const [directForm,setDirectForm]=useState({clienteId:"",petId:"",comandaId:"",profissionalId:"",itens:[{itemCatalogoId:"",quantidade:1,pacoteClienteItemId:""}]});
   const [fichaForm, setFichaForm] = useState({ ...blankFicha });
-  const [attachment, setAttachment] = useState({ tipo: "ENTRADA", url: "", legenda: "" });
   const [error, setError] = useState("");
   const range = useMemo(() => dayRange(date), [date]);
 
@@ -161,7 +160,7 @@ export default function BanhoTosaPage() {
     queryFn: async () => (await api.get("/banho-tosa/ordens", { params: range })).data.dados || [],
   });
   const detailQuery = useQuery({
-    queryKey: ["grooming-order", detailId],
+    queryKey: ["grooming-order", selectedOrganization?.id, selectedCompany?.id, detailId],
     enabled: Boolean(detailId),
     queryFn: async () => (await api.get(`/banho-tosa/ordens/${detailId}`)).data.ordem,
   });
@@ -269,12 +268,6 @@ export default function BanhoTosaPage() {
   const fichaMutation = useMutation({
     mutationFn: async () => (await api.put(`/banho-tosa/pets/${detailQuery.data.petId}/ficha`, normalizeFicha(fichaForm))).data.ficha,
     onSuccess: async () => { await refresh(); setError(""); },
-    onError: (e) => setError(getApiErrorMessage(e)),
-  });
-
-  const attachmentMutation = useMutation({
-    mutationFn: async () => (await api.post(`/banho-tosa/ordens/${detailId}/anexos`, attachment)).data.anexo,
-    onSuccess: async () => { await refresh(); setAttachment({ tipo: "ENTRADA", url: "", legenda: "" }); },
     onError: (e) => setError(getApiErrorMessage(e)),
   });
 
@@ -460,10 +453,14 @@ export default function BanhoTosaPage() {
       <Modal icon={ClipboardList} open={Boolean(detailId)} title={detail ? `OS #${detail.numero} — ${detail.pet.nome}` : "Ordem de serviço"} subtitle={detail ? `${detail.cliente.nome} • ${statusLabels[detail.status] || detail.status}` : ""} size="xl" onClose={() => setDetailId(null)} footer={detail ? <><button className="secondary-button" type="button" onClick={() => setDetailId(null)}>Fechar</button>{canCancelOrder(detail)&&<button className="pv-cancel-booking" type="button" disabled={statusMutation.isPending||cancelMutation.isPending} onClick={()=>openCancelOrder(detail)}><CalendarX size={15}/> Cancelar atendimento</button>}{nextStatus[detail.status] ? <button className="primary-button" type="button" disabled={!canManage||statusMutation.isPending||cancelMutation.isPending} onClick={() => statusMutation.mutate({ id: detail.id, status: nextStatus[detail.status] })}>{nextStatus[detail.status] === "ENTREGUE" ? "Marcar como entregue" : "Avançar etapa"}</button> : null}</> : null}>
         {error&&<InlineNotice tone="error">{error}</InlineNotice>}
         {detail ? <div className="grooming-detail-grid">
+          <div className="grooming-detail-banner pv-os-summary">
+            {[[PawPrint,"Pet",detail.pet.nome],[UserRound,"Tutor",detail.cliente.nome],[Scissors,"Profissional",detail.profissional?.nome||"Não definido"],[Clock3,"Previsão",detail.previsaoSaida?formatDateTime(detail.previsaoSaida):"Não informada"]].map(([Icon,label,value])=><div key={label}><span className="pv-os-summary-icon"><Icon size={19}/></span><div><span>{label}</span><strong>{value}</strong></div></div>)}
+          </div>
+          <div className="pv-os-status-bar"><span className="pv-os-status"><span className="pv-os-status-dot"/>{statusLabels[detail.status]||detail.status}</span>{detail.comanda&&<span><ClipboardList size={16}/> Comanda #{detail.comanda.numero}</span>}{detail.entrada&&<span><LogIn size={16}/> Entrada: {formatDateTime(detail.entrada)}</span>}</div>
           <section className="grooming-detail-main">
-            <div className="grooming-detail-banner"><div><span>Pet</span><strong>{detail.pet.nome}</strong></div><div><span>Tutor</span><strong>{detail.cliente.nome}</strong></div><div><span>Profissional</span><strong>{detail.profissional?.nome || "Não definido"}</strong></div><div><span>Previsão</span><strong>{detail.previsaoSaida ? formatDateTime(detail.previsaoSaida) : "—"}</strong></div></div>
-            <div className="grooming-detail-section"><div className="section-title"><strong><Scissors size={17}/> Serviços</strong></div><div className="grooming-detail-services">{detail.itens.map((i) => <div key={i.id}><span>{i.itemCatalogo.nome}</span><strong>{i.viaPacote ? `Pacote: ${i.pacoteClienteItem?.pacoteCliente?.nome || "crédito"} · ${detail.status==="CANCELADO"?"cancelado":i.creditoPendente?"reservado":"consumido"}` : formatCurrency(Number(i.valorUnitario) * Number(i.quantidade))}</strong></div>)}</div></div>
-            <div className="grooming-detail-section"><div className="section-title"><strong><Camera size={17}/> Fotos e anexos</strong></div><div className="form-grid form-grid--3"><FormField label="Tipo"><select value={attachment.tipo} onChange={(e) => setAttachment((a) => ({ ...a, tipo: e.target.value }))}><option value="ENTRADA">Entrada</option><option value="ANTES">Antes</option><option value="DEPOIS">Depois</option><option value="LESAO">Lesão</option><option value="OBSERVACAO">Observação</option></select></FormField><FormField label="URL da imagem"><input value={attachment.url} onChange={(e) => setAttachment((a) => ({ ...a, url: e.target.value }))} placeholder="https://..." /></FormField><FormField label="Legenda"><input value={attachment.legenda} onChange={(e) => setAttachment((a) => ({ ...a, legenda: e.target.value }))} /></FormField></div><button className="secondary-button" type="button" disabled={!attachment.url || !canManage} onClick={() => attachmentMutation.mutate()}><Camera size={14} /> Adicionar anexo</button><div className="grooming-photo-grid">{detail.anexos.map((a) => <a key={a.id} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.legenda || a.tipo} /><span>{a.legenda || a.tipo}</span></a>)}</div></div>
+            <div className="grooming-detail-section"><div className="section-title"><strong><Scissors size={17}/> Serviços</strong></div><div className="grooming-detail-services">{detail.itens.map((i) => <div key={i.id}><span><strong>{i.itemCatalogo.nome}</strong><small>{i.quantidade} × serviço</small></span><strong className={i.viaPacote?"pv-os-package":"pv-os-price"}>{i.viaPacote ? `Pacote: ${i.pacoteClienteItem?.pacoteCliente?.nome || "crédito"} · ${detail.status==="CANCELADO"?"cancelado":i.creditoPendente?"reservado":"consumido"}` : formatCurrency(Number(i.valorUnitario) * Number(i.quantidade))}</strong></div>)}</div></div>
+            <GroomingAttachments key={`${selectedCompany?.id}:${detail.id}`} order={detail} companyId={selectedCompany?.id} canManage={canManage} onSaved={()=>detailQuery.refetch()}/>
+
           </section>
           <aside className="grooming-ficha"><div className="section-title"><strong><ClipboardList size={17}/> Ficha técnica do pet</strong></div><FormField label="Tipo de pelagem"><input value={fichaForm.tipoPelagem} onChange={(e) => setFichaForm((f) => ({ ...f, tipoPelagem: e.target.value }))} /></FormField><FormField label="Temperamento"><input value={fichaForm.temperamento} onChange={(e) => setFichaForm((f) => ({ ...f, temperamento: e.target.value }))} /></FormField><div className="form-grid form-grid--3"><BooleanSelect label="Aceita secador" value={fichaForm.aceitaSecador} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaSecador: v }))} /><BooleanSelect label="Aceita máquina" value={fichaForm.aceitaMaquina} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaMaquina: v }))} /><BooleanSelect label="Aceita unhas" value={fichaForm.aceitaUnhas} onChange={(v) => setFichaForm((f) => ({ ...f, aceitaUnhas: v }))} /></div><FormField label="Shampoo preferencial"><input value={fichaForm.shampooPreferencial} onChange={(e) => setFichaForm((f) => ({ ...f, shampooPreferencial: e.target.value }))} /></FormField><FormField label="Alergias a produtos"><textarea rows="2" value={fichaForm.alergiaProdutos} onChange={(e) => setFichaForm((f) => ({ ...f, alergiaProdutos: e.target.value }))} /></FormField><FormField label="Restrições"><textarea rows="3" value={fichaForm.restricoes} onChange={(e) => setFichaForm((f) => ({ ...f, restricoes: e.target.value }))} /></FormField><FormField label="Observações"><textarea rows="3" value={fichaForm.observacoes} onChange={(e) => setFichaForm((f) => ({ ...f, observacoes: e.target.value }))} /></FormField><button className="primary-button" type="button" disabled={!canManage || fichaMutation.isPending} onClick={() => fichaMutation.mutate()}>Salvar ficha</button></aside>
         </div> : <div className="empty-state">Carregando...</div>}

@@ -291,3 +291,57 @@
   .pv-care .package-consumption-row>span { width:32px; height:32px; }
   .pv-care .package-consumption-row>div:last-child { max-width:95px; text-align:right; }
 }
+
+
+/* Ordem de serviço — summary across the entire modal; balanced detail columns. */
+.pv-care .modal-card--xl { width:min(1120px,100%); }
+.pv-care .grooming-detail-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:16px; align-items:start; }
+.pv-care .pv-os-summary { grid-column:1/-1; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; background:#f5f3ff; padding:12px; }
+.pv-care .pv-os-summary>div { display:flex; align-items:center; gap:10px; min-width:0; padding:11px; background:#fff; border:1px solid #e7e4fa; border-radius:10px; }
+.pv-care .pv-os-summary>div>div { display:grid; gap:4px; min-width:0; }
+.pv-care .pv-os-summary-icon { color:#5b50ce; background:#ede9fe; border-radius:9px; width:36px; height:36px; display:grid; place-items:center; flex:none; }
+.pv-care .pv-os-summary strong { font-size:14px; overflow-wrap:anywhere; }
+.pv-care .pv-os-status-bar { grid-column:1/-1; display:flex; align-items:center; gap:12px 20px; flex-wrap:wrap; padding:1px 3px; color:#526179; font-size:13px; }
+.pv-os-status-bar>span { display:inline-flex; align-items:center; gap:7px; }
+.pv-os-status-bar .pv-os-status { background:#ede9fe; color:#5142b5; padding:7px 11px; border-radius:999px; font-weight:700; }
+.pv-os-status-dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.pv-care .grooming-detail-main { min-width:0; gap:16px; }
+.pv-care .grooming-detail-section,.pv-care .grooming-ficha { min-width:0; padding:18px; }
+.pv-care .grooming-detail-services>div { align-items:center; gap:14px; }
+.pv-care .grooming-detail-services>div>span { display:grid; gap:5px; min-width:0; }
+.pv-care .grooming-detail-services small { color:#64748b; font-size:12px; }
+.pv-care .grooming-detail-services .pv-os-price { color:#0f766e; white-space:nowrap; flex:none; }
+.pv-care .grooming-detail-services .pv-os-package { max-width:46%; color:#5142b5; text-align:right; }
+.pv-care .grooming-ficha { background:#fff; }
+.pv-care .grooming-ficha>.primary-button { justify-self:end; }
+.pv-os-count { background:#ede9fe; color:#5142b5; font-weight:700; padding:3px 8px; border-radius:999px; font-size:12px; }
+.pv-os-attach-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.pv-os-file-input { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.pv-os-upload-area { border:1.5px dashed #b9afea; border-radius:12px; background:#faf9ff; color:#5142b5; padding:22px 12px; display:grid; gap:7px; place-items:center; cursor:pointer; width:100%; text-align:center; }
+.pv-os-upload-area:hover,.pv-os-upload-area:focus-visible { border-color:#6355d5; background:#f0edff; }
+.pv-os-upload-area span,.pv-os-file-selected small { font-size:12px; color:#64748b; }
+.pv-os-file-selected,.pv-os-attachment-row { display:flex; align-items:center; gap:10px; border:1px solid #e1e7ef; padding:12px; border-radius:10px; background:#f8fafc; }
+.pv-os-file-selected>svg { color:#6152d4; flex:none; }
+.pv-os-file-selected>div,.pv-os-attachment-row>div { display:grid; gap:4px; flex:1; min-width:0; overflow-wrap:anywhere; }
+.pv-os-file-selected strong,.pv-os-attachment-row strong { font-size:13px; color:#18263d; }
+.pv-os-upload-button { justify-self:end; }
+.pv-os-upload-success { color:#0f766e; background:#ecfdf5; padding:10px 12px; border-radius:8px; font-size:13px; }
+.pv-os-attachment-list { display:grid; gap:8px; }
+.pv-os-empty { color:#64748b; text-align:center; font-size:13px; padding:13px; border-top:1px solid #e7eaf1; }
+.pv-os-attachment-icon { width:34px; height:34px; display:grid; place-items:center; flex:none; color:#6152d4; background:#ede9fe; border-radius:8px; }
+.pv-os-attachment-row small { color:#64748b; font-size:11px; }
+.pv-os-attachment-row p { margin:0; font-size:12px; color:#526179; }
+.pv-care .pv-os-attachment-row .secondary-button { white-space:nowrap; padding:8px 10px; font-size:12px; min-height:34px; gap:5px; }
+@media(max-width:900px) {
+  .pv-care .grooming-detail-grid { grid-template-columns:minmax(0,1fr); }
+  .pv-care .pv-os-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:520px) {
+  .pv-care .pv-os-summary { padding:9px; gap:7px; }
+  .pv-care .pv-os-summary>div { padding:8px; gap:6px; }
+  .pv-care .pv-os-summary-icon { width:28px; height:28px; }
+  .pv-care .pv-os-summary strong { font-size:12px; }
+  .pv-care .grooming-ficha .form-grid--3 { grid-template-columns:1fr; }
+  .pv-care .grooming-detail-section,.pv-care .grooming-ficha { padding:13px; }
+  .pv-os-upload-button { justify-self:stretch; }
+}

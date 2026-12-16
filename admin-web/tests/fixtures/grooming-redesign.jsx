@@ -28,9 +28,17 @@ let writes=[];
 api.defaults.adapter=async config=>{
  const path=config.url, method=config.method;
  let data;
- if(method!=="get"){writes.push({path,body:JSON.parse(config.data)});throw Error("Unexpected write "+path);}
+ if(method!=="get"){
+  const body=JSON.parse(config.data);writes.push({path,body});
+  if(path==="/banho-tosa/ordens/order/anexos/upload"&&method==="post"){
+   const anexo={id:"attachment-ci",tipo:body.tipo,legenda:body.legenda,privado:true,arquivo:{nomeOriginal:body.nomeOriginal,mimeType:body.mimeType,tamanhoBytes:"8"},createdAt:arrival};
+   order.anexos=[anexo];return {data:{anexo},status:201,statusText:"Created",headers:{},config};
+  }
+  throw Error("Unexpected write "+path);
+ }
  const routes={"/banho-tosa/capacidade":capacity,"/clientes":[client],"/catalogo/itens":[service],"/banho-tosa/profissionais":[professional],"/banho-tosa/resumo":{agendados:1,aguardando:0,emProducao:1,prontos:0},"/banho-tosa/agenda":[appointment],"/banho-tosa/ordens":[order],"/banho-tosa/creditos":[],"/pdv/comandas/central/vinculaveis":[],"/pacotes/modelos":[model],"/pacotes/clientes":[pack]};
  if(path==="/banho-tosa/ordens/order")data={ordem:order};
+ else if(path==="/banho-tosa/ordens/order/anexos/attachment-ci/url")data={url:"https://files.example.invalid/file?signature=ci"};
  else if(path==="/pacotes/clientes/pack")data={pacote:pack};
  else if(path in routes)data={dados:routes[path]};
  else throw Error("Unexpected request "+path);
@@ -100,6 +108,21 @@ async function run(){
  await until(()=>document.querySelectorAll(".grooming-column").length===5&&document.querySelector(".pv-care-order-link"),"production columns");
  document.querySelector(".pv-care-order-link").click();
  await until(()=>dialog()?.getAttribute("aria-label")?.includes("OS #25"),"OS detail");checkModal();
+ const os=dialog();
+ assert(os.querySelector(".pv-os-summary")?.children.length===4,"OS summary");
+ if(innerWidth>=1000)assert(os.getBoundingClientRect().width>=900,"OS is still narrow");
+ const fileInput=labelled("Selecionar arquivo da OS",os);
+ const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],"entrada.png",{type:"image/png"}));
+ fileInput.files=dt.files;fileInput.dispatchEvent(new Event("change",{bubbles:true}));
+ await until(()=>button("Adicionar anexo",os)&&!button("Adicionar anexo",os).disabled,"attachment selected");
+ button("Adicionar anexo",os).click();
+ await until(()=>labelled("Abrir entrada.png",os),"attachment persisted");
+ assert(writes.length===1&&writes[0].body.base64==="iVBORw0KGgo="&&writes[0].body.nomeOriginal==="entrada.png","invalid upload payload");
+ let opened="";const originalOpen=window.open;
+ window.open=()=>({opener:window,location:{replace:url=>{opened=url;}},close(){}});
+ try{labelled("Abrir entrada.png",os).click();await until(()=>opened.includes("signature=ci"),"signed link opened");}finally{window.open=originalOpen;}
+ const genericSelect=document.createElement("select");genericSelect.add(new Option("Selecione",""));document.getElementById("root").append(genericSelect);
+ assert(getComputedStyle(genericSelect).appearance==="none"&&parseFloat(getComputedStyle(genericSelect).minHeight)>=42,"global select standard missing");genericSelect.remove();
  await close();
  button("Cancelar atendimento").click();
  await until(()=>dialog()?.getAttribute("aria-label")==="Cancelar atendimento","cancel after checkin");
@@ -118,7 +141,7 @@ async function run(){
  button("Modelos").click();await until(()=>button("Novo modelo")&&document.querySelector(".package-table"),"models");
  await open("Novo modelo","Novo modelo de pacote");checkModal();button("Adicionar item",dialog()).click();
  await until(()=>dialog().querySelector(".package-item-edit-row"),"model item editor");await close();
- assert(writes.length===0,"unexpected financial write");
+ assert(writes.length===1&&writes[0].path.endsWith("/anexos/upload"),"unexpected financial write");
  assert(document.documentElement.dataset.careTest!=="fail","browser error");
  document.documentElement.dataset.careTest="pass";
 }
