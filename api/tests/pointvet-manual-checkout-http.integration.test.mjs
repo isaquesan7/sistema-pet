@@ -711,6 +711,57 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  rs=await reserveState();assert.equal(rs.saldoDisponivel,2);assert.equal(rs.quantidadeReservada,0);
  const booked=(await request("POST","/api/banho-tosa/agenda",201,reserveBody,auth,service)).agendamento;
  const reservedOrder=(await request("POST","/api/banho-tosa/agenda/"+booked.id+"/checkin",201,{},auth,service)).ordem;
+ // Private OS upload: use only a synthetic PNG and a stubbed S3 endpoint.
+ {
+  const storageEnv={STORAGE_ENDPOINT:"https://storage-ci.invalid",STORAGE_BUCKET:"ci-only",STORAGE_ACCESS_KEY_ID:"ci-key",STORAGE_SECRET_ACCESS_KEY:"ci-secret",STORAGE_URL_STYLE:"path",STORAGE_MAX_UPLOAD_MB:"10"};
+  const before=Object.fromEntries(Object.keys(storageEnv).map(k=>[k,process.env[k]]));
+  const realFetch=globalThis.fetch;let storageWrites=0;
+  Object.assign(process.env,storageEnv);
+  globalThis.fetch=async (url,options)=>{
+    if(String(url).startsWith("https://storage-ci.invalid/")){
+      assert.equal(options.method,"PUT");assert.equal(options.headers["Content-Type"],"image/png");
+      assert.equal(Buffer.from(options.body).toString("hex"),"89504e470d0a1a0a");storageWrites++;
+      return new Response(null,{status:200});
+    }
+    return realFetch(url,options);
+  };
+  try{
+    const prefix="/api/banho-tosa/ordens/"+reservedOrder.id+"/anexos";
+    const payload={tipo:"ENTRADA",legenda:"Foto CI",nomeOriginal:"entrada.png",mimeType:"image/png",base64:"iVBORw0KGgo="};
+    await request("POST",prefix+"/upload",403,payload,auth,store);
+    await request("POST",prefix+"/upload",400,{...payload,base64:Buffer.from("<html>fake</html>").toString("base64")},auth,service);
+    assert.equal(storageWrites,0);
+    const item=(await request("POST",prefix+"/upload",201,payload,auth,service)).anexo;
+    assert.equal(storageWrites,1);assert.equal(item.privado,true);assert.equal(item.url,null);assert.equal(item.arquivo.nomeOriginal,"entrada.png");
+    const row=await prisma.anexoBanhoTosa.findUnique({where:{id:item.id}});
+    const fileId=row.url.split(":")[1];
+    const file=await prisma.arquivoPetRise.findUnique({where:{id:fileId}});
+    assert.equal(file.empresaId,service);assert.equal(file.organizacaoId,org);assert.equal(file.petId,pet.id);assert.equal(file.status,"ATIVO");assert.equal(file.privado,true);
+    await request("POST",prefix,400,{tipo:"ENTRADA",url:row.url},auth,service);
+    // The cashier fixture had manage permission only: prove the read ACL is independent.
+    await request("GET",prefix+"/"+item.id+"/url",403,null,auth,service);
+    for(const codigo of ["banho_tosa.acessar","arquivos.gerenciar"]){
+      const perm=await prisma.permissao.upsert({where:{codigo},update:{},create:{codigo,nome:codigo}});
+      await prisma.cargoPermissao.createMany({data:[{cargoId:roleService.id,permissaoId:perm.id}],skipDuplicates:true});
+    }
+    await request("GET","/api/seguranca/arquivos/"+fileId+"/url",404,null,auth,service);
+    await request("DELETE","/api/seguranca/arquivos/"+fileId,404,null,auth,service);
+    const detail=(await request("GET","/api/banho-tosa/ordens/"+reservedOrder.id,200,null,auth,service)).ordem;
+    assert.equal(detail.anexos[0].arquivo.tamanhoBytes,"8");assert.equal(detail.anexos[0].url,null);
+    const link=(await request("GET",prefix+"/"+item.id+"/url",200,null,auth,service)).url;
+    assert.equal(new URL(link).searchParams.get("X-Amz-Expires"),"300");
+    await request("GET",prefix+"/"+item.id+"/url",403,null,auth,store);
+    await request("GET","/api/banho-tosa/ordens/not-this-order/anexos/"+item.id+"/url",404,null,auth,service);
+    await request("GET","/api/banho-tosa/ordens/"+reservedOrder.id+"/anexos/missing/url",404,null,auth,service);
+    await request("DELETE",prefix+"/"+item.id,200,null,auth,service);
+    await request("GET",prefix+"/"+item.id+"/url",404,null,auth,service);
+    assert.equal((await prisma.arquivoPetRise.findUnique({where:{id:fileId}})).status,"EXCLUIDO");
+  } finally{
+    globalThis.fetch=realFetch;
+    for(const [key,value] of Object.entries(before)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
+ }
+
  assert.equal(reservedOrder.id,booked.ordem.id);assert.equal(reservedOrder.comandaId,booked.ordem.comandaId);assert.equal(reservedOrder.itens[0].creditoPendente,true);
  rs=await reserveState();assert.equal(Number(rs.quantidadeConsumida),0);assert.equal(rs.quantidadeReservada,2);
  await request("PATCH","/api/banho-tosa/ordens/"+reservedOrder.id+"/status",200,{status:"AGUARDANDO_RETIRADA"},auth,service);
@@ -777,3 +828,4 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
    "Caixa de teste fecha sem divergencia de estorno");
  }
 });
+

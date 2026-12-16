@@ -294,6 +294,11 @@ on:
       - "admin-web/tests/fixtures/grooming-redesign.*"
       - "admin-web/src/care-redesign.css"
       - "admin-web/src/components/GroomingDatePicker.jsx"
+      - "admin-web/src/components/GroomingAttachments.jsx"
+      - "admin-web/src/index.css"
+      - "client-web/src/index.css"
+      - "api/src/modules/seguranca/seguranca.service.js"
+      - "api/tests/grooming-attachment.test.mjs"
       - "admin-web/src/components/GroomingCapacityModal.jsx"
       - "admin-web/src/components/Modal.jsx"
       - "admin-web/src/layout/AppLayout.jsx"
@@ -331,6 +336,7 @@ jobs:
         run: |
           bash -n api/scripts/ci-pointvet-backup-restore-drill.sh
           bash -n api/scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+          node --test api/tests/grooming-attachment.test.mjs
           node --check api/scripts/ci-pointvet-canonical-schema.mjs
           node --test api/tests/pointvet-m5-constraint-canonicalization.test.mjs
           node --check api/src/modules/plataforma/pointvet-m5-publicacao.contract.js
@@ -494,6 +500,11 @@ jobs:
           node --test tests/finance-overview.test.mjs
           node --test tests/package-model-picker.browser.test.mjs
           npm run build
+      - name: Client portal build
+        working-directory: client-web
+        run: |
+          npm ci
+          npm run build
 
   isolated-postgres:
     runs-on: ubuntu-latest
@@ -623,4 +634,5 @@ jobs:
       - name: M.5.73 apply 22 then 27 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 

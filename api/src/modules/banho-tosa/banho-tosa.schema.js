@@ -81,6 +81,14 @@ export const fichaSchema = z.object({
 
 export const anexoSchema = z.object({
   tipo: z.enum(["ENTRADA", "ANTES", "DEPOIS", "LESAO", "OBSERVACAO"]),
-  url: z.string().url("Informe uma URL válida."),
+  url: z.string().max(2048).url("Informe uma URL válida.").refine(url => /^https?:\/\//i.test(url), "Use uma URL HTTP ou HTTPS."),
   legenda: z.string().trim().optional().nullable(),
 });
+
+
+export const anexoUploadSchema = anexoSchema.omit({ url: true }).extend({
+  legenda: z.string().trim().max(300).optional().nullable(),
+  nomeOriginal: z.string().trim().min(1).max(200),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  base64: z.string().min(1).max(14 * 1024 * 1024),
+}).strict();
