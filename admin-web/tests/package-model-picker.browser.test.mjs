@@ -44,3 +44,6 @@ async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760
 test("package modal: real Chromium model switching preserves tutor, pet and updates credits and price", {timeout:90000}, t=>runBrowser(t,{fixture:"package-model-picker",dataset:"packagePickerTest",errorKey:"packagePickerError"}));
 test("grooming and package redesign: desktop modal flow and calendar", {timeout:90000}, t=>runBrowser(t,{fixture:"grooming-redesign",dataset:"careTest",errorKey:"careError"}));
 test("grooming and package redesign: mobile modal flow and calendar", {timeout:90000}, t=>runBrowser(t,{fixture:"grooming-redesign",dataset:"careTest",errorKey:"careError",width:390,height:844}));
+
+test("customer workspace: desktop directory, profile tabs and CEP editing", {timeout:90000}, t=>runBrowser(t,{fixture:"client-redesign",dataset:"clientTest",errorKey:"clientError"}));
+test("customer workspace: mobile drawer and CEP editing", {timeout:90000}, t=>runBrowser(t,{fixture:"client-redesign",dataset:"clientTest",errorKey:"clientError",width:390,height:844}));

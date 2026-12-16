@@ -3,6 +3,7 @@
  * Nao usar Pet King DEV, staging ou producao neste teste. */
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {criarCliente,atualizarCliente} from "../src/modules/clientes/clientes.service.js";
 import prisma from "../src/config/prisma.js";
 import {criarAtendimento,buscarAtendimento,iniciarAtendimento,finalizarAtendimento,adicionarProcedimento,listarAtendimentos,resumo as resumoClinico,criarDocumento} from "../src/modules/consultorio/consultorio.service.js";
 import {scheduleClinic,cancelAppointment} from "../src/modules/portal-cliente/portal-cliente.service.js";
@@ -33,6 +34,17 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
    {id:co2,organizacaoId:org,cnpj:cnpj2,nomeFantasia:"Estetica",razaoSocial:"Estetica CI",tipo:"BANHO_TOSA"},
   ]});
   await prisma.cliente.create({data:{id:cliente,organizacaoId:org,nome:"Tutor de isolamento"}});
+  // Administrative validation protects new/edited records, but legacy tutors remain usable.
+  await assert.rejects(()=>criarCliente(org,{nome:"Cadastro sem documento"}),/CADASTRO_INVALIDO/);
+  await assert.rejects(()=>atualizarCliente(org,cliente,{nome:"Legado incompleto"}),/CADASTRO_INVALIDO/);
+  const registration={nome:"Tutor CI",cpfCnpj:"529.982.247-25",dataNascimento:"1990-02-01",whatsapp:"(71) 98862-4423",email:"ci@example.invalid",cep:"40010-000"};
+  const fresh=await criarCliente(org,registration);
+  assert.equal(fresh.cpfCnpj,"52998224725");assert.equal(fresh.whatsapp,"71988624423");assert.equal(fresh.cep,"40010000");
+  await assert.rejects(()=>criarCliente(org,registration),/DOCUMENTO_JA_CADASTRADO/);
+  await assert.rejects(()=>atualizarCliente(org,fresh.id,{cpfCnpj:"00000000000"}),/CADASTRO_INVALIDO/);
+  await assert.rejects(()=>atualizarCliente(org,fresh.id,{whatsapp:null}),/CADASTRO_INVALIDO/);
+  assert.equal((await atualizarCliente(org,fresh.id,{telefone:"(71) 3333-5555"})).telefone,"7133335555");
+  await assert.rejects(()=>atualizarCliente("outro-tenant",fresh.id,{nome:"Não permitido"}),/CLIENTE_NAO_ENCONTRADO/);
   const a=await criarComanda({organizacaoId:org,empresaId:co1,dados:{clienteId:cliente}});
   const b=await criarComanda({organizacaoId:org,empresaId:co2,dados:{clienteId:null}});
   criadas.push(a.id,b.id);
@@ -316,7 +328,7 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   if(criadas.length)await prisma.comandaItem.deleteMany({where:{comandaId:{in:criadas}}});
   if(criadas.length)await prisma.comanda.deleteMany({where:{id:{in:criadas}}});
   await prisma.itemCatalogo.deleteMany({where:{empresaId:{in:[co1,co2]}}});
-  await prisma.cliente.deleteMany({where:{id:cliente}});
+  await prisma.cliente.deleteMany({where:{organizacaoId:org}});
   await prisma.usuario.deleteMany({where:{id:usuarioId}});
   if(cargos.length)await prisma.cargo.deleteMany({where:{id:{in:cargos}}});
   if(createdPermission)await prisma.permissao.deleteMany({where:{codigo:"pdv.acessar"}});
@@ -324,3 +336,4 @@ test("PDV legado ve somente o escopo de sua empresa mesmo dentro da organizacao"
   await prisma.organizacao.deleteMany({where:{id:org}});
  }
 });
+

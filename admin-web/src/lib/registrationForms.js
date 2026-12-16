@@ -1,3 +1,4 @@
+import {digits,registrationErrors} from "./clientRegistrationRules.js";
 export const emptyClientForm = {
   nome: "",
   cpfCnpj: "",
@@ -33,12 +34,12 @@ export const emptyPetForm = {
 export function clientRegistrationPayload(form){return {
       ...form,
       nome: form.nome.trim(),
-      cpfCnpj: form.cpfCnpj || null,
-      telefone: form.telefone || null,
-      whatsapp: form.whatsapp || null,
-      email: form.email || null,
+      cpfCnpj: digits(form.cpfCnpj) || null,
+      telefone: digits(form.telefone) || null,
+      whatsapp: digits(form.whatsapp) || null,
+      email: form.email.trim().toLowerCase() || null,
       dataNascimento: form.dataNascimento || null,
-      cep: form.cep || null,
+      cep: digits(form.cep) || null,
       logradouro: form.logradouro || null,
       numero: form.numero || null,
       complemento: form.complemento || null,
@@ -68,3 +69,7 @@ const payload = {
 
     return payload;
 }
+
+
+export function clientFormFromRecord(client){return Object.fromEntries(Object.keys(emptyClientForm).map(k=>[k,k==="dataNascimento"?String(client?.[k]||"").slice(0,10):client?.[k]||""]));}
+export function validateClientForm(form){return Object.values(registrationErrors(form)).join(" ");}

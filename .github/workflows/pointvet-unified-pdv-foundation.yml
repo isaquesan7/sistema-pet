@@ -273,6 +273,14 @@ on:
       - "api/src/modules/pdv/pdv-comanda-vinculo-servico.js"
       - "api/src/modules/consultorio/**"
       - "api/tests/consultorio-operacional.test.mjs"
+      - "api/tests/clientes-cadastro.test.mjs"
+      - "api/src/modules/clientes/clientes.*.js"
+      - "admin-web/src/components/Client*.jsx"
+      - "admin-web/src/lib/clientRegistrationRules.js"
+      - "admin-web/src/pages/ClientsPage.jsx"
+      - "admin-web/src/components/RegistrationModals.jsx"
+      - "admin-web/src/lib/registrationForms.js"
+      - "admin-web/src/lib/clientFinanceSummary.js"
       - "api/src/modules/banho-tosa/**"
       - "api/src/modules/portal-cliente/**"
       - "admin-web/src/pages/BanhoTosaPage.jsx"
@@ -293,6 +301,7 @@ on:
       - "admin-web/tests/package-model-picker.browser.test.mjs"
       - "admin-web/tests/fixtures/package-model-picker.*"
       - "admin-web/tests/fixtures/grooming-redesign.*"
+      - "admin-web/tests/fixtures/client-redesign.*"
       - "admin-web/src/care-redesign.css"
       - "admin-web/src/components/GroomingDatePicker.jsx"
       - "admin-web/src/components/GroomingAttachments.jsx"
@@ -493,6 +502,7 @@ jobs:
           npx prisma validate
           node --test tests/grooming-checklist.test.mjs
           node --test tests/consultorio-operacional.test.mjs
+          node --test tests/clientes-cadastro.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
           node --test tests/pointvet-m544-declaracao-manual-ui.contract.test.mjs
           node --test tests/pointvet-manual-checkout-gate.contract.test.mjs
@@ -638,5 +648,6 @@ jobs:
       - name: M.5.73 apply 22 then 28 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 

@@ -51,7 +51,8 @@ api.defaults.adapter=async config=>{
   throw Error("Unexpected write "+path);
  }
  const routes={"/banho-tosa/capacidade":capacity,"/clientes":[client,...newClients],"/pets/catalogos/especies":[{id:"dog",nome:"Canina"}],"/pets/catalogos/racas":[],"/catalogo/itens":[service],"/banho-tosa/profissionais":[professional],"/banho-tosa/resumo":{agendados:1,aguardando:0,emProducao:1,prontos:0},"/banho-tosa/agenda":[appointment],"/banho-tosa/ordens":[order],"/banho-tosa/creditos":[],"/pdv/comandas/central/vinculaveis":[],"/pacotes/modelos":[model],"/pacotes/clientes":[pack]};
- if(path==="/banho-tosa/ordens/order")data={ordem:order};
+ if(path==="/clientes/cep/40010000")data={dados:{cep:"40010000",logradouro:"Rua CI",bairro:"Centro",cidade:"Salvador",estado:"BA"}};
+ else if(path==="/banho-tosa/ordens/order")data={ordem:order};
  else if(path==="/banho-tosa/ordens/order/anexos/attachment-ci/url")data={url:"https://files.example.invalid/file?signature=ci"};
  else if(path==="/pacotes/clientes/pack")data={pacote:pack};
  else if(path in routes)data={dados:routes[path]};
@@ -95,7 +96,16 @@ function inputValue(el,value){
 async function quickRegister(parent){
  labelled("Cadastrar novo tutor",parent).click();
  const tutorDialog=await until(()=>dialog()?.getAttribute("aria-label")==="Novo cliente"&&dialog(),"quick tutor opened");
- inputValue(tutorDialog.querySelector("input"),"Tutor Rápido CI");
+ const fields=[...tutorDialog.querySelectorAll("input")];
+ inputValue(fields[0],"Tutor Rápido CI");
+ button("Cadastrar cliente",tutorDialog).click();
+ await until(()=>tutorDialog.textContent.includes("Confira os campos destacados"),"mandatory identity and contact validation");
+ assert(!writes.some(w=>w.path==="/clientes"),"incomplete customer was submitted");
+ inputValue(fields[1],"52998224725");inputValue(fields[2],"1990-04-02");
+ inputValue(fields[3],"abc71988624423");inputValue(fields[5],"ci@example.invalid");
+ inputValue(labelled("CEP",tutorDialog),"40010000");
+ await until(()=>tutorDialog.textContent.includes("CEP localizado")&&[...tutorDialog.querySelectorAll("input")].some(x=>x.value==="Rua CI"),"automatic CEP lookup filled address");
+ assert(fields[1].value==="529.982.247-25"&&fields[3].value==="(71) 98862-4423","document/phone mask missing");
  button("Cadastrar cliente",tutorDialog).click();
  await until(()=>dialog()===parent&&parent.querySelector('[role="combobox"][aria-label="Tutor"],[role="combobox"][aria-label="Cliente"]')?.textContent.includes("Tutor Rápido CI"),"new tutor auto-selected");
  labelled("Cadastrar novo pet",parent).click();
@@ -225,3 +235,4 @@ async function run(){
  document.documentElement.dataset.careTest="pass";
 }
 run().catch(fail);
+

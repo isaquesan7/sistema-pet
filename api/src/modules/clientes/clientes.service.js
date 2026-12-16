@@ -1,4 +1,6 @@
 import prisma from "../../config/prisma.js";
+import { registrationErrors } from "./clientes.validacao.js";
+function validarCadastro(data){const errors=registrationErrors(data);if(Object.keys(errors).length){const e=new Error("CADASTRO_INVALIDO");e.fields=errors;throw e;}}
 
 function somenteNumeros(valor) {
   if (!valor) return null;
@@ -39,13 +41,14 @@ function prepararDados(dados) {
     "estado",
     "observacoes",
   ]) {
-    if (campo in dados) resultado[campo] = limparTexto(dados[campo]);
+    if (campo in dados) resultado[campo] = campo==="cep" ? somenteNumeros(dados[campo]) : limparTexto(dados[campo]);
   }
 
   return resultado;
 }
 
 export async function criarCliente(organizacaoId, dados) {
+  validarCadastro(dados);
   const data = prepararDados(dados);
 
   if (data.cpfCnpj) {
@@ -176,6 +179,7 @@ export async function atualizarCliente(organizacaoId, id, dados) {
   });
   if (!atual) throw new Error("CLIENTE_NAO_ENCONTRADO");
 
+  validarCadastro({...atual,dataNascimento:atual.dataNascimento?.toISOString().slice(0,10),...dados});
   const data = prepararDados(dados);
 
   if (data.cpfCnpj && data.cpfCnpj !== atual.cpfCnpj) {
@@ -224,3 +228,4 @@ export async function detalhesRelacionados(organizacaoId,id){
  ]);
  return {vendas:vendas.map(v=>({...v,valorTotal:Number(v.valorTotal),valorPago:v.pagamentos.filter(p=>p.status==="APROVADO").reduce((sum,p)=>sum+Number(p.valor),0)})),titulos:titulos.map(t=>({...t,valorOriginal:Number(t.valorOriginal),valorPago:Number(t.valorPago)})),agendamentos,consultas};
 }
+
