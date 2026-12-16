@@ -34,7 +34,7 @@ export function PetRegistrationModal({open,editingPet,form,updateField,submit,fo
   <p className="pv-required-note"><span>*</span> Campos obrigatórios</p>
   <PetSection icon={UserRound} tone="purple" title="Tutor" description="Responsável pelo animal.">
    <div className="form-field"><span className="form-field__label">Tutor *</span>
-    {locked?<StyledSelect className="form-control" aria-label="Tutor" value={form.clienteId} disabled><option value="">Tutor vinculado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect>:
+    {locked?<StyledSelect className="form-control" aria-label="Tutor" value={form.clienteId} disabled={Boolean(editingPet)||lockedTutor}><option value="">Tutor vinculado</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect>:
      <div className="pv-quick-select-row pv-pet-tutor-row">{onTutorSelect?<TutorSearchSelect selected={selectedTutor} onSelect={onTutorSelect} disabled={pending}/>:<StyledSelect className="form-control" aria-label="Tutor" value={form.clienteId} onChange={e=>updateField("clienteId",e.target.value)} required><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect>}
       {onCreateTutor&&<button type="button" title="Cadastrar novo tutor" aria-label="Cadastrar novo tutor" className="pv-quick-select-button" disabled={pending} onClick={onCreateTutor}><UserPlus size={19}/></button>}
      </div>}
