@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -392,7 +393,7 @@ export default function TimeClockPage() {
             <article className="panel point-punch-card">
               <div className="point-punch-card__top">
                 <div><span className="page-kicker">Registro de hoje</span><h2>{selectedEmployee?.nome || "Selecione um funcionário"}</h2><p>{selectedEmployee?.funcao?.nome || "Sem função definida"} • {selectedCompany?.nomeFantasia}</p></div>
-                <label className="point-employee-select"><span>Funcionário</span><select value={selectedEmployeeId} onChange={(e) => setSelectedEmployeeId(e.target.value)}>{eligibleEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.nome}</option>)}</select></label>
+                <label className="point-employee-select"><span>Funcionário</span><StyledSelect value={selectedEmployeeId} onChange={(e) => setSelectedEmployeeId(e.target.value)}>{eligibleEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.nome}</option>)}</StyledSelect></label>
               </div>
 
               {!eligibleEmployees.length ? (
@@ -504,3 +505,4 @@ export default function TimeClockPage() {
     </div>
   );
 }
+

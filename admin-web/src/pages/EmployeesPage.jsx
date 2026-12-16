@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -377,10 +378,10 @@ export default function EmployeesPage() {
             <div className="form-section-title"><strong>Dados do funcionário</strong><span>Informações trabalhistas e de contato.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Nome" span={2}><input value={form.nome} onChange={(e) => updateField("nome", e.target.value)} autoFocus /></FormField>
-              <FormField label="Status"><select value={form.status} onChange={(e) => updateField("status", e.target.value)}><option value="ATIVO">Ativo</option><option value="AFASTADO">Afastado</option><option value="FERIAS">Férias</option><option value="DESLIGADO">Desligado</option></select></FormField>
+              <FormField label="Status"><StyledSelect value={form.status} onChange={(e) => updateField("status", e.target.value)}><option value="ATIVO">Ativo</option><option value="AFASTADO">Afastado</option><option value="FERIAS">Férias</option><option value="DESLIGADO">Desligado</option></StyledSelect></FormField>
               <FormField label="CPF"><input value={form.cpf} onChange={(e) => updateField("cpf", e.target.value)} /></FormField>
               <FormField label="Matrícula"><input value={form.matricula} onChange={(e) => updateField("matricula", e.target.value)} /></FormField>
-              <FormField label="Função"><select value={form.funcaoId} onChange={(e) => updateField("funcaoId", e.target.value)}><option value="">Sem função</option>{functions.filter((item) => item.ativo !== false).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
+              <FormField label="Função"><StyledSelect value={form.funcaoId} onChange={(e) => updateField("funcaoId", e.target.value)}><option value="">Sem função</option>{functions.filter((item) => item.ativo !== false).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</StyledSelect></FormField>
               <FormField label="E-mail"><input type="email" value={form.email} onChange={(e) => updateField("email", e.target.value)} /></FormField>
               <FormField label="Telefone"><input value={form.telefone} onChange={(e) => updateField("telefone", e.target.value)} /></FormField>
               <FormField label="Salário base"><input type="number" min="0" step="0.01" value={form.salarioBase} onChange={(e) => updateField("salarioBase", e.target.value)} /></FormField>
@@ -421,7 +422,7 @@ export default function EmployeesPage() {
         <form onSubmit={(event) => { event.preventDefault(); journeyMutation.mutate(); }}>
           <div className="modal-body form-stack">
             <InlineNotice type="error">{journeyError}</InlineNotice>
-            <div className="journey-toolbar"><div><strong>Escala semanal</strong><span>Defina os horários previstos para cada CNPJ.</span></div><select value={journeyCompanyId} onChange={(e) => changeJourneyCompany(e.target.value)}>{(journeyEmployee?.empresas || []).map((link) => <option key={link.empresaId || link.empresa?.id} value={link.empresaId || link.empresa?.id}>{link.empresa?.nomeFantasia}</option>)}</select></div>
+            <div className="journey-toolbar"><div><strong>Escala semanal</strong><span>Defina os horários previstos para cada CNPJ.</span></div><StyledSelect value={journeyCompanyId} onChange={(e) => changeJourneyCompany(e.target.value)}>{(journeyEmployee?.empresas || []).map((link) => <option key={link.empresaId || link.empresa?.id} value={link.empresaId || link.empresa?.id}>{link.empresa?.nomeFantasia}</option>)}</StyledSelect></div>
             {journeys.length ? <div className="journey-list">{journeys.map((journey, index) => <div key={journey.diaSemana} className={`journey-row ${journey.ativo ? "is-active" : ""}`}><label className="journey-day"><input type="checkbox" checked={journey.ativo} onChange={(e) => updateJourney(index, "ativo", e.target.checked)} /><span>{DAYS.find(([day]) => day === journey.diaSemana)?.[1]}</span></label><label><span>Entrada</span><input type="time" value={journey.entradaPrevista} disabled={!journey.ativo} onChange={(e) => updateJourney(index, "entradaPrevista", e.target.value)} /></label><label><span>Início pausa</span><input type="time" value={journey.inicioIntervalo || ""} disabled={!journey.ativo} onChange={(e) => updateJourney(index, "inicioIntervalo", e.target.value)} /></label><label><span>Fim pausa</span><input type="time" value={journey.fimIntervalo || ""} disabled={!journey.ativo} onChange={(e) => updateJourney(index, "fimIntervalo", e.target.value)} /></label><label><span>Saída</span><input type="time" value={journey.saidaPrevista} disabled={!journey.ativo} onChange={(e) => updateJourney(index, "saidaPrevista", e.target.value)} /></label><label><span>Tolerância</span><input type="number" min="0" max="120" value={journey.toleranciaMinutos} disabled={!journey.ativo} onChange={(e) => updateJourney(index, "toleranciaMinutos", e.target.value)} /></label></div>)}</div> : <InlineNotice type="info">Vincule o funcionário a uma empresa antes de cadastrar a jornada.</InlineNotice>}
           </div>
           <div className="modal-footer"><button className="text-button" type="button" onClick={() => setJourneyModal(false)}>Cancelar</button><button className="primary-button" disabled={!journeys.length || journeyMutation.isPending}>{journeyMutation.isPending ? "Salvando..." : "Salvar jornada"}</button></div>
@@ -430,3 +431,4 @@ export default function EmployeesPage() {
     </div>
   );
 }
+

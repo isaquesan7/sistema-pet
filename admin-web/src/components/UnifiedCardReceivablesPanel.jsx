@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /**
  * PointVet M.5.7 — painel de conferência estritamente read-only.
  * Só dados do CNPJ selecionado, com acesso ao PDV e financeiro.gerenciar.
@@ -131,10 +132,10 @@ export default function UnifiedCardReceivablesPanel(){
    <p><strong>Atenção:</strong> o valor conciliado é uma declaração humana de repasse externo, não comprovante bancário independente. A consulta não recebe dinheiro nem realiza baixa.</p>
    <div className="finance-filterbar">
     <label>Comanda com recebíveis de cartão
-     <select className="form-control" value={effectiveId} onChange={e=>setSelectedId(e.target.value)}>
+     <StyledSelect className="form-control" value={effectiveId} onChange={e=>setSelectedId(e.target.value)}>
       {!options.length?<option value="">Nenhuma comanda disponível</option>:null}
       {options.map(c=><option key={c.id} value={c.id}>Comanda #{c.numero} · {c.status}</option>)}
-     </select>
+     </StyledSelect>
     </label>
     <button className="secondary-button" type="button"
      disabled={!effectiveId||report.isFetching||history.isFetching||workflow.isFetching||dryRun.isFetching||breakdown.isFetching||refundPlan.isFetching||refundHistory.isFetching||diagnostic.isFetching||dossier.isFetching} onClick={()=>{report.refetch();history.refetch();workflow.refetch();dryRun.refetch();breakdown.refetch();refundPlan.refetch();refundHistory.refetch();diagnostic.refetch();dossier.refetch();}}>
@@ -311,3 +312,4 @@ export default function UnifiedCardReceivablesPanel(){
   </div>:null}
  </section>;
 }
+

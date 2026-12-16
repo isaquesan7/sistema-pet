@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -113,14 +114,14 @@ function CartLine({ line, client, onUpdate, onRemove, canDiscount }) {
         <strong>{line.item.nome}</strong>
         <span>{line.item.tipo === "PRODUTO" ? "Produto" : "Serviço"} · {formatCurrency(line.item.precoVenda)}</span>
         {needsPet ? (
-          <select
+          <StyledSelect
             className="form-control pdv-line-pet"
             value={line.petId || ""}
             onChange={(event) => onUpdate({ petId: event.target.value || null })}
           >
             <option value="">Selecione o pet...</option>
             {pets.map((pet) => <option value={pet.id} key={pet.id}>{pet.nome}</option>)}
-          </select>
+          </StyledSelect>
         ) : null}
       </div>
       <div className="pdv-quantity">
@@ -176,12 +177,12 @@ function PaymentEditor({ payments, total, onChange }) {
       <div className="pdv-payment-list">
         {payments.map((payment, index) => (
           <div className="pdv-payment-row" key={`${payment.forma}-${index}`}>
-            <select className="form-control" aria-label={`Forma de pagamento ${index+1}`} value={payment.forma} onChange={(event) => {
+            <StyledSelect className="form-control" aria-label={`Forma de pagamento ${index+1}`} value={payment.forma} onChange={(event) => {
               const forma = event.target.value;
               update(index, { forma, ...(forma === "CREDITO_CLIENTE" && !payment.vencimentoEm ? { vencimentoEm: datePlusDays(30) } : {}) });
             }}>
               {Object.entries(paymentLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
+            </StyledSelect>
             <input
               className="form-control"
               type="number"
@@ -1065,7 +1066,7 @@ export default function PdvPage() {
       <Modal open={Boolean(cashModal)} title={{ CREATE: "Novo caixa", OPEN: "Abrir caixa", SUPPLY: "Suprimento", WITHDRAW: "Sangria", CLOSE: "Fechar caixa" }[cashModal]} onClose={() => setCashModal(null)} footer={<><button className="ghost-button" type="button" onClick={() => setCashModal(null)}>Cancelar</button><button className="primary-button" type="button" onClick={() => cashMutation.mutate()} disabled={cashMutation.isPending}>Confirmar</button></>}>
         <InlineNotice tone="error">{cashError}</InlineNotice>
         {cashModal === "CREATE" ? <FormField label="Nome do caixa"><input className="form-control" value={cashForm.descricao} onChange={(event) => setCashForm((current) => ({ ...current, descricao: event.target.value }))} placeholder="Caixa principal" /></FormField> : null}
-        {cashModal === "OPEN" ? <><FormField label="Caixa"><select className="form-control" value={cashForm.caixaId} onChange={(event) => setCashForm((current) => ({ ...current, caixaId: event.target.value }))}>{cashes.map((cash) => <option value={cash.id} key={cash.id}>{cash.nome}</option>)}</select></FormField><FormField label="Valor de abertura"><input className="form-control" type="number" min="0" step="0.01" value={cashForm.valor} onChange={(event) => setCashForm((current) => ({ ...current, valor: event.target.value }))} /></FormField></> : null}
+        {cashModal === "OPEN" ? <><FormField label="Caixa"><StyledSelect className="form-control" value={cashForm.caixaId} onChange={(event) => setCashForm((current) => ({ ...current, caixaId: event.target.value }))}>{cashes.map((cash) => <option value={cash.id} key={cash.id}>{cash.nome}</option>)}</StyledSelect></FormField><FormField label="Valor de abertura"><input className="form-control" type="number" min="0" step="0.01" value={cashForm.valor} onChange={(event) => setCashForm((current) => ({ ...current, valor: event.target.value }))} /></FormField></> : null}
         {["SUPPLY", "WITHDRAW", "CLOSE"].includes(cashModal) ? <FormField label={cashModal === "CLOSE" ? "Dinheiro contado no fechamento" : "Valor"}><input className="form-control" type="number" min="0" step="0.01" value={cashForm.valor} onChange={(event) => setCashForm((current) => ({ ...current, valor: event.target.value }))} /></FormField> : null}
         {["SUPPLY", "WITHDRAW", "CLOSE"].includes(cashModal) ? <FormField label={cashModal === "CLOSE" ? "Observação" : "Descrição"}><textarea className="form-control form-control--textarea" value={cashForm.descricao} onChange={(event) => setCashForm((current) => ({ ...current, descricao: event.target.value }))} /></FormField> : null}
       </Modal>
@@ -1087,16 +1088,16 @@ export default function PdvPage() {
             <div className="pdv-command-pane-head"><div><span>LANÇAMENTO</span><h3><Boxes size={19}/> Produtos e serviços</h3></div><span>{intelligentPreference?"Catálogo das empresas autorizadas":(selectedCompany?.nomeFantasia||"CNPJ selecionado")}</span></div>
             <div className="pdv-command-add">
              <div className="pdv-command-picker-control">
-             <select className="form-control" aria-label="Produto ou serviço para lançar na comanda" value={commandItemId}
+             <StyledSelect className="form-control" aria-label="Produto ou serviço para lançar na comanda" value={commandItemId}
               onChange={event=>{setCommandItemId(event.target.value);setCommandQuantity(1);}}>
               <option value="">{intelligentPreference?"Adicionar produto ou serviço de qualquer CNPJ autorizado...":"Adicionar produto/serviço deste CNPJ..."}</option>{commandCatalog.map(item=><option value={item.id} key={item.id}>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia||"Empresa"} · {item.nome} · {formatCurrency(item.precoVenda)}</option>)}
-             </select>
+             </StyledSelect>
              <button className="ghost-button pdv-command-search-button" type="button" aria-label="Pesquisar produtos e serviços" title="Pesquisar produtos e serviços"
               onClick={()=>{setCommandCatalogSearch("");setCatalogPickerOpen(true);}}><Search size={20}/></button>
              </div>
-             {serviceNeedsTutorAndPet(selectedCommandItem)&&<select className="form-control" aria-label="Pet para o serviço" value={commandPetId} onChange={event=>setCommandPetId(event.target.value)}>
+             {serviceNeedsTutorAndPet(selectedCommandItem)&&<StyledSelect className="form-control" aria-label="Pet para o serviço" value={commandPetId} onChange={event=>setCommandPetId(event.target.value)}>
                <option value="">Selecione o pet...</option>{(commandClient?.pets||[]).map(pet=><option value={pet.id} key={pet.id}>{pet.nome}</option>)}
-             </select>}
+             </StyledSelect>}
              <label className="pdv-command-quantity">Qtd.
               <input className="form-control" aria-label="Quantidade a lançar na comanda" type="number"
                min={selectedCommandItem?.tipo==="SERVICO"?"1":"0.001"} step={selectedCommandItem?.tipo==="SERVICO"?"1":"0.001"}
@@ -1135,7 +1136,7 @@ export default function PdvPage() {
              <div className="pdv-registration-field"><label><PawPrint size={15}/> Paciente(s)</label><div className="pdv-registration-control"><strong>{[...new Set([...activeCommandItems.map(item=>item.pet?.nome),...groomingOrders.map(o=>o.pet?.nome)].filter(Boolean))].join(", ")||"Selecionar ao adicionar serviço"}</strong>{commandClient&&canCreatePet&&commandDetail.status==="ABERTA"&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar pet" aria-label="Cadastrar pet" onClick={()=>setQuickRegistration("PET")}><PawPrint size={18}/><Plus size={12} className="pdv-registration-plus"/></button>}</div></div>
              {!commandClient&&<div className="pdv-command-attach">
               <p>Para lançar serviços, vincule o tutor. Após vincular, não será possível trocá-lo por este fluxo.</p>
-              <div className="pdv-registration-control"><select className="form-control" aria-label="Vincular tutor à comanda" value={commandAttachClientId} onChange={e=>setCommandAttachClientId(e.target.value)}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setQuickRegistration("CLIENT")}><UserPlus size={20}/></button>}</div>
+              <div className="pdv-registration-control"><StyledSelect className="form-control" aria-label="Vincular tutor à comanda" value={commandAttachClientId} onChange={e=>setCommandAttachClientId(e.target.value)}><option value="">Selecione o tutor</option>{clients.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect>{canCreateClient&&<button type="button" className="ghost-button pdv-registration-add" title="Cadastrar cliente" aria-label="Cadastrar cliente" onClick={()=>setQuickRegistration("CLIENT")}><UserPlus size={20}/></button>}</div>
               <button className="primary-button pdv-registration-link" type="button" disabled={!commandAttachClientId||assignCommandClientMutation.isPending} onClick={()=>{setCommandCloseError("");assignCommandClientMutation.mutate();}}><UserRound size={16}/> Vincular tutor</button>
              </div>}
              {commandDetail.observacoes&&<label><span>Observações</span><strong>{commandDetail.observacoes}</strong></label>}
@@ -1293,3 +1294,4 @@ export default function PdvPage() {
     </div>
   );
 }
+

@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /**
  * Platform administration audit records (not tenant audit).
  * Read-only, access controlled by platform superadmin API.
@@ -14,7 +15,7 @@ export default function PlatformAuditPage(){
    <div className="panel__heading"><div><span>Rastreabilidade administrativa</span><h2>Central de Auditoria</h2></div>
      <button type="button" className="ghost-button" onClick={()=>q.refetch()} disabled={q.isFetching}><RefreshCw size={16}/>Atualizar</button></div>
    <p>Registros de alterações comerciais realizadas no Console Interno a partir da ativação desta função. Dados sensíveis e conteúdo das solicitações não são armazenados.</p>
-   <div className="monitoring-filters"><label>Ação <select value={action} onChange={e=>setAction(e.target.value)}><option value="">Todas as ações</option>{Object.entries(labels).map(([value,title])=><option key={value} value={value}>{title}</option>)}</select></label></div>
+   <div className="monitoring-filters"><label>Ação <StyledSelect value={action} onChange={e=>setAction(e.target.value)}><option value="">Todas as ações</option>{Object.entries(labels).map(([value,title])=><option key={value} value={value}>{title}</option>)}</StyledSelect></label></div>
    {q.isLoading && <p>Consultando auditoria...</p>}
    {q.isError && <div className="alert alert--error">{getApiErrorMessage(q.error)}</div>}
    {q.data?.length===0 && <p>Nenhuma ação registrada para o filtro selecionado.</p>}
@@ -27,3 +28,4 @@ export default function PlatformAuditPage(){
    <p style={{opacity:.75}}><ShieldCheck size={15} style={{verticalAlign:"middle",marginRight:6}}/>A auditoria registra somente ações instrumentadas. Não constitui histórico retroativo nem trilha transacional imutável.</p>
  </section></div>;
 }
+

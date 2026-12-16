@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { POINTVET_VERSION } from "../lib/version.js";
 import { useMemo, useState, useEffect } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -203,13 +204,13 @@ export default function AppLayout() {
           <label className="company-switcher">
             <span>Empresa atual</span>
             <div className="company-switcher__field">
-              <select value={selectedCompany?.id || ""} onChange={handleCompanyChange}>
+              <StyledSelect value={selectedCompany?.id || ""} onChange={handleCompanyChange}>
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>
                     {company.nomeFantasia}
                   </option>
                 ))}
-              </select>
+              </StyledSelect>
               <ChevronDown size={16} aria-hidden="true" />
             </div>
           </label>
@@ -241,3 +242,4 @@ export default function AppLayout() {
     </div>
   );
 }
+

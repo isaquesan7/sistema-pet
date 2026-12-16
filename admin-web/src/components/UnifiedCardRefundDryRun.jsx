@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /**
  * PointVet M.5.21 — browser-only post-repasse customer-refund risk exercise.
  * Never issues POST/PATCH/DELETE, never sends entered amounts to PointVet/banks.
@@ -85,15 +86,16 @@ export default function UnifiedCardRefundDryRun({plano,empresaId,comandaId,histo
   <p><strong>Devolução ao cliente e correção de lançamento interno são operações distintas.</strong> O PointVet não executa reembolso bancário. As condições de tarifa, antecipação, estorno fiscal e devoluções anteriores precisam ser conferidas externamente.</p>
   {!eligible.length?<p>Não há repasse interno ativo com bruto sem declaração validado para esta simulação.</p>:<>
    <label>Repasse ativo usado no cenário
-    <select className="form-control" value={current?.preparacaoId||""}
+    <StyledSelect className="form-control" value={current?.preparacaoId||""}
      onChange={e=>setSelectedId(e.target.value)}>
      {eligible.map(x=><option key={x.preparacaoId} value={x.preparacaoId}>
       {x.referenciaExtrato} · bruto R$ {x.valorBruto}
      </option>)}
-    </select>
+    </StyledSelect>
    </label>
    <RefundExercise key={[empresaId,comandaId,current.preparacaoId,
     current.codigoRevisao].join(":")} row={current}/>
   </>}
  </section>;
 }
+

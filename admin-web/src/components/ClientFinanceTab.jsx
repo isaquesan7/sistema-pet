@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /** Permission-gated read-only client sales, payments and purchases. */
 import {useMemo,useState} from "react";
 import {Printer} from "lucide-react";
@@ -19,9 +20,9 @@ export default function ClientFinanceTab({sales=[],pets=[]}){
  const receipts=filtered.flatMap(v=>(v.pagamentos||[]).filter(p=>p.status==="APROVADO").map(p=>({...p,venda:v.numero})));
  return <div className="pv-client-financial">
   <div className="pv-client-filters">
-   <label>Situação da venda<select className="form-control" value={status} onChange={e=>setStatus(e.target.value)}><option value="TODOS">Todas</option><option value="ABERTA">Abertas</option><option value="FINALIZADA">Finalizadas</option><option value="CANCELADA">Canceladas</option><option value="ESTORNADA">Estornadas</option></select></label>
-   <label>Situação do pagamento<select className="form-control" value={payment} onChange={e=>setPayment(e.target.value)}><option value="TODOS">Todos</option><option value="PAGAS">Pagas</option><option value="DEBITO">Em débito ou parcial</option></select></label>
-   <label>Pet<select className="form-control" value={pet} onChange={e=>setPet(e.target.value)}><option value="TODOS">Todos os pets</option>{pets.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
+   <label>Situação da venda<StyledSelect className="form-control" value={status} onChange={e=>setStatus(e.target.value)}><option value="TODOS">Todas</option><option value="ABERTA">Abertas</option><option value="FINALIZADA">Finalizadas</option><option value="CANCELADA">Canceladas</option><option value="ESTORNADA">Estornadas</option></StyledSelect></label>
+   <label>Situação do pagamento<StyledSelect className="form-control" value={payment} onChange={e=>setPayment(e.target.value)}><option value="TODOS">Todos</option><option value="PAGAS">Pagas</option><option value="DEBITO">Em débito ou parcial</option></StyledSelect></label>
+   <label>Pet<StyledSelect className="form-control" value={pet} onChange={e=>setPet(e.target.value)}><option value="TODOS">Todos os pets</option>{pets.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></label>
   </div>
   <div className="pv-client-finance-cards">
    <div><span>Ordens/vendas</span><strong>{filtered.length}</strong></div>
@@ -38,3 +39,4 @@ export default function ClientFinanceTab({sales=[],pets=[]}){
   <p className="pv-dashboard-note">Registros vinculados ao cliente; valores recebidos correspondem a pagamentos aprovados. Ordens de outros módulos sem venda vinculada não aparecem aqui.</p>
  </div>;
 }
+

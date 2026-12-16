@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /**
  * PointVet M.5.17 — training-only form for a manually checked repasse.
  * No network mutation or storage. Nothing from this form is a real receipt,
@@ -100,12 +101,12 @@ export default function UnifiedCardManualDryRun({
   <p>Exercício de preenchimento antes da homologação operacional. Não gera comprovante, baixa, Pix, caixa nem saldo bancário.</p>
   {!available.length?<p>Não há repasses elegíveis para simulação. Conclua as etapas documentais necessárias fora deste simulador.</p>:<>
    <label>Selecione o repasse para simular
-    <select className="form-control" value={current?.preparacaoId||""}
+    <StyledSelect className="form-control" value={current?.preparacaoId||""}
      onChange={e=>{setSelectedId(e.target.value);setRevisionNotice(null);}}>
      {available.map(p=><option key={p.preparacaoId} value={p.preparacaoId}>
       {p.referenciaExtrato} · {p.operacaoSimulavel==="SIMULAR_CORRECAO"?"Simular correção":"Simular confirmação"}
      </option>)}
-    </select>
+    </StyledSelect>
    </label>
    <div>
     <button type="button" className="secondary-button"
@@ -120,3 +121,4 @@ export default function UnifiedCardManualDryRun({
   </>}
  </section>;
 }
+

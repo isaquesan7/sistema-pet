@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 import {useRef,useState} from "react";
 import {useMutation} from "@tanstack/react-query";
 import {WalletCards,Store,CreditCard,Plus,Trash2,CheckCircle2,ShieldCheck,ReceiptText,ClipboardList,History,PackageCheck,Banknote,ArrowLeft,Building2} from "lucide-react";
@@ -65,8 +66,8 @@ export default function UnifiedCommandCheckoutModal({checkout,onReturn,onFinishe
   {restored.error&&<p role="alert" className="alert alert--error">{restored.error}</p>}
   {reservation.operacoes.map(op=><section key={op.empresaId} className="pdv-modal-company">
    <header><Store size={20}/><div><strong>{op.nome}</strong><small>CNPJ {op.cnpj}</small></div><b>{formatCurrency(Number(op.valor))}</b></header>
-   <label>Caixa<select className="form-control" disabled={pending||immutable} value={forms[op.empresaId]?.sessaoCaixaId||sessions.find(s=>s.empresaId===op.empresaId)?.sessaoCaixaId||""} onChange={e=>change(op.empresaId,{sessaoCaixaId:e.target.value})}>{!sessions.some(s=>s.empresaId===op.empresaId)&&<option value="">Nenhum caixa aberto</option>}{sessions.filter(s=>s.empresaId===op.empresaId).map(s=><option key={s.sessaoCaixaId} value={s.sessaoCaixaId}>{s.caixa}</option>)}</select></label>
-   {rows(op).map((row,i)=><div className="pdv-modal-payment-row" key={row.id}><label><span><CreditCard size={14}/> Forma {i+1}</span><select className="form-control" disabled={pending||immutable} value={row.forma} onChange={e=>update(op,row.id,{forma:e.target.value,parcelas:"1"})}>{manualPaymentForms.map(f=><option key={f} value={f}>{names[f]}</option>)}</select></label>
+   <label>Caixa<StyledSelect className="form-control" disabled={pending||immutable} value={forms[op.empresaId]?.sessaoCaixaId||sessions.find(s=>s.empresaId===op.empresaId)?.sessaoCaixaId||""} onChange={e=>change(op.empresaId,{sessaoCaixaId:e.target.value})}>{!sessions.some(s=>s.empresaId===op.empresaId)&&<option value="">Nenhum caixa aberto</option>}{sessions.filter(s=>s.empresaId===op.empresaId).map(s=><option key={s.sessaoCaixaId} value={s.sessaoCaixaId}>{s.caixa}</option>)}</StyledSelect></label>
+   {rows(op).map((row,i)=><div className="pdv-modal-payment-row" key={row.id}><label><span><CreditCard size={14}/> Forma {i+1}</span><StyledSelect className="form-control" disabled={pending||immutable} value={row.forma} onChange={e=>update(op,row.id,{forma:e.target.value,parcelas:"1"})}>{manualPaymentForms.map(f=><option key={f} value={f}>{names[f]}</option>)}</StyledSelect></label>
    <label>Valor (R$)<input className="form-control" inputMode="decimal" disabled={pending||immutable} value={row.valor} onChange={e=>update(op,row.id,{valor:e.target.value})}/></label>
    {row.forma==="CARTAO_CREDITO"&&<label>Parcelas (1 a 24)<input className="form-control" inputMode="numeric" maxLength={2} disabled={pending} value={row.parcelas??"1"} onChange={e=>update(op,row.id,{parcelas:e.target.value})}/></label>}
    <button className="icon-button pdv-delete-action" type="button" aria-label="Remover forma de pagamento" disabled={pending||immutable||rows(op).length===1} onClick={()=>change(op.empresaId,{pagamentos:rows(op).filter(p=>p.id!==row.id)})}><Trash2 size={17}/></button>
@@ -80,3 +81,4 @@ export default function UnifiedCommandCheckoutModal({checkout,onReturn,onFinishe
   </>}
  </Modal>;
 }
+

@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit3, Eye, Trash2, ChevronLeft, ChevronRight, Plus, Search, UsersRound } from "lucide-react";
@@ -162,7 +163,7 @@ export default function ClientsPage() {
       </section>
 
       <section className="panel table-panel">
-        <div className="pv-client-filters"><label>Pesquisar por<select className="form-control" value={tipoBusca} onChange={e=>{setTipoBusca(e.target.value);setPage(1);}}><option value="TODOS">Todos os campos</option><option value="NOME">Nome do cliente</option><option value="DOCUMENTO">CPF/CNPJ</option><option value="TELEFONE">Telefone/WhatsApp</option><option value="EMAIL">E-mail</option><option value="PET">Nome do pet</option></select></label><label>Situação<select className="form-control" value={situacao} onChange={e=>{setSituacao(e.target.value);setPage(1);}}><option value="ATIVOS">Ativos</option><option value="INATIVOS">Inativos</option><option value="TODOS">Todos</option></select></label></div>
+        <div className="pv-client-filters"><label>Pesquisar por<StyledSelect className="form-control" value={tipoBusca} onChange={e=>{setTipoBusca(e.target.value);setPage(1);}}><option value="TODOS">Todos os campos</option><option value="NOME">Nome do cliente</option><option value="DOCUMENTO">CPF/CNPJ</option><option value="TELEFONE">Telefone/WhatsApp</option><option value="EMAIL">E-mail</option><option value="PET">Nome do pet</option></StyledSelect></label><label>Situação<StyledSelect className="form-control" value={situacao} onChange={e=>{setSituacao(e.target.value);setPage(1);}}><option value="ATIVOS">Ativos</option><option value="INATIVOS">Inativos</option><option value="TODOS">Todos</option></StyledSelect></label></div>
         <div className="toolbar">
           <label className="search-box">
             <Search size={18} />
@@ -252,3 +253,4 @@ export default function ClientsPage() {
     </div>
   );
 }
+

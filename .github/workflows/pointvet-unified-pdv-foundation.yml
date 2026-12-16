@@ -337,6 +337,7 @@ jobs:
           bash -n api/scripts/ci-pointvet-backup-restore-drill.sh
           bash -n api/scripts/ci-pointvet-m573-upgrade-rehearsal.sh
           node --test api/tests/grooming-attachment.test.mjs
+          # Checklist schema test runs after API dependencies are installed.
           node --check api/scripts/ci-pointvet-canonical-schema.mjs
           node --test api/tests/pointvet-m5-constraint-canonicalization.test.mjs
           node --check api/src/modules/plataforma/pointvet-m5-publicacao.contract.js
@@ -489,6 +490,7 @@ jobs:
         run: |
           npm ci
           npx prisma validate
+          node --test tests/grooming-checklist.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
           node --test tests/pointvet-m544-declaracao-manual-ui.contract.test.mjs
           node --test tests/pointvet-manual-checkout-gate.contract.test.mjs
@@ -599,7 +601,7 @@ jobs:
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
-    # Proves main baseline (22) -> PR candidate (49) on disposable PostgreSQL 18.
+    # Proves main baseline (22) -> PR candidate (50) on disposable PostgreSQL 18.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -631,7 +633,7 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 27 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 28 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
 

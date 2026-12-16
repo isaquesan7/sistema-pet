@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /** PDV Unificado: preparação e fechamento manual restrito por autorização do servidor. */
 import {useEffect,useRef,useState} from "react";
 import {sanitizePdvQuantity,stepPdvQuantity} from "../lib/pdvQuantity.js";
@@ -181,10 +182,10 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
      </div>
      {isBulkWeightProduct(row)?<div className="pdv-unified-line__extras">
       <div className="pv-unified-bulk">
-       <label>Registrar por<select className="form-control" value={row.modoGranel||"PESO"} disabled={isReserved}
+       <label>Registrar por<StyledSelect className="form-control" value={row.modoGranel||"PESO"} disabled={isReserved}
         onChange={e=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{modoGranel:e.target.value,entradaGranel:null,erroEntradaGranel:null}));setLocalChanges(true);preview.reset();}}>
         <option value="PESO">Peso (gramas)</option><option value="VALOR">Valor (R$)</option>
-       </select></label>
+       </StyledSelect></label>
        <label>{row.modoGranel==="VALOR"?"Valor desejado (R$)":"Peso na balança (g)"}
         <input className="form-control" type="text" inputMode={row.modoGranel==="VALOR"?"decimal":"numeric"}
          value={row.entradaGranel??(row.modoGranel==="VALOR"?(bulkTotalCents(row)/100).toFixed(2):String(bulkGrams(row)))} disabled={isReserved}
@@ -204,11 +205,11 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
      </div>}
      {row.tipo==="SERVICO"&&<label className="pdv-unified-line__pet">
       <span>Pet obrigatório</span>
-      <select className="form-control pdv-line-pet" value={row.petId||""} disabled={isReserved}
+      <StyledSelect className="form-control pdv-line-pet" value={row.petId||""} disabled={isReserved}
        onChange={e=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{petId:e.target.value}));setLocalChanges(true);preview.reset();}}>
        <option value="">Selecione o pet</option>
        {(clientDetails.data?.pets||[]).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}
-      </select>
+      </StyledSelect>
      </label>}
      <strong className="pdv-line-total">{formatCurrency(isBulkWeightProduct(row)?bulkTotalCents(row)/100:Number(row.preco)*Number(row.quantidade))}</strong>
      <button type="button" className="icon-button table-action pdv-delete-action" title="Remover" aria-label={`Remover ${row.nome} da comanda`}
@@ -397,14 +398,14 @@ function UnifiedAllocationConference({draft,reservation,dirty,checkoutEnabled,re
    const rows=paymentRows(op);
    return <div key={op.empresaId} className="pv-unified-manual-company">
     <div className="pv-detail-section-actions"><strong>{op.nome} — {formatCurrency(Number(op.valor))}</strong><small>CNPJ: {op.cnpj}</small></div>
-    <label>Caixa aberto desta empresa<select className="form-control" disabled={prepare.isPending} value={current.sessaoCaixaId||opts[0]?.sessaoCaixaId||""} onChange={e=>set(op.empresaId,{sessaoCaixaId:e.target.value})}>
+    <label>Caixa aberto desta empresa<StyledSelect className="form-control" disabled={prepare.isPending} value={current.sessaoCaixaId||opts[0]?.sessaoCaixaId||""} onChange={e=>set(op.empresaId,{sessaoCaixaId:e.target.value})}>
       {!opts.length&&<option value="">Nenhum caixa aberto</option>}
       {opts.map(x=><option key={x.sessaoCaixaId} value={x.sessaoCaixaId}>{x.caixa}</option>)}
-     </select></label>
+     </StyledSelect></label>
     {rows.map((p,index)=><div className="pv-unified-manual-payment" key={p.id}>
-     <label>Forma {index+1}<select className="form-control" disabled={prepare.isPending} value={p.forma} onChange={e=>changePayment(op,p.id,{forma:e.target.value})}>
+     <label>Forma {index+1}<StyledSelect className="form-control" disabled={prepare.isPending} value={p.forma} onChange={e=>changePayment(op,p.id,{forma:e.target.value})}>
       {manualPaymentForms.map(forma=><option key={forma} value={forma}>{({DINHEIRO:"Dinheiro",PIX:"Pix",CARTAO_DEBITO:"Débito",CARTAO_CREDITO:"Crédito",TRANSFERENCIA:"Transferência"})[forma]}</option>)}
-     </select></label>
+     </StyledSelect></label>
      <label>Valor (R$)<input className="form-control" type="text" inputMode="decimal" placeholder="Ex.: 5,00" disabled={prepare.isPending} value={p.valor} onChange={e=>changePayment(op,p.id,{valor:e.target.value})}/></label>
      <button type="button" className="ghost-button pdv-delete-action" disabled={prepare.isPending||rows.length===1} onClick={()=>removePayment(op,p.id)}>Remover forma</button>
     </div>)}
@@ -554,3 +555,4 @@ function UnifiedManualReceiptPreview({preparacao,versao,comandaId,checkoutEnable
   <small>Sem comunicação com balança, maquininha, PSP, banco ou provedor fiscal. A referência digitada {checkoutEnabled?"será armazenada como declaração do atendente, sem comprovar liquidação bancária.":"não é armazenada nem comprova pagamento."}</small>
  </div>;
 }
+

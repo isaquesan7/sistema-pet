@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "49" ]] || die "candidate is not 49 migrations"
+[[ "$(count_dirs "$FULL")" == "50" ]] || die "candidate is not 50 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -92,7 +92,7 @@ rm -rf -- "$FULL"
 cp -a "$SCRATCH/full" "$FULL"
 npm run db:deploy
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "49" ]] || die "27 candidate migrations did not complete"
+[[ "$after" == "50" ]] || die "28 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "
@@ -113,3 +113,4 @@ SELECT CASE WHEN
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")"
 [[ "$result" == "CONSISTENT" ]] || die "legacy multi-CNPJ invariant mismatch"
 printf 'POINTVET_M573_SYNTHETIC_UPGRADE_CONSISTENT baselineMigrations=%s candidateMigrations=%s appliedNew=%s legacyComandas=2 mixedComandas=1 retainedItems=3 clinical=1 bath=1 sales=0 productionAuthorized=false\n' "$before" "$after" "$((after-before))"
+

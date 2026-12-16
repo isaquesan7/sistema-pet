@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Camera, FileText, Image, UploadCloud, ExternalLink, X } from "lucide-react";
@@ -69,7 +70,7 @@ export default function GroomingAttachments({ order, companyId, canManage, onSav
     <div className="section-title"><strong><Camera size={19}/> Fotos e anexos</strong><span className="pv-os-count">{order.anexos?.length || 0}</span></div>
     {canManage && <>
       <div className="pv-os-attach-fields">
-        <FormField label="Tipo de registro"><select value={type} disabled={upload.isPending} onChange={e=>setType(e.target.value)}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></FormField>
+        <FormField label="Tipo de registro"><StyledSelect value={type} disabled={upload.isPending} onChange={e=>setType(e.target.value)}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</StyledSelect></FormField>
         <FormField label="Legenda (opcional)"><input value={caption} maxLength={300} disabled={upload.isPending} onChange={e=>setCaption(e.target.value)} placeholder="Ex.: condição na chegada"/></FormField>
       </div>
       <input ref={input} className="pv-os-file-input" hidden tabIndex={-1} type="file" accept={allowed.join(",")} aria-label="Selecionar arquivo da OS" disabled={upload.isPending} onChange={e=>choose(e.target.files?.[0])}/>
@@ -89,3 +90,4 @@ export default function GroomingAttachments({ order, companyId, canManage, onSav
     </div>
   </section>;
 }
+

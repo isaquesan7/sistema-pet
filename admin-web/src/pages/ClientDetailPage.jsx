@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /** Client details with the complete stored profile and related active pets. */
 import {useState} from "react";
 import {useParams,useNavigate} from "react-router-dom";
@@ -56,8 +57,8 @@ export default function ClientDetailPage(){
    <form id="pv-edit-pet" className="pv-pet-form" onSubmit={e=>{e.preventDefault();editPetMutation.mutate();}}>{petError&&<div className="alert alert--error">{petError}</div>}
    {["nome","cor","microchip","alergias","doencasPreexistentes","observacoes"].map(k=><label key={k}>{({nome:"Nome",cor:"Pelagem/cor",microchip:"Microchip",alergias:"Alergias",doencasPreexistentes:"Doenças preexistentes",observacoes:"Observações"})[k]}<input className="form-control" required={k==="nome"} value={petEdit?.[k]||""} onChange={e=>setPetEdit(p=>({...p,[k]:e.target.value}))}/></label>)}
    <label>Data de nascimento<input className="form-control" type="date" value={petEdit?.dataNascimento||""} onChange={e=>setPetEdit(p=>({...p,dataNascimento:e.target.value}))}/></label>
-   <label>Sexo<select className="form-control" value={petEdit?.sexo||"NAO_INFORMADO"} onChange={e=>setPetEdit(p=>({...p,sexo:e.target.value}))}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></select></label>
-   <label>Esterilizado<select className="form-control" value={petEdit?.castrado??""} onChange={e=>setPetEdit(p=>({...p,castrado:e.target.value}))}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></select></label></form>
+   <label>Sexo<StyledSelect className="form-control" value={petEdit?.sexo||"NAO_INFORMADO"} onChange={e=>setPetEdit(p=>({...p,sexo:e.target.value}))}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></StyledSelect></label>
+   <label>Esterilizado<StyledSelect className="form-control" value={petEdit?.castrado??""} onChange={e=>setPetEdit(p=>({...p,castrado:e.target.value}))}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></StyledSelect></label></form>
   </Modal>
   <Modal open={Boolean(petDelete)} title={petDeleteStage===1?"Excluir pet?":"Confirmação final"} subtitle={petDelete?.nome} onClose={()=>!removePetMutation.isPending&&setPetDelete(null)} footer={<><button className="ghost-button" onClick={()=>setPetDelete(null)}>Cancelar</button>{petDeleteStage===1?<button className="primary-button" onClick={()=>setPetDeleteStage(2)}>Continuar</button>:<button className="primary-button pv-delete-submit" disabled={petDeleteText!==petDelete?.nome||removePetMutation.isPending} onClick={()=>removePetMutation.mutate()}>Confirmar exclusão</button>}</>}>
   {petDeleteStage===1?<p>A exclusão de um pet com histórico clínico, banho e tosa ou financeiro será bloqueada para preservar os registros.</p>:<div className="pv-pet-form"><p>Digite <strong>{petDelete?.nome}</strong> para confirmar.</p><input className="form-control" value={petDeleteText} onChange={e=>setPetDeleteText(e.target.value)}/>{petDeleteError&&<div className="alert alert--error">{petDeleteError}</div>}</div>}
@@ -65,9 +66,9 @@ export default function ClientDetailPage(){
   <Modal drawer open={petOpen} title="Cadastrar novo pet" subtitle={c?.nome||"Tutor selecionado"} onClose={()=>!createPet.isPending&&setPetOpen(false)} footer={<><button className="ghost-button" onClick={()=>setPetOpen(false)}>Cancelar</button><button type="submit" form="pv-new-pet" className="primary-button" disabled={createPet.isPending}>{createPet.isPending?"Salvando...":"Cadastrar pet"}</button></>}>
    <form id="pv-new-pet" className="pv-pet-form" onSubmit={e=>{e.preventDefault();setPetError("");createPet.mutate();}}>{petError&&<div className="alert alert--error">{petError}</div>}
     <label>Nome do pet *<input className="form-control" required value={pet.nome} onChange={e=>setPet(x=>({...x,nome:e.target.value}))}/></label>
-    <label>Espécie *<select className="form-control" required value={pet.especieId} onChange={e=>setPet(x=>({...x,especieId:e.target.value,racaId:""}))}><option value="">Selecione</option>{(species.data||[]).map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
-    <label>Raça<select className="form-control" value={pet.racaId} onChange={e=>setPet(x=>({...x,racaId:e.target.value}))}><option value="">Não informada</option>{(breeds.data||[]).map(b=><option key={b.id} value={b.id}>{b.nome}</option>)}</select></label>
-    <label>Sexo<select className="form-control" value={pet.sexo} onChange={e=>setPet(x=>({...x,sexo:e.target.value}))}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></select></label>
+    <label>Espécie *<StyledSelect className="form-control" required value={pet.especieId} onChange={e=>setPet(x=>({...x,especieId:e.target.value,racaId:""}))}><option value="">Selecione</option>{(species.data||[]).map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</StyledSelect></label>
+    <label>Raça<StyledSelect className="form-control" value={pet.racaId} onChange={e=>setPet(x=>({...x,racaId:e.target.value}))}><option value="">Não informada</option>{(breeds.data||[]).map(b=><option key={b.id} value={b.id}>{b.nome}</option>)}</StyledSelect></label>
+    <label>Sexo<StyledSelect className="form-control" value={pet.sexo} onChange={e=>setPet(x=>({...x,sexo:e.target.value}))}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></StyledSelect></label>
     <label>Data de nascimento<input className="form-control" type="date" value={pet.dataNascimento} onChange={e=>setPet(x=>({...x,dataNascimento:e.target.value}))}/></label>
     <label>Cor ou pelagem<input className="form-control" value={pet.cor} onChange={e=>setPet(x=>({...x,cor:e.target.value}))}/></label>
     <label>Observações<textarea className="form-control" rows={4} value={pet.observacoes} onChange={e=>setPet(x=>({...x,observacoes:e.target.value}))}/></label>
@@ -75,3 +76,4 @@ export default function ClientDetailPage(){
   </Modal>
  </div>;
 }
+

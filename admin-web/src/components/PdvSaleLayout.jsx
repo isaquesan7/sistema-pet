@@ -1,3 +1,4 @@
+import StyledSelect from "./StyledSelect.jsx";
 /** M.5.69 — apresentação ÚNICA do PDV para os motores individual e multiempresa.
  * Recebe apenas elementos visuais; cálculo, autorização e mutações permanecem
  * nos respectivos controladores e na API. Não abre caixa nem processa vendas.
@@ -44,11 +45,11 @@ export function PdvCustomerPicker({
   {searchOpen&&onSearch&&<input className="form-control pdv-customer-picker__search"
    type="search" aria-label="Buscar cliente pelo nome" placeholder="Nome do tutor..."
    autoComplete="off" value={search} onChange={e=>onSearch(e.target.value)} disabled={disabled}/>}
-  <select id="pdv-sale-customer-select" className="form-control" value={value}
+  <StyledSelect id="pdv-sale-customer-select" className="form-control" value={value}
    onChange={e=>onChange(e.target.value)} disabled={disabled}>
    <option value="">{emptyLabel}</option>
    {options.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}
-  </select>
+  </StyledSelect>
  </div>;
 }
 
@@ -94,7 +95,7 @@ export function PdvPaymentPending({message}){
    <span>Forma de pagamento</span><span>Valor (R$)</span><span>Parcelas / vencimento</span><span></span>
   </div>
   <div className="pdv-payment-row">
-   <select className="form-control" aria-label="Forma de pagamento indisponível" disabled><option>PIX</option></select>
+   <StyledSelect className="form-control" aria-label="Forma de pagamento indisponível" disabled><option>PIX</option></StyledSelect>
    <input className="form-control" aria-label="Valor do pagamento indisponível" value="0" readOnly disabled/>
    <span className="pdv-payment-spacer" aria-hidden="true"/>
   </div>
@@ -150,3 +151,4 @@ export default function PdvSaleLayout({
   </section>
  </>;
 }
+

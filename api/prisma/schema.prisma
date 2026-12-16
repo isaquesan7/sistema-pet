@@ -2537,12 +2537,22 @@ model OrdemServicoBanhoTosa {
 
   itens   OrdemServicoBanhoTosaItem[]
   anexos  AnexoBanhoTosa[]
+  checklistRegistro ChecklistEntradaBanhoTosa?
 
   @@index([empresaId, status])
   @@index([petId, entrada])
   @@index([profissionalId, entrada])
   @@index([comandaId])
   @@map("ordens_servico_banho_tosa")
+}
+
+// One immutable, access-scoped intake record per grooming service order.
+model ChecklistEntradaBanhoTosa {
+  ordemId String @id
+  dados   Json
+  ordem   OrdemServicoBanhoTosa @relation(fields: [ordemId], references: [id], onDelete: Restrict)
+
+  @@map("checklists_entrada_banho_tosa")
 }
 
 model OrdemServicoBanhoTosaItem {
@@ -3694,3 +3704,4 @@ model EventoFluxoFiscalUnificadoCi {
   @@index([fluxoId,createdAt])
   @@map("eventos_fluxo_fiscal_unificado_ci")
 }
+
