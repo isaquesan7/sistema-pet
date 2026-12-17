@@ -10,7 +10,7 @@ import "../../src/index.css";
 const company="stock-ci-company";
 setStoredSession({accessToken:"synthetic-stock",usuario:{empresas:[{id:company,organizacaoId:"stock-org",tipo:"LOJA_CONSULTORIO",permissoes:["estoque.visualizar","estoque.gerenciar"]}],organizacoes:[{id:"stock-org",modulos:["ESTOQUE"]}]}},false);
 setSelectedCompanyId(company);
-const lot={id:"lot",numeroLote:"L-001",dataValidade:"2027-12-30T12:00:00Z",quantidadeAtual:6};
+const lot={id:"lot",numeroLote:"L-001",dataValidade:"2027-12-30T00:00:00Z",quantidadeAtual:6};
 const product={id:"p1",nome:"Medicamento CI",codigoInterno:"SKU-MED",categoria:{nome:"Medicamento"},produto:{controlaEstoque:true,controlaLote:true,controlaValidade:true,unidade:"UNIDADE",estoqueMinimo:2,custoMedio:10,estoque:{quantidade:6},lotes:[lot]}};
 const feed={id:"p2",nome:"Ração CI",codigoInterno:"SKU-RAC",categoria:{nome:"Ração"},produto:{controlaEstoque:true,unidade:"QUILOGRAMA",estoqueMinimo:2,custoMedio:12,estoque:{quantidade:1},lotes:[]}};
 const supplier={id:"f1",nomeFantasia:"Fornecedor CI",razaoSocial:"Fornecedor de teste",cpfCnpj:"12345678000100",ativo:true,cidade:"Salvador"};

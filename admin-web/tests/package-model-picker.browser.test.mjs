@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "vite";
 
-async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760}) {
+async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760, timezone}) {
  const browser=process.env.CHROME_BIN||["google-chrome","google-chrome-stable","chromium","chromium-browser"].find(cmd=>spawnSync("which",[cmd]).status===0);
  assert(browser,"Chrome/Chromium is required for this regression test");
  const server=await createServer({server:{host:"127.0.0.1",port:0,strictPort:true},logLevel:"error"});
@@ -34,6 +34,7 @@ async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760
  socket.addEventListener("message",event=>{const message=JSON.parse(event.data);if(!message.id)return;const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(JSON.stringify(message.error)));else entry.resolve(message.result);});
  const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<600});
+ if(timezone)await cdp("Emulation.setTimezoneOverride",{timezoneId:timezone});
  await cdp("Page.navigate",{url:"http://127.0.0.1:"+port+"/tests/fixtures/"+fixture+".html"});
  const result=await waitFor(async()=>{
   const response=await cdp("Runtime.evaluate",{expression:`({status:document.documentElement.dataset[${JSON.stringify(dataset)}],error:document.documentElement.dataset[${JSON.stringify(errorKey)}]})`,returnByValue:true});
@@ -54,5 +55,5 @@ test("pet directory: mobile drawer and nested registration", {timeout:90000}, t=
 test("catalog: desktop drawers, pricing, filters and preserved product/service configuration", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError"}));
 test("catalog: mobile drawers, pricing and history", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError",width:390,height:844}));
 
-test("stock: desktop directory, filters, lot details, entry, adjustment, supplier, inventory and cancellation", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError"}));
-test("stock: mobile directory, drawers and multi-field entry without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",width:390,height:844}));
+test("stock: desktop directory, filters, lot details, entry, adjustment, supplier, inventory and cancellation", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",timezone:"America/Sao_Paulo"}));
+test("stock: mobile directory, drawers and multi-field entry without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",timezone:"America/Sao_Paulo",width:390,height:844}));
