@@ -28,6 +28,7 @@ import GroomingAttachments from "../components/GroomingAttachments.jsx";
 import GroomingChecklist,{emptyChecklist,checklistComplete} from "../components/GroomingChecklist.jsx";
 import QuickTutorPet from "../components/QuickTutorPet.jsx";
 import "../care-redesign.css";
+import "../operations-redesign.css";
 
 const statusLabels = {
   AGUARDANDO: "Aguardando",
@@ -280,10 +281,10 @@ export default function BanhoTosaPage() {
   const detail = detailQuery.data;
 
   return (
-    <div className="page-stack grooming-page pv-care">
-      <section className="page-heading">
+    <div className="page-stack grooming-page pv-care pv-operation-page">
+      <section className="page-heading pv-operation-hero">
         <div className="pv-care-title"><span className="pv-care-title-icon"><PawPrint size={27}/></span><div>
-          <span className="page-kicker">Operação estética</span>
+          
           <h1>Banho e Tosa</h1>
           <p>Agenda, check-in, ficha técnica, produção em tempo real, pacotes e comanda integrados.</p>
         </div></div>

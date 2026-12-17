@@ -134,6 +134,7 @@ function checkModal(){
 async function run(){
  render(BanhoTosaPage);
  await until(()=>labelled("Configurar capacidade")&&!labelled("Configurar capacidade").disabled&&button("Novo agendamento")&&!button("Novo agendamento").disabled&&document.querySelector(".grooming-appointment-card"),"agenda loaded");
+ assert(document.querySelector(".pv-operation-hero")&&getComputedStyle(document.querySelector(".grooming-summary-card")).backgroundImage==="none","standard operations header and white KPI cards");
  assert(!document.querySelector(".pv-cap-summary"),"capacity summary still visible");
  assert(button("Novo agendamento").nextElementSibling===labelled("Configurar capacidade"),"gear not adjacent to new appointment");
  assert(document.querySelectorAll(".grooming-summary-card[data-tone]").length===4,"missing KPI tones");

@@ -60,3 +60,5 @@ test("stock: mobile directory, drawers and multi-field entry without overflow", 
 
 test("employees: desktop directory, role management, company links, employee edits and isolated journeys", {timeout:90000}, t=>runBrowser(t,{fixture:"employees-redesign",dataset:"employeeTest",errorKey:"employeeError",timezone:"America/Sao_Paulo"}));
 test("employees: mobile drawers, readable weekly schedule and permissions", {timeout:90000}, t=>runBrowser(t,{fixture:"employees-redesign",dataset:"employeeTest",errorKey:"employeeError",timezone:"America/Sao_Paulo",width:390,height:844}));
+test("time clock: desktop daily punches, monthly detail and adjustment approval", {timeout:90000}, t=>runBrowser(t,{fixture:"timeclock-redesign",dataset:"pointTest",errorKey:"pointError",timezone:"America/Sao_Paulo"}));
+test("time clock: mobile daily punches, monthly detail and adjustment approval", {timeout:90000}, t=>runBrowser(t,{fixture:"timeclock-redesign",dataset:"pointTest",errorKey:"pointError",timezone:"America/Sao_Paulo",width:390,height:844}));

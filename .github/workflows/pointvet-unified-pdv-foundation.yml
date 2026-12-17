@@ -310,6 +310,11 @@ on:
       - "admin-web/tests/fixtures/employees-redesign.*"
       - "admin-web/src/employees-redesign.css"
       - "admin-web/src/pages/EmployeesPage.jsx"
+      - "admin-web/src/pages/TimeClockPage.jsx"
+      - "admin-web/src/operations-redesign.css"
+      - "admin-web/tests/fixtures/timeclock-redesign.*"
+      - "api/src/modules/funcionarios/**"
+      - "api/tests/funcionarios-matricula*.test.mjs"
       - "api/tests/catalogo-identificacao.test.mjs"
       - "api/tests/catalogo-identificacao.integration.test.mjs"
       - "admin-web/tests/catalog-registration.test.mjs"
@@ -520,7 +525,7 @@ jobs:
           node --test tests/grooming-checklist.test.mjs
           node --test tests/consultorio-operacional.test.mjs
           node --test tests/clientes-cadastro.test.mjs
-          node --test tests/catalogo-identificacao.test.mjs
+          node --test tests/catalogo-identificacao.test.mjs tests/funcionarios-matricula.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
           node --test tests/pointvet-m544-declaracao-manual-ui.contract.test.mjs
           node --test tests/pointvet-manual-checkout-gate.contract.test.mjs
@@ -635,7 +640,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.

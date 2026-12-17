@@ -22,7 +22,7 @@ api.defaults.adapter=async config=>{
   else throw Error("Unexpected read "+path);
  }else{
   const body=JSON.parse(config.data);writes.push({method,path,body});
-  if(path==="/funcionarios"&&method==="post"){const employee=recordEmployee(body,{id:"emp3",jornadas:[]});employees=[...employees,employee];data={funcionario:employee};}
+  if(path==="/funcionarios"&&method==="post"){const employee=recordEmployee({...body,matricula:body.matricula||"MAT-TEST00000001"},{id:"emp3",jornadas:[]});employees=[...employees,employee];data={funcionario:employee};}
   else if(path==="/funcionarios/emp1"&&method==="patch"){employees=employees.map(e=>e.id==="emp1"?recordEmployee(body,e):e);data={funcionario:employees[0]};}
   else if(path==="/funcionarios/funcoes"&&method==="post"){roles=[...roles,{id:"role-3",...body}];data={funcao:roles.at(-1)};}
   else if(path==="/funcionarios/funcoes/role-1"&&method==="patch"){roles=roles.map(r=>r.id==="role-1"?{...r,...body}:r);data={funcao:roles[0]};}
@@ -59,13 +59,13 @@ async function run(){
  btn("Funções").click();let d=await open("Funções da equipe");layout(d,true);byLabel("Editar função Atendimento",d).click();d=await open("Editar função");layout(d,true);
  set(field(d,"Descrição"),"Descrição revisada");btn("Salvar alterações",d).click();await until(()=>!dlg(),"role edit saved");assert(writes.some(w=>w.path==="/funcionarios/funcoes/role-1"&&w.body.descricao==="Descrição revisada"&&w.body.ativo===true),"role edit payload");
  btn("Funções").click();d=await open("Funções da equipe");set(field(d,"Nome da função *"),"Nova função CI");btn("Cadastrar função",d).click();await until(()=>!dlg(),"role create saved");assert(writes.some(w=>w.method==="post"&&w.path==="/funcionarios/funcoes"&&w.body.nome==="Nova função CI"),"role create payload");
- btn("Novo funcionário").click();d=await open("Novo funcionário");layout(d,true);set(field(d,"Nome *"),"Novo funcionário CI");set(field(d,"Matrícula"),"M003");
+ btn("Novo funcionário").click();d=await open("Novo funcionário");layout(d,true);set(field(d,"Nome *"),"Novo funcionário CI");assert(field(d,"Matrícula").placeholder==="Gerada automaticamente"&&field(d,"Matrícula").value==="","automatic registration hint");
  await choose(d,"Função","Nova função CI");await choose(d,"Status","Ativo");set(field(d,"Salário base (R$)"),"1250");set(field(d,"Admissão"),"2026-12-17");
  btn("Cadastrar funcionário",d).click();await until(()=>d.textContent.includes("Selecione pelo menos uma empresa"),"required company");assert(!writes.some(w=>w.path==="/funcionarios"),"sent without company");
  byLabel("Vincular Empresa CI A",d).click();await until(()=>byLabel("Principal Empresa CI A",d)?.checked,"first company principal");
  byLabel("Vincular Empresa CI B",d).click();await until(()=>byLabel("Principal Empresa CI B",d),"second company linked");byLabel("Principal Empresa CI B",d).click();
  await until(()=>byLabel("Principal Empresa CI B",d).checked,"principal selected");layout(d,true);btn("Cadastrar funcionário",d).click();await until(()=>!dlg()&&byLabel("Editar Novo funcionário CI"),"new employee saved");
- const created=writes.find(w=>w.path==="/funcionarios"&&w.method==="post");assert(created.body.nome==="Novo funcionário CI"&&created.body.funcaoId==="role-3"&&created.body.salarioBase===1250&&created.body.dataAdmissao==="2026-12-17"&&created.body.empresas.length===2&&created.body.empresas.find(x=>x.empresaId===c2.id).principal,"registration payload");
+ const created=writes.find(w=>w.path==="/funcionarios"&&w.method==="post");assert(created.body.matricula===null&&document.body.textContent.includes("MAT-TEST00000001")&&created.body.nome==="Novo funcionário CI"&&created.body.funcaoId==="role-3"&&created.body.salarioBase===1250&&created.body.dataAdmissao==="2026-12-17"&&created.body.empresas.length===2&&created.body.empresas.find(x=>x.empresaId===c2.id).principal,"registration payload");
  byLabel("Editar Pessoa CI").click();d=await open("Editar funcionário");layout(d,true);assert(field(d,"Nome *").value==="Pessoa CI"&&Number(field(d,"Salário base (R$)").value)===900&&field(d,"Admissão").value==="2026-12-01","edit values");assert(d.querySelector('select[aria-label="Função"]').value==="role-2","inactive role preserved");assert(d.textContent.includes("login@example.test"),"login notice");
  set(field(d,"Observações"),"Observação revisada");btn("Salvar alterações",d).click();await until(()=>!dlg(),"employee edited");
  const edited=writes.find(w=>w.path==="/funcionarios/emp1"&&w.method==="patch");assert(edited.body.funcaoId==="role-2"&&edited.body.empresas.length===2&&edited.body.empresas[0].principal&&edited.body.salarioBase===900&&edited.body.observacoes==="Observação revisada"&&!Object.hasOwn(edited.body,"usuarioId"),"edit lost existing data");

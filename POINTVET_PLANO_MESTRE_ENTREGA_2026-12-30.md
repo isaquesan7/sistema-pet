@@ -211,3 +211,9 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 - Gavetas de cadastro/edição e funções, seções Identificação, Contato, Vínculo trabalhista, Empresas e Observações. Campos e rodapés padronizados; preservados dados cadastrais, salário, vínculo de usuário separado, função inativa já associada e seleção de CNPJ principal. Permissões e cache por organização/CNPJ mantidos.
 - Jornada semanal responsiva por CNPJ: dias ativos/folgas, horários e tolerância legíveis. Salva apenas a empresa selecionada; impede troca inadvertida enquanto há edição não salva (reverter ou salvar). Intervalos nulos existentes permanecem nulos; datas cadastrais de calendário exibidas sem deslocamento de fuso. Sem alteração da API, schema, ponto, cálculo de jornada, folha, portal, dependências ou dados reais.
 - Regressões Chromium desktop/mobile com API simulada: pesquisa/filtros, funções, cadastro/edição de funcionário e empresas, jornada por CNPJ e permissão somente leitura. CI integral antes de publicação controlada exclusivamente no admin após autorização; homologação pelo operador pendente.
+
+### 17/12/2026 — Padronização de operações e RH
+- Matrícula automática no cadastro sem código (MAT- + identificador aleatório; unicidade na organização), preservando matrículas manuais e preenchendo legados sem matrícula ao editar. Sem alteração de schema ou backfill em massa.
+- Pacotes e Banho e Tosa alinhados aos cabeçalhos, cartões, tipografia e botões do catálogo/estoque/RH.
+- Ponto eletrônico: batidas, fechamento e ajustes com componentes acessíveis e responsivos, modais com rodapé fixo; regras e endpoints preservados.
+- Gate: testes unitários, PostgreSQL descartável, navegadores desktop/mobile, compilação e CI; publicação controlada API + admin, mantendo portal e banco intocados.

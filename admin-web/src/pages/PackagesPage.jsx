@@ -25,6 +25,7 @@ import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 import "../care-redesign.css";
+import "../operations-redesign.css";
 import { formatCurrency, formatDate, formatDateTime } from "../lib/formatters.js";
 
 const todayInput = () => new Date().toISOString().slice(0, 10);
@@ -572,10 +573,10 @@ export default function PackagesPage() {
   const selectedSaleNormalTotal = selectedSaleModel ? totalNormal(selectedSaleModel) : 0;
 
   return (
-    <div className="page-stack packages-page pv-care">
-      <section className="page-heading">
+    <div className="page-stack packages-page pv-care pv-operation-page">
+      <section className="page-heading pv-operation-hero">
         <div className="pv-care-title"><span className="pv-care-title-icon"><Gift size={27}/></span><div>
-          <span className="page-kicker">Créditos e recorrência</span>
+          
           <h1>Pacotes</h1>
           <p>Crie modelos, venda pacotes personalizados e acompanhe cada crédito consumido.</p>
         </div></div>
