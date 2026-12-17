@@ -53,3 +53,6 @@ test("pet directory: mobile drawer and nested registration", {timeout:90000}, t=
 
 test("catalog: desktop drawers, pricing, filters and preserved product/service configuration", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError"}));
 test("catalog: mobile drawers, pricing and history", {timeout:90000}, t=>runBrowser(t,{fixture:"catalog-redesign",dataset:"catalogTest",errorKey:"catalogError",width:390,height:844}));
+
+test("stock: desktop directory, filters, lot details, entry, adjustment, supplier, inventory and cancellation", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError"}));
+test("stock: mobile directory, drawers and multi-field entry without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",width:390,height:844}));
