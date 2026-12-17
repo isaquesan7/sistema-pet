@@ -1,5 +1,5 @@
 import StyledSelect from "../components/StyledSelect.jsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { getSelectedCompanyId } from "../lib/storage.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,6 +98,8 @@ function StockWorkspace() {
   const [inventoryModal, setInventoryModal] = useState(false);
   const [inventoryForm, setInventoryForm] = useState({ descricao: "", observacao: "" });
   const [inventoryDetailId, setInventoryDetailId] = useState(null);
+  const [countDrafts, setCountDrafts] = useState({});
+  const countLock = useRef(false);
   const [error, setError] = useState("");
   const canManage = hasPermission("estoque.gerenciar");
 
@@ -167,16 +169,34 @@ function StockWorkspace() {
 
   const inventoryCreate = useMutation({
     mutationFn: async () => (await api.post("/estoque/inventarios", inventoryForm)).data.inventario,
-    onSuccess: async (inv) => { setInventoryModal(false); setInventoryForm({ descricao: "", observacao: "" }); setInventoryDetailId(inv.id); await qc.invalidateQueries({ queryKey: ["stock-inventories"] }); },
+    onSuccess: async (inv) => { setInventoryModal(false); setInventoryForm({ descricao: "", observacao: "" }); setCountDrafts({}); setInventoryDetailId(inv.id); await qc.invalidateQueries({ queryKey: ["stock-inventories"] }); },
     onError: (e) => setError(getApiErrorMessage(e)),
   });
 
   const inventoryCount = useMutation({
     mutationFn: async ({ inventoryId, itemId, quantidadeContada }) => (await api.patch(`/estoque/inventarios/${inventoryId}/itens/${itemId}`, { quantidadeContada })).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["stock-inventory", inventoryDetailId] }),
+    onSuccess: async (_,variables) => {
+      setError("");
+      await qc.invalidateQueries({ queryKey: ["stock-inventory", variables.inventoryId] });
+      setCountDrafts(previous=>{const next={...previous};delete next[variables.itemId];return next;});
+    },
     onError: (e) => setError(getApiErrorMessage(e)),
+    onSettled: () => {countLock.current=false;},
   });
 
+  function updateCount(item,value) {
+    setCountDrafts(previous=>{const next={...previous};if(value===String(item.quantidadeContada??""))delete next[item.id];else next[item.id]=value;return next;});
+  }
+  function saveCount(item,value) {
+    if(!canManage||countLock.current||inventoryFinish.isPending)return;
+    if(value===""||value===String(item.quantidadeContada??"")){
+      setCountDrafts(previous=>{const next={...previous};delete next[item.id];return next;});return;
+    }
+    const quantity=Number(value);
+    if(!Number.isFinite(quantity)||quantity<0){setError("Informe uma quantidade contada válida.");return;}
+    countLock.current=true;
+    inventoryCount.mutate({inventoryId:inventoryDetailId,itemId:item.id,quantidadeContada:quantity});
+  }
   const inventoryFinish = useMutation({
     mutationFn: async (id) => (await api.post(`/estoque/inventarios/${id}/concluir`)).data,
     onSuccess: async () => { setInventoryDetailId(null); setError(""); await invalidate(); },
@@ -244,7 +264,7 @@ function StockWorkspace() {
       </section>}
 
       {tab==="INVENTARIO"&&<section className="panel table-panel pv-directory-table">{header(ClipboardCheck,"Inventários","Contagem física e ajuste automático das diferenças.",primary("Novo inventário",openInventory))}
-        {inventoriesQuery.isSuccess&&rowCount?<div className="table-scroll"><table className="pv-stock-table"><thead><tr><th>Início</th><th>Descrição</th><th>Responsável</th><th>Itens</th><th>Status</th><th>Ações</th></tr></thead><tbody>{inventoriesQuery.data.map(i=><tr key={i.id}><td>{formatDateTime(i.iniciadoEm)}</td><td><StockIdentity icon={ClipboardCheck} title={i.descricao||"Inventário geral"}/></td><td>{i.usuario?.nome||"—"}</td><td>{i._count?.itens||0}</td><td><Status tone={i.status==="ABERTO"?"warning":i.status==="CONCLUIDO"?"success":"muted"}>{i.status==="ABERTO"?"Aberto":i.status==="CONCLUIDO"?"Concluído":i.status}</Status></td><td><button type="button" className="pv-stock-action" aria-label={`Consultar inventário ${i.descricao||"geral"}`} onClick={()=>{setError("");setInventoryDetailId(i.id);}}><Eye size={17}/></button></td></tr>)}</tbody></table></div>:pendingOrEmpty(inventoriesQuery,ClipboardCheck,"Nenhum inventário registrado","Inicie uma contagem física para conferir o estoque.",primary("Novo inventário",openInventory))}
+        {inventoriesQuery.isSuccess&&rowCount?<div className="table-scroll"><table className="pv-stock-table"><thead><tr><th>Início</th><th>Descrição</th><th>Responsável</th><th>Itens</th><th>Status</th><th>Ações</th></tr></thead><tbody>{inventoriesQuery.data.map(i=><tr key={i.id}><td>{formatDateTime(i.iniciadoEm)}</td><td><StockIdentity icon={ClipboardCheck} title={i.descricao||"Inventário geral"}/></td><td>{i.usuario?.nome||"—"}</td><td>{i._count?.itens||0}</td><td><Status tone={i.status==="ABERTO"?"warning":i.status==="CONCLUIDO"?"success":"muted"}>{i.status==="ABERTO"?"Aberto":i.status==="CONCLUIDO"?"Concluído":i.status}</Status></td><td><button type="button" className="pv-stock-action" aria-label={`Consultar inventário ${i.descricao||"geral"}`} onClick={()=>{setError("");setCountDrafts({});setInventoryDetailId(i.id);}}><Eye size={17}/></button></td></tr>)}</tbody></table></div>:pendingOrEmpty(inventoriesQuery,ClipboardCheck,"Nenhum inventário registrado","Inicie uma contagem física para conferir o estoque.",primary("Novo inventário",openInventory))}
       </section>}
 
       {tab==="MOVIMENTACOES"&&<section className="panel table-panel pv-directory-table">{header(History,"Movimentações","Histórico de entradas, vendas, ajustes, perdas e cancelamentos.")}
@@ -270,8 +290,8 @@ function StockWorkspace() {
         <div className="pv-stock-form">{notice}<StockSection icon={ClipboardCheck} title="Identificação" tone="purple"><FormField label="Descrição"><input className="form-control" placeholder="Ex.: Inventário mensal" value={inventoryForm.descricao} onChange={e=>setInventoryForm({...inventoryForm,descricao:e.target.value})}/></FormField></StockSection></div>
       </Modal>
 
-      <Modal open={Boolean(inventoryDetailId)} onClose={()=>{if(!inventoryFinish.isPending&&!inventoryCount.isPending){setInventoryDetailId(null);setError("");}}} title={inventoryQuery.data?.descricao||"Inventário de estoque"} subtitle={inventoryQuery.data?`Iniciado em ${formatDateTime(inventoryQuery.data.iniciadoEm)}`:"Contagem física"} size="lg" icon={ClipboardCheck} footer={inventoryQuery.data?.status==="ABERTO"&&canManage?<><button className="pv-stock-secondary" disabled={inventoryCount.isPending||inventoryFinish.isPending} onClick={()=>setInventoryDetailId(null)}>Fechar</button><button className="pv-stock-primary" disabled={inventoryFinish.isPending||inventoryCount.isPending} onClick={()=>inventoryFinish.mutate(inventoryDetailId)}><CheckCircle2 size={17}/> Concluir inventário</button></>:<button className="pv-stock-secondary" onClick={()=>setInventoryDetailId(null)}>Fechar</button>}>
-        <div className="pv-stock-form">{notice}<StockSection icon={ClipboardCheck} title="Contagem de produtos" tone="purple">{inventoryQuery.isSuccess?<div className="table-scroll"><table className="pv-stock-table pv-stock-inventory-table"><thead><tr><th>Produto / lote</th><th>Sistema</th><th>Contado</th><th>Diferença</th></tr></thead><tbody>{(inventoryQuery.data?.itens||[]).map(i=><tr key={i.id}><td><StockIdentity icon={Package} title={i.produto?.item?.nome||"—"} subtitle={i.lote?`Lote ${i.lote.numeroLote} · Val. ${lotDate(i.lote.dataValidade)}`:"Sem lote"}/></td><td>{num(i.saldoSistema).toLocaleString("pt-BR")}</td><td>{inventoryQuery.data.status==="ABERTO"&&canManage?<input className="form-control inventory-count-input" aria-label={`Quantidade contada de ${i.produto?.item?.nome||"produto"}`} type="number" min="0" step="0.001" defaultValue={i.quantidadeContada??""} onBlur={e=>{if(e.target.value!=="")inventoryCount.mutate({inventoryId:inventoryDetailId,itemId:i.id,quantidadeContada:Number(e.target.value)})}}/>:(i.quantidadeContada??"—")}</td><td><strong className={num(i.diferenca)<0?"pv-stock-balance--danger":num(i.diferenca)>0?"pv-stock-balance--success":""}>{i.diferenca===null?"—":num(i.diferenca).toLocaleString("pt-BR")}</strong></td></tr>)}</tbody></table>{!inventoryQuery.data?.itens?.length&&<StockEmpty icon={Package} title="Nenhum item para contar"/>}</div>:pendingOrEmpty(inventoryQuery,ClipboardCheck,"Inventário indisponível")}</StockSection></div>
+      <Modal open={Boolean(inventoryDetailId)} onClose={()=>{if(!inventoryFinish.isPending&&!inventoryCount.isPending){setInventoryDetailId(null);setCountDrafts({});setError("");}}} title={inventoryQuery.data?.descricao||"Inventário de estoque"} subtitle={inventoryQuery.data?`Iniciado em ${formatDateTime(inventoryQuery.data.iniciadoEm)}`:"Contagem física"} size="lg" icon={ClipboardCheck} footer={inventoryQuery.data?.status==="ABERTO"&&canManage?<><button className="pv-stock-secondary" disabled={inventoryCount.isPending||inventoryFinish.isPending} onClick={()=>{setInventoryDetailId(null);setCountDrafts({});setError("");}}>Fechar</button><button className="pv-stock-primary" disabled={inventoryFinish.isPending||inventoryCount.isPending||Object.keys(countDrafts).length>0} onClick={()=>{if(!countLock.current&&Object.keys(countDrafts).length===0)inventoryFinish.mutate(inventoryDetailId);}}><CheckCircle2 size={17}/> Concluir inventário</button></>:<button className="pv-stock-secondary" onClick={()=>{setInventoryDetailId(null);setCountDrafts({});setError("");}}>Fechar</button>}>
+        <div className="pv-stock-form">{notice}<StockSection icon={ClipboardCheck} title="Contagem de produtos" tone="purple">{Object.keys(countDrafts).length>0&&<InlineNotice tone="info">Salve as quantidades alteradas antes de concluir.</InlineNotice>}{inventoryQuery.isSuccess?<div className="table-scroll"><table className="pv-stock-table pv-stock-inventory-table"><thead><tr><th>Produto / lote</th><th>Sistema</th><th>Contado</th><th>Diferença</th></tr></thead><tbody>{(inventoryQuery.data?.itens||[]).map(i=><tr key={i.id}><td><StockIdentity icon={Package} title={i.produto?.item?.nome||"—"} subtitle={i.lote?`Lote ${i.lote.numeroLote} · Val. ${lotDate(i.lote.dataValidade)}`:"Sem lote"}/></td><td>{num(i.saldoSistema).toLocaleString("pt-BR")}</td><td>{inventoryQuery.data.status==="ABERTO"&&canManage?<div className="pv-stock-count-field"><input className="form-control inventory-count-input" aria-label={`Quantidade contada de ${i.produto?.item?.nome||"produto"}`} type="number" min="0" step="0.001" disabled={inventoryCount.isPending||inventoryFinish.isPending} value={countDrafts[i.id]??i.quantidadeContada??""} onChange={e=>updateCount(i,e.target.value)} onBlur={e=>saveCount(i,e.target.value)}/><button type="button" className="pv-stock-action" aria-label={`Salvar contagem de ${i.produto?.item?.nome||"produto"}`} title="Salvar contagem" disabled={inventoryCount.isPending||inventoryFinish.isPending||!Object.hasOwn(countDrafts,i.id)||countDrafts[i.id]===""} onMouseDown={e=>e.preventDefault()} onClick={()=>saveCount(i,countDrafts[i.id]??"")}><CheckCircle2 size={17}/></button></div>:(i.quantidadeContada??"—")}</td><td><strong className={num(i.diferenca)<0?"pv-stock-balance--danger":num(i.diferenca)>0?"pv-stock-balance--success":""}>{i.diferenca===null?"—":num(i.diferenca).toLocaleString("pt-BR")}</strong></td></tr>)}</tbody></table>{!inventoryQuery.data?.itens?.length&&<StockEmpty icon={Package} title="Nenhum item para contar"/>}</div>:pendingOrEmpty(inventoryQuery,ClipboardCheck,"Inventário indisponível")}</StockSection></div>
       </Modal>
 
       <Modal open={Boolean(lotItem)} onClose={()=>setLotsItemId(null)} title="Lotes e validade" subtitle={lotItem?.nome} drawer icon={CalendarClock} footer={<button className="pv-stock-secondary" onClick={()=>setLotsItemId(null)}>Fechar</button>}>

@@ -108,3 +108,7 @@
 .pv-stock-form .pv-stock-entry-line.stock-entry-line>*{grid-column:auto;grid-row:auto}
 .modal-layer:has(.pv-stock-form){animation:pv-stock-fade .14s ease-out}
 @keyframes pv-stock-fade{from{opacity:0}to{opacity:1}}
+.pv-stock-count-field{display:flex;gap:6px;align-items:center;min-width:136px}
+.pv-stock-count-field .inventory-count-input{width:86px;min-width:82px}
+.pv-stock-count-field .pv-stock-action{flex:none;color:#087b5b;background:#e7f8f2;border-color:#cbe9de}
+.pv-stock-count-field .pv-stock-action:hover:not(:disabled){background:#d4f0e5}
