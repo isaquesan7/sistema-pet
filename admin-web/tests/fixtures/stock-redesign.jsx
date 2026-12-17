@@ -34,7 +34,7 @@ api.defaults.adapter=async config=>{
   else if(p==="/estoque/ajustes")data={};
   else if(p==="/estoque/fornecedores"){suppliers=[...suppliers,{...body,id:"f2",ativo:true}];data={fornecedor:suppliers.at(-1)};}
   else if(p==="/estoque/fornecedores/f1"){suppliers=suppliers.map(f=>f.id==="f1"?{...f,...body}:f);data={fornecedor:suppliers[0]};}
-  else if(p==="/estoque/inventarios"){detail={id:"inv",descricao:body.descricao,iniciadoEm:createdAt,status:"ABERTO",itens:[{id:"i1",produto:{item:product},lote,saldoSistema:6,quantidadeContada:null,diferenca:null}]};inventories=[{...detail,_count:{itens:1}}];data={inventario:detail};}
+  else if(p==="/estoque/inventarios"){detail={id:"inv",descricao:body.descricao,iniciadoEm:createdAt,status:"ABERTO",itens:[{id:"i1",produto:{item:product},lote:lot,saldoSistema:6,quantidadeContada:null,diferenca:null}]};inventories=[{...detail,_count:{itens:1}}];data={inventario:detail};}
   else if(p==="/estoque/inventarios/inv/itens/i1"){detail={...detail,itens:[{...detail.itens[0],quantidadeContada:body.quantidadeContada,diferenca:body.quantidadeContada-6}]};data={};}
   else if(p==="/estoque/inventarios/inv/concluir"){inventories=inventories.map(i=>({...i,status:"CONCLUIDO"}));data={};}
   else throw Error("Unexpected write "+p);
