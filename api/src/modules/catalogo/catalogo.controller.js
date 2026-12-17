@@ -23,6 +23,12 @@ function erro(error, res, next) {
     UNIDADE_ESTOQUE_EM_USO: [409, "Este produto possui saldo, movimentações ou histórico comercial. Para mudar a unidade, crie outro cadastro e transfira o estoque com conferência."],
     UNIDADE_ESTOQUE_DESATUALIZADA: [409, "A unidade deste produto foi alterada por outro usuário. Recarregue o cadastro."],
   };
+  // The unique constraints also protect concurrent manual/generated codes.
+  if(error.code==="P2002"){
+    const target=String(error.meta?.target||"");
+    if(target.includes("codigoInterno"))return res.status(409).json({success:false,message:mapa.CODIGO_INTERNO_JA_EXISTE[1]});
+    if(target.includes("codigoBarras"))return res.status(409).json({success:false,message:mapa.CODIGO_BARRAS_JA_EXISTE[1]});
+  }
   const resposta = mapa[error.message];
   if (resposta) return res.status(resposta[0]).json({ success: false, message: resposta[1] });
   next(error);
@@ -80,6 +86,13 @@ export async function atualizarCategoria(req, res, next) {
   } catch (error) {
     erro(error, res, next);
   }
+}
+
+export async function listarMarcas(req,res,next){
+  try{
+    const dados=await service.listarMarcas({empresaId:req.empresa.id,organizacaoId:req.organizacao.id});
+    return res.json({success:true,dados});
+  }catch(error){next(error);}
 }
 
 export async function listarItens(req, res, next) {

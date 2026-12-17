@@ -1,7 +1,7 @@
 /* Real form controls remain in the DOM; the visual combobox owns interaction. */
 .pv-select{position:relative;display:block;min-width:0;width:100%;max-width:100%}
 .pv-select--compact{width:auto;min-width:150px;max-width:220px}
-html body #root .pv-select .pv-select-native{position:absolute!important;inset:0 auto auto 0!important;opacity:0!important;pointer-events:none!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;clip-path:inset(50%)!important}
+html body .pv-select .pv-select-native{position:absolute!important;inset:0 auto auto 0!important;opacity:0!important;pointer-events:none!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;clip-path:inset(50%)!important}
 html body #root .pv-select-trigger{width:100%;min-width:0;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border:1px solid #d5dce7;border-radius:9px;background:#fff;color:#19263d;font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer;box-shadow:none;transition:border-color .15s,box-shadow .15s,background .15s}
 html body #root .pv-select-trigger:not(:disabled):hover{border-color:#a5a4d8}
 html body #root .pv-select-trigger:focus-visible,html body #root .pv-select-trigger[aria-expanded=true]{outline:none;border-color:#6558d3;box-shadow:0 0 0 3px #6558d324}

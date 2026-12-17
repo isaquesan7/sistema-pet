@@ -304,6 +304,8 @@ on:
       - "admin-web/tests/fixtures/client-redesign.*"
       - "admin-web/tests/fixtures/pets-redesign.*"
       - "admin-web/tests/fixtures/catalog-redesign.*"
+      - "api/tests/catalogo-identificacao.test.mjs"
+      - "api/tests/catalogo-identificacao.integration.test.mjs"
       - "admin-web/tests/catalog-registration.test.mjs"
       - "admin-web/src/catalog-redesign.css"
       - "admin-web/src/lib/catalogRegistration.js"
@@ -512,6 +514,7 @@ jobs:
           node --test tests/grooming-checklist.test.mjs
           node --test tests/consultorio-operacional.test.mjs
           node --test tests/clientes-cadastro.test.mjs
+          node --test tests/catalogo-identificacao.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
           node --test tests/pointvet-m544-declaracao-manual-ui.contract.test.mjs
           node --test tests/pointvet-manual-checkout-gate.contract.test.mjs
@@ -621,6 +624,12 @@ jobs:
         env:
           NODE_ENV: test
         run: node --import tsx --test tests/pdv-comandas-cnpj.integration.test.mjs
+
+      - name: Verify catalog SKU, brand scope and lot expiry on disposable PostgreSQL
+        working-directory: api
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
