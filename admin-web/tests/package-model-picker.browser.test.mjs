@@ -57,3 +57,6 @@ test("catalog: mobile drawers, pricing and history", {timeout:90000}, t=>runBrow
 
 test("stock: desktop directory, filters, lot details, entry, adjustment, supplier, inventory and cancellation", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",timezone:"America/Sao_Paulo"}));
 test("stock: mobile directory, drawers and multi-field entry without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"stock-redesign",dataset:"stockTest",errorKey:"stockError",timezone:"America/Sao_Paulo",width:390,height:844}));
+
+test("employees: desktop directory, role management, company links, employee edits and isolated journeys", {timeout:90000}, t=>runBrowser(t,{fixture:"employees-redesign",dataset:"employeeTest",errorKey:"employeeError",timezone:"America/Sao_Paulo"}));
+test("employees: mobile drawers, readable weekly schedule and permissions", {timeout:90000}, t=>runBrowser(t,{fixture:"employees-redesign",dataset:"employeeTest",errorKey:"employeeError",timezone:"America/Sao_Paulo",width:390,height:844}));
