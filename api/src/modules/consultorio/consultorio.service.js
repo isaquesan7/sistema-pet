@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { assertClinicalRevision } from "./clinical-record.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 import {periodoAtendimento,fimHorarioClinico,reservarHorarioClinico} from "./consultorio-agenda.js";
@@ -307,12 +308,14 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
 }
 
 export async function buscarAtendimento({ empresaId, organizacaoId, id }) {
-  return validarAtendimento(prisma, { id, empresaId, organizacaoId, include: atendimentoInclude(empresaId) });
+  const atendimento=await validarAtendimento(prisma, { id, empresaId, organizacaoId, include: atendimentoInclude(empresaId) });
+  const pesoAtendimento=await prisma.petPeso.findFirst({where:{petId:atendimento.petId,origem:"CONSULTORIO",observacao:`Atendimento ${id}`},orderBy:[{data:"desc"},{id:"desc"}],select:{peso:true,data:true}});
+  return {...atendimento,pesoAtendimento};
 }
 
 async function atualizarProntuarioNoTx(tx, atual, dados) {
-  exigirAtendimentoNaoCancelado(atual);
-  const { peso, agendadoPara, ...campos } = dados;
+  const { peso, agendadoPara, versaoProntuario, ...campos } = dados;
+  assertClinicalRevision(atual, versaoProntuario);
   const update = {};
   for (const [chave, valor] of Object.entries(campos)) if (valor !== undefined) update[chave] = valor;
   if(agendadoPara !== undefined) {
@@ -323,7 +326,7 @@ async function atualizarProntuarioNoTx(tx, atual, dados) {
     if(inicio)await reservarHorarioClinico(tx,{empresaId:atual.empresaId,inicio,fim,ignorarId:atual.id});
     update.agendadoPara=inicio;update.agendamentoFim=fim;
   }
-  if (Object.keys(update).length) await tx.atendimentoClinico.update({ where: { id:atual.id }, data: update });
+  if (Object.keys(update).length || peso) await tx.atendimentoClinico.update({ where: { id:atual.id }, data: {...update,updatedAt:new Date(Math.max(Date.now(),atual.updatedAt.getTime()+1))} });
   if (peso) await tx.petPeso.create({ data: { petId: atual.petId, peso, origem: "CONSULTORIO", observacao: `Atendimento ${atual.id}` } });
 }
 
@@ -381,7 +384,8 @@ export async function cancelarAtendimento({ empresaId, organizacaoId, id }) {
     if(atendimento.status==="CANCELADO")return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
     // Desistência simples apenas antes de iniciar e sem cobrança/atividade clínica.
     // Não apagar uma consulta executada, consumir/repor estoque ou estornar dinheiro.
-    if(atendimento.status!=="AGUARDANDO"||atendimento.comandaId)throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
+    if(atendimento.status!=="AGUARDANDO"||atendimento.comandaId||atendimento.registroClinico?.children?.length)throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
+    if(await tx.arquivoPetRise.count({where:{organizacaoId,empresaId,petId:atendimento.petId,clienteId:atendimento.clienteId,tipo:"CLINICO",status:"ATIVO",AND:[{metadata:{path:["origem"],equals:"ATENDIMENTO_CLINICO"}},{metadata:{path:["atendimentoId"],equals:id}}]}}))throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
     const registros=await tx.atendimentoClinico.findUnique({where:{id},select:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}}});
     if(Object.values(registros._count).some(q=>q>0))throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
     return tx.atendimentoClinico.update({where:{id},data:{status:"CANCELADO",canceladoEm:new Date()},include:atendimentoInclude(empresaId)});
@@ -544,16 +548,15 @@ export async function criarDocumento({ empresaId, organizacaoId, atendimentoId, 
   });
 }
 
-export async function historicoPet({ empresaId, organizacaoId, petId }) {
+export async function historicoPet({ empresaId, organizacaoId, petId, pagina, busca, status, inicio, fim }) {
   const pet = await prisma.pet.findFirst({ where: { id: petId, ativo: true, cliente: { organizacaoId } }, select: { id: true } });
   if (!pet) throw new Error("PET_NAO_ENCONTRADO");
-  return prisma.atendimentoClinico.findMany({
-    where: { empresaId, petId },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-    include: {
-      veterinario: { select: { id: true, nome: true } },
-      _count: { select: { prescricoes: true, vacinas: true, exames: true, procedimentos: true, documentos: true } },
-    },
-  });
+  const where = { empresaId, petId, empresa:{organizacaoId}, ...(status?{status}:{}), AND:[periodoAtendimento(inicio,fim),...(busca?[{OR:[{queixaPrincipal:{contains:busca,mode:"insensitive"}},{diagnostico:{contains:busca,mode:"insensitive"}},{veterinario:{nome:{contains:busca,mode:"insensitive"}}}]}]:[])] };
+  const page = Math.min(Math.max(Number.isSafeInteger(pagina)?pagina:1,1),100000);
+  const query = {where,orderBy:[{createdAt:"desc"},{id:"desc"}],take:pagina===undefined?50:15,...(pagina===undefined?{}:{skip:(page-1)*15}),
+     select:{id:true,petId:true,createdAt:true,agendadoPara:true,status:true,queixaPrincipal:true,diagnostico:true,veterinario:{select:{id:true,nome:true}},_count:{select:{prescricoes:true,vacinas:true,exames:true,procedimentos:true,documentos:true}}}};
+  // Keep the old API response shape and fields for existing pet-hub clients.
+  if(pagina===undefined)return prisma.atendimentoClinico.findMany({where,orderBy:{createdAt:"desc"},take:50,include:{veterinario:{select:{id:true,nome:true}},_count:query.select._count}});
+  const [dados,total]=await Promise.all([prisma.atendimentoClinico.findMany(query),prisma.atendimentoClinico.count({where})]);
+  return {dados,total,pagina:page,limite:15};
 }

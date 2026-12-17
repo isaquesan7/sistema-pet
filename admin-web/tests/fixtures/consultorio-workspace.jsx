@@ -1,0 +1,67 @@
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {MemoryRouter,Routes,Route} from "react-router-dom";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import ConsultorioPage from "../../src/pages/ConsultorioPage.jsx";
+import {AuthProvider} from "../../src/context/AuthContext.jsx";
+import api from "../../src/lib/api.js";
+import {setStoredSession,setSelectedCompanyId} from "../../src/lib/storage.js";
+import "../../src/index.css";
+const company={id:"clinic-ci",organizacaoId:"ci-org",nomeFantasia:"Empresa CI",tipo:"LOJA_CONSULTORIO",permissoes:["consultorio.acessar","consultorio.prontuario"]};
+setStoredSession({accessToken:"synthetic-clinic",usuario:{empresas:[company],organizacoes:[{id:"ci-org"}]}},false);setSelectedCompanyId(company.id);
+const pet={id:"pet-ci",nome:"Paciente CI",especie:{nome:"Canina"},pesos:[]},client={id:"client-ci",nome:"Tutor CI",pets:[pet]};
+const now=new Date().toISOString(),empty={procedimentos:[],vacinas:[],vermifugacoes:[],prescricoes:[],exames:[],documentos:[]};
+let current={...empty,id:"current-ci",pet,cliente:client,status:"AGUARDANDO",createdAt:now,updatedAt:now,anamnese:"Registro legado",queixaPrincipal:"Avaliação"};
+const old={...empty,id:"old-ci",pet,cliente:client,status:"FINALIZADO",createdAt:now,updatedAt:now,anamnese:"Consulta anterior",queixaPrincipal:"Retorno anterior"};
+let writes=[],attachments=[];
+api.defaults.adapter=async config=>{
+ const p=config.url,m=config.method;let data;
+ const base="/consultorio/atendimentos/current-ci";
+ if(m==="get"){
+  if(p==="/clientes")data={dados:[client]};
+  else if(p==="/catalogo/itens")data={dados:[]};
+  else if(p==="/consultorio/resumo")data={dados:{total:1}};
+  else if(p==="/consultorio/atendimentos")data={dados:[current]};
+  else if(p===base)data={atendimento:current};
+  else if(p==="/consultorio/atendimentos/old-ci")data={atendimento:old};
+  else if(p.endsWith("/historico"))data={dados:[old],total:1,pagina:1,limite:15};
+  else if(p===base+"/anexos")data={dados:[...attachments]};
+  else if(p.endsWith("/anexos"))data={dados:[]};
+  else throw Error("unexpected get "+p);
+ }else{
+  const body=config.data?JSON.parse(config.data):{};writes.push({p,m,body});
+  if(p===base+"/iniciar"){current={...current,status:"EM_ATENDIMENTO",updatedAt:new Date().toISOString()};data={atendimento:current};}
+  else if(p===base&&m==="patch"||p===base+"/finalizar"){const {versaoProntuario,peso,...fields}=body;current={...current,...fields,updatedAt:new Date().toISOString(),...(p.endsWith("/finalizar")?{status:"FINALIZADO"}:{})};if(peso)current.pet={...pet,pesos:[{peso,origem:"CONSULTORIO",observacao:"Atendimento current-ci"}]};data={atendimento:current};}
+  else if(p===base+"/anexos/upload"){attachments=[{id:"file-ci",nomeOriginal:body.nomeOriginal,mimeType:body.mimeType,tamanhoBytes:32,createdAt:now}];data={anexo:attachments[0]};}
+  else if(p===base+"/anexos/file-ci"&&m==="delete"){attachments=[];data={success:true};}
+  else if(p==="/consultorio/atendimentos"&&m==="post"){data={atendimento:current};}
+  else throw Error("unexpected write "+p);
+ }
+ return {data,status:200,statusText:"OK",headers:{},config};
+};
+const qc=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
+createRoot(document.getElementById("root")).render(<MemoryRouter initialEntries={["/consultorio"]}><QueryClientProvider client={qc}><AuthProvider><Routes><Route path="/consultorio" element={<ConsultorioPage/>}/><Route path="/consultorio/atendimentos/:atendimentoId/:aba?" element={<ConsultorioPage/>}/></Routes></AuthProvider></QueryClientProvider></MemoryRouter>);
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const until=async(fn,label)=>{for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error("Timeout: "+label+" "+document.body.innerText.slice(0,1500))};
+const button=(label,root=document)=>[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===label);
+const editor=()=>document.querySelector(".pv-clinical-editor-body");
+const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow");
+const fail=e=>{document.documentElement.dataset.clinicTest="fail";document.documentElement.dataset.clinicError=String(e?.stack||e)};
+window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));window.confirm=()=>true;
+async function run(){
+ await until(()=>button("Abrir"),"attendance list");button("Abrir").click();
+ await until(()=>editor()&&button("Iniciar atendimento"),"full page");assert(!document.querySelector('[role="dialog"]'),"attendance remained modal");layout();
+ button("Iniciar atendimento").click();await until(()=>button("Finalizar atendimento")&&!button("Finalizar atendimento").disabled,"start");
+ const el=editor();el.innerHTML="<p>Teste <strong>clínico</strong></p>";el.dispatchEvent(new Event("input",{bubbles:true}));
+ await until(()=>writes.some(w=>w.m==="patch"&&w.body.registroClinico),"autosave");
+ await until(()=>document.body.textContent.includes("Alterações salvas"),"save confirmed");
+ const saved=writes.find(w=>w.m==="patch");assert(saved.body.registroClinico.children[0].c[1].t==="strong","format lost");assert(!("anamnese" in saved.body),"overwrites legacy note");
+ const weight=document.querySelector(".clinic-vitals-grid input[type=number]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(weight,"4.25");weight.dispatchEvent(new Event("input",{bubbles:true}));
+ await until(()=>writes.some(w=>w.body.peso===4.25),"weight saved");await until(()=>document.body.textContent.includes("Alterações salvas"),"weight confirmed");
+ editor().innerHTML="<p>Segundo registro</p>";editor().dispatchEvent(new Event("input",{bubbles:true}));await until(()=>writes.filter(w=>w.m==="patch").length===3,"second autosave");await until(()=>document.body.textContent.includes("Alterações salvas"),"second confirmed");assert(!("peso" in writes.at(-1).body),"duplicate weight");
+ const input=document.querySelector('[aria-label="Selecionar anexos clínicos"]');const dt=new DataTransfer();dt.items.add(new File(["%PDF-1.4 synthetic"],"laudo.pdf",{type:"application/pdf"}));input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));
+ await until(()=>button("Abrir")&&document.body.textContent.includes("laudo.pdf"),"attachment listed");document.querySelector('[aria-label="Remover laudo.pdf"]').click();await until(()=>!document.body.textContent.includes("laudo.pdf"),"attachment removed");
+ button("Histórico").click();await until(()=>button("Consultar"),"history");button("Consultar").click();await until(()=>document.querySelector(".pv-clinical-history-detail textarea")&&[...document.querySelectorAll(".pv-clinical-history-detail textarea")].some(t=>t.value==="Consulta anterior"),"old record");assert(editor().getAttribute("contenteditable")==="false","history editable");layout();
+ button("Prontuário").click();await until(()=>editor()?.textContent.includes("Segundo registro"),"draft retained");button("Finalizar atendimento").click();await until(()=>editor()?.getAttribute("contenteditable")==="false","final record locked");assert(!button("Salvar prontuário"),"closed record save button");layout();
+ document.documentElement.dataset.clinicTest="pass";
+}run().catch(fail);

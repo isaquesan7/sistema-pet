@@ -5,7 +5,7 @@ import * as service from "./seguranca.service.js";
 function fail(error, res, next) {
   const map = {
     CLIENTE_NAO_ENCONTRADO: [404, "Cliente não encontrado."], PET_NAO_ENCONTRADO: [404, "Pet não encontrado."],
-    ARQUIVO_NAO_ENCONTRADO: [404, "Arquivo não encontrado."], STORAGE_NAO_CONFIGURADO: [503, "Armazenamento de arquivos não configurado."],
+    ORIGEM_ARQUIVO_INVALIDA: [400, "Origem de arquivo reservada."], ARQUIVO_NAO_ENCONTRADO: [404, "Arquivo não encontrado."], STORAGE_NAO_CONFIGURADO: [503, "Armazenamento de arquivos não configurado."],
     TIPO_ARQUIVO_NAO_PERMITIDO: [400, "Tipo de arquivo não permitido."], ARQUIVO_BASE64_INVALIDO: [400, "Conteúdo do arquivo inválido."],
     ARQUIVO_VAZIO: [400, "O arquivo está vazio."], ARQUIVO_MUITO_GRANDE: [413, "Arquivo maior que o limite permitido."],
   };

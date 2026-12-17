@@ -273,6 +273,12 @@ on:
       - "api/src/modules/pdv/pdv-comanda-vinculo-servico.js"
       - "api/src/modules/consultorio/**"
       - "api/tests/consultorio-operacional.test.mjs"
+      - "api/tests/clinical-record*.test.mjs"
+      - "api/prisma/migrations/20261217223000_clinical_record_editor/**"
+      - "admin-web/src/clinical-workspace.css"
+      - "admin-web/src/components/Clinical*.jsx"
+      - "admin-web/tests/fixtures/consultorio-workspace.*"
+      - "api/src/modules/seguranca/**"
       - "api/tests/clientes-cadastro.test.mjs"
       - "api/src/modules/clientes/clientes.*.js"
       - "admin-web/src/components/Client*.jsx"
@@ -523,7 +529,7 @@ jobs:
           npm ci
           npx prisma validate
           node --test tests/grooming-checklist.test.mjs
-          node --test tests/consultorio-operacional.test.mjs
+          node --test tests/consultorio-operacional.test.mjs tests/clinical-record.test.mjs
           node --test tests/clientes-cadastro.test.mjs
           node --test tests/catalogo-identificacao.test.mjs tests/funcionarios-matricula.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
@@ -640,7 +646,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
@@ -677,7 +683,7 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 28 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 29 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
 

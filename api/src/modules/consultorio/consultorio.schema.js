@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validClinicalRecord } from "./clinical-record.js";
 
 const texto = z.string().trim().optional().nullable();
 const dataHora = z.string().datetime().optional().nullable();
@@ -17,6 +18,8 @@ export const atendimentoSchema = z.object({
 });
 
 export const atendimentoAtualizarSchema = z.object({
+  registroClinico: z.custom(validClinicalRecord, "Registro clínico inválido ou muito extenso.").optional(),
+  versaoProntuario: z.string().datetime({offset:true}).optional(),
   queixaPrincipal: texto,
   anamnese: texto,
   exameFisico: texto,
@@ -107,4 +110,10 @@ export const documentoSchema = z.object({
   conteudo: z.string().trim().min(1, "Conteúdo é obrigatório."),
   arquivoUrl: texto,
   visivelCliente: z.boolean().optional().default(true),
+});
+
+export const anexoClinicoSchema = z.object({
+  nomeOriginal: z.string().trim().min(1).max(180),
+  mimeType: z.enum(["image/jpeg","image/png","image/webp","application/pdf"]),
+  base64: z.string().min(4).max(13981016),
 });

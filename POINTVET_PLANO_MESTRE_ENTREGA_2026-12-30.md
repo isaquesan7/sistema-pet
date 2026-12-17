@@ -217,3 +217,10 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 - Pacotes e Banho e Tosa alinhados aos cabeçalhos, cartões, tipografia e botões do catálogo/estoque/RH.
 - Ponto eletrônico: batidas, fechamento e ajustes com componentes acessíveis e responsivos, modais com rodapé fixo; regras e endpoints preservados.
 - Gate: testes unitários, PostgreSQL descartável, navegadores desktop/mobile, compilação e CI; publicação controlada API + admin, mantendo portal e banco intocados.
+
+### 17/12/2026 — Consultório, etapa 1 (candidata)
+- Ficha clínica em rota própria, parâmetros no topo, editor estruturado com autosave de diferenças e controle otimista de revisão, histórico paginado separado da ficha e anexos privados por atendimento/CNPJ.
+- Migração aditiva `20261217223000_clinical_record_editor`: coluna JSONB opcional; campos anteriores, estoque e comandas preservados. Sem preenchimento retroativo nem exclusão de dados.
+- Prontuário finalizado somente leitura; anexos com links temporários e remoção lógica durante atendimento. Upload PDF/JPG/PNG/WEBP, até 10 MB por arquivo. Sem persistência de conteúdo clínico no navegador.
+- Próximas etapas: receituário/documentos, vacinas e vermífugos vinculados ao catálogo e estoque, exames/procedimentos por categoria, retorno e agenda/portal, adendos auditáveis.
+- Publicação controlada: após CI e autorização explícita da migração, API primeiro, painel depois; portal não precisa ser republicado.
