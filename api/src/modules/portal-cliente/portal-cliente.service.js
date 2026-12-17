@@ -467,6 +467,7 @@ export async function listAppointments({ account }) {
     prisma.atendimentoClinico.findMany({
       where: { clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, agendadoPara: { not: null } },
       orderBy: { agendadoPara: "desc" }, take: 100,
+      omit:{registroClinico:true},
       include: { pet: true, empresa: true, itemAgendado: true },
     }),
     prisma.agendamentoBanhoTosa.findMany({
@@ -487,9 +488,10 @@ export async function cancelAppointment({ account, type, id }) {
       const appointment = await tx.atendimentoClinico.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, origem:"APP" },
         include:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}} });
       if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-      if (appointment.status==="CANCELADO")return appointment;
-      if (appointment.status!=="AGUARDANDO"||appointment.comandaId||Object.values(appointment._count).some(q=>q>0)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
-      return tx.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() } });
+      if (appointment.status==="CANCELADO"){const {registroClinico,...publicAppointment}=appointment;return publicAppointment;}
+      if (appointment.status!=="AGUARDANDO"||appointment.comandaId||appointment.registroClinico?.children?.length||Object.values(appointment._count).some(q=>q>0)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
+      if(await tx.arquivoPetRise.count({where:{organizacaoId:account.organizacaoId,empresaId:appointment.empresaId,clienteId:appointment.clienteId,petId:appointment.petId,tipo:"CLINICO",status:"ATIVO",AND:[{metadata:{path:["origem"],equals:"ATENDIMENTO_CLINICO"}},{metadata:{path:["atendimentoId"],equals:id}}]}}))throw Error("AGENDAMENTO_NAO_CANCELAVEL");
+      return tx.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() },omit:{registroClinico:true} });
     });
   }
   return prisma.$transaction(async tx=>{

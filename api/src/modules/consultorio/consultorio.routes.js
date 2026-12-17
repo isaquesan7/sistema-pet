@@ -36,6 +36,10 @@ router.post("/atendimentos/:id/exames", exigirPermissao("consultorio.exames"), c
 router.patch("/atendimentos/:id/exames/:exameId", exigirPermissao("consultorio.exames"), controller.atualizarExame);
 router.post("/atendimentos/:id/procedimentos", exigirPermissao("consultorio.prontuario"), controller.procedimento);
 router.post("/atendimentos/:id/documentos", exigirPermissao("consultorio.documentos"), controller.documento);
+router.get("/atendimentos/:id/anexos", exigirPermissao("consultorio.acessar"), controller.listarAnexos);
+router.post("/atendimentos/:id/anexos/upload", exigirPermissao("consultorio.prontuario"), controller.uploadAnexo);
+router.get("/atendimentos/:id/anexos/:anexoId/url", exigirPermissao("consultorio.acessar"), controller.urlAnexo);
+router.delete("/atendimentos/:id/anexos/:anexoId", exigirPermissao("consultorio.prontuario"), controller.removerAnexo);
 router.get("/pets/:petId/historico", exigirPermissao("consultorio.acessar"), controller.historicoPet);
 
 export default router;

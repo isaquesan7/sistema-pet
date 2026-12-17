@@ -1,5 +1,6 @@
 import {
   atendimentoSchema,
+  anexoClinicoSchema,
   atendimentoAtualizarSchema,
   prescricaoSchema,
   vacinaSchema,
@@ -10,6 +11,7 @@ import {
   documentoSchema,
 } from "./consultorio.schema.js";
 import * as service from "./consultorio.service.js";
+import * as attachments from "./clinical-attachments.js";
 import { registrarAuditoria } from "../../utils/auditoria.js";
 
 function parse(schema, body, res) {
@@ -52,8 +54,16 @@ function mapError(error, res, next) {
     ATENDIMENTO_NAO_INICIADO: [409,"Inicie o atendimento antes de finalizar."],
     CANCELAMENTO_CLINICO_REQUER_CONFERENCIA: [409,"Este atendimento possui vínculo ou registros clínicos. Confira a comanda e o prontuário antes de cancelar."],
     ATENDIMENTO_ENCERRADO: [409, "Este atendimento já está encerrado e não pode receber esta alteração."],
+    PRONTUARIO_DESATUALIZADO: [409,"O prontuário foi alterado em outra sessão. Confira a versão atual antes de salvar."],
+    ANEXO_NAO_ENCONTRADO: [404,"Anexo clínico não encontrado."],
+    STORAGE_NAO_CONFIGURADO: [503,"Armazenamento de arquivos não configurado."],
+    TIPO_ARQUIVO_NAO_PERMITIDO: [400,"Tipo de arquivo não permitido."],
+    ARQUIVO_BASE64_INVALIDO: [400,"Conteúdo do arquivo inválido."],
+    ARQUIVO_VAZIO: [400,"Arquivo vazio."],
+    ARQUIVO_MUITO_GRANDE: [413,"Arquivo maior que o limite de 10 MB."],
     EXAME_NAO_ENCONTRADO: [404, "Exame não encontrado neste atendimento."],
   };
+  if(String(error?.message||"").startsWith("STORAGE_")&&!mapa[error.message])return res.status(502).json({success:false,message:"Falha no armazenamento de arquivos."});
   const item = mapa[error.message];
   if (item) return res.status(item[0]).json({ success: false, message: item[1] });
   next(error);
@@ -106,7 +116,7 @@ export async function atualizar(req, res, next) {
   try {
     const dados = parse(atendimentoAtualizarSchema, req.body, res); if (!dados) return;
     const atendimento = await service.atualizarAtendimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, id: req.params.id, dados });
-    await auditar(req, "ATUALIZAR_PRONTUARIO", "AtendimentoClinico", atendimento.id, dados);
+    await auditar(req, "ATUALIZAR_PRONTUARIO", "AtendimentoClinico", atendimento.id, {...dados,registroClinico:dados.registroClinico===undefined?undefined:"EDITADO"});
     res.json({ success: true, atendimento });
   } catch (error) { mapError(error, res, next); }
 }
@@ -201,7 +211,23 @@ export async function documento(req, res, next) {
 
 export async function historicoPet(req, res, next) {
   try {
-    const dados = await service.historicoPet({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, petId: req.params.petId });
-    res.json({ success: true, dados });
+    const pagina=req.query.pagina===undefined?undefined:Number(req.query.pagina);
+    const dados = await service.historicoPet({ empresaId:req.empresa.id,organizacaoId:req.organizacao.id,petId:req.params.petId,pagina,busca:typeof req.query.busca==="string"?req.query.busca.trim().slice(0,120):undefined,status:["AGUARDANDO","EM_ATENDIMENTO","FINALIZADO","CANCELADO"].includes(req.query.status)?req.query.status:undefined,inicio:req.query.inicio,fim:req.query.fim });
+    res.json({ success:true,...(Array.isArray(dados)?{dados}:dados) });
   } catch (error) { mapError(error, res, next); }
+}
+
+
+const attachmentContext=req=>({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,atendimentoId:req.params.id});
+export async function listarAnexos(req,res,next){
+ try{res.json({success:true,dados:await attachments.listarAnexosClinicos(attachmentContext(req))});}catch(error){mapError(error,res,next);}
+}
+export async function uploadAnexo(req,res,next){
+ try{const dados=parse(anexoClinicoSchema,req.body,res);if(!dados)return;const anexo=await attachments.uploadAnexoClinico(attachmentContext(req),dados);await auditar(req,"ANEXAR_ARQUIVO_CLINICO","ArquivoPetRise",anexo.id,{atendimentoId:req.params.id});res.status(201).json({success:true,anexo});}catch(error){mapError(error,res,next);}
+}
+export async function urlAnexo(req,res,next){
+ try{const url=await attachments.urlAnexoClinico(attachmentContext(req),req.params.anexoId);res.json({success:true,url,expiraEmSegundos:300});}catch(error){mapError(error,res,next);}
+}
+export async function removerAnexo(req,res,next){
+ try{await attachments.removerAnexoClinico(attachmentContext(req),req.params.anexoId);await auditar(req,"REMOVER_ANEXO_CLINICO","ArquivoPetRise",req.params.anexoId,{atendimentoId:req.params.id});res.json({success:true});}catch(error){mapError(error,res,next);}
 }

@@ -53,6 +53,7 @@ export default function App() {
             <Route path="pdv/unificado/simulacao" element={<Navigate to="/pdv" replace />} />
             <Route path="estoque" element={<StockPage />} />
             <Route path="consultorio" element={<ConsultorioPage />} />
+            <Route path="consultorio/atendimentos/:atendimentoId/:aba?" element={<ConsultorioPage />} />
             <Route path="banho-e-tosa" element={<BanhoTosaPage />} />
             <Route path="pacotes" element={<PackagesPage />} />
             <Route path="funcionarios" element={<EmployeesPage />} />

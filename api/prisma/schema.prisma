@@ -2625,6 +2625,7 @@ model AtendimentoClinico {
   diagnostico     String? @db.Text
   conduta         String? @db.Text
   observacoesInternas String? @db.Text
+  registroClinico Json?
 
   temperatura             Decimal? @db.Decimal(5, 2)
   frequenciaCardiaca      Int?

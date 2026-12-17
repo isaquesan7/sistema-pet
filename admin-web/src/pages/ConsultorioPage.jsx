@@ -1,5 +1,6 @@
 import StyledSelect from "../components/StyledSelect.jsx";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -12,7 +13,7 @@ import {
   Search,
   ShieldCheck,
   Stethoscope,
-  Syringe,
+  Syringe, ArrowLeft, History, PawPrint, UserRound, Clock3, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, Eye, CalendarDays, Wallet,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
 import { formatCurrency, formatDate, formatDateTime } from "../lib/formatters.js";
@@ -23,6 +24,10 @@ import InlineNotice from "../components/InlineNotice.jsx";
 import ServiceCommandSelector,{useServiceCommandOptions} from "../components/ServiceCommandSelector.jsx";
 import QuickTutorPet from "../components/QuickTutorPet.jsx";
 import {getSelectedCompanyId} from "../lib/storage.js";
+import ClinicalRichEditor,{emptyClinicalRecord} from "../components/ClinicalRichEditor.jsx";
+import ClinicalAttachments from "../components/ClinicalAttachments.jsx";
+import "../operations-redesign.css";
+import "../clinical-workspace.css";
 
 const statusLabels = {
   AGUARDANDO: "Aguardando",
@@ -79,6 +84,7 @@ const blankAttendance = {
 };
 
 const blankRecord = {
+  registroClinico: emptyClinicalRecord(),
   queixaPrincipal: "",
   anamnese: "",
   exameFisico: "",
@@ -109,23 +115,44 @@ const blankPrescriptionItem = {
 function normalizeRecord(atendimento) {
   if (!atendimento) return { ...blankRecord };
   return {
+    registroClinico: atendimento.registroClinico || emptyClinicalRecord(),
     queixaPrincipal: atendimento.queixaPrincipal || "",
     anamnese: atendimento.anamnese || "",
     exameFisico: atendimento.exameFisico || "",
     diagnostico: atendimento.diagnostico || "",
     conduta: atendimento.conduta || "",
     observacoesInternas: atendimento.observacoesInternas || "",
-    temperatura: atendimento.temperatura ?? "",
-    frequenciaCardiaca: atendimento.frequenciaCardiaca ?? "",
-    frequenciaRespiratoria: atendimento.frequenciaRespiratoria ?? "",
+    temperatura: atendimento.temperatura == null ? "" : String(atendimento.temperatura),
+    frequenciaCardiaca: atendimento.frequenciaCardiaca == null ? "" : String(atendimento.frequenciaCardiaca),
+    frequenciaRespiratoria: atendimento.frequenciaRespiratoria == null ? "" : String(atendimento.frequenciaRespiratoria),
     hidratacao: atendimento.hidratacao || "",
     mucosas: atendimento.mucosas || "",
-    tpcSegundos: atendimento.tpcSegundos ?? "",
+    tpcSegundos: atendimento.tpcSegundos == null ? "" : String(atendimento.tpcSegundos),
     peso: "",
   };
 }
 
-export default function ConsultorioPage() {
+const tabsClinic = [["prontuario","Prontuário",Stethoscope],["historico","Histórico",History],["prescricoes","Prescrições",Pill],["vacinas","Vacinas",Syringe],["vermifugos","Vermífugos",ShieldCheck],["exames","Exames",FlaskConical],["procedimentos","Procedimentos",HeartPulse],["documentos","Documentos",FileText]];
+export default function ConsultorioPage(){
+ const {selectedCompany,selectedOrganization}=useAuth();
+ const {atendimentoId,aba}=useParams();
+ return <ConsultorioWorkspace key={`${selectedOrganization?.id}:${selectedCompany?.id}:${atendimentoId||"fila"}`} detailId={atendimentoId||null} tab={tabsClinic.some(t=>t[0]===aba)?aba:"prontuario"}/>;
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const numericFields=new Set(["temperatura","frequenciaCardiaca","frequenciaRespiratoria","tpcSegundos","peso"]);
+function diffRecord(current,baseline){
+ const delta={};
+ for(const [key,value] of Object.entries(current)){
+  if(same(value,baseline[key]))continue;
+  if(numericFields.has(key)){
+   if(key==="peso"&&value==="")continue;
+   delta[key]=value===""?null:Number(value);
+  }else delta[key]=key==="registroClinico"?value:value||null;
+ }
+ return delta;
+}
+function ConsultorioWorkspace({detailId,tab}) {
+  const navigate=useNavigate();
   const { hasPermission,selectedCompany,selectedOrganization } = useAuth();
   const companyId=selectedCompany?.id;const orgId=selectedOrganization?.id;
   const queryClient = useQueryClient();
@@ -134,8 +161,9 @@ export default function ConsultorioPage() {
   const [date, setDate] = useState(todayInput());
   const [createOpen, setCreateOpen] = useState(false);
   const [attendanceForm, setAttendanceForm] = useState({ ...blankAttendance });
-  const [detailId, setDetailId] = useState(null);
-  const [tab, setTab] = useState("prontuario");
+  const [pending,setPending]=useState(false),[activeAction,setActiveAction]=useState(null),[attachmentBusy,setAttachmentBusy]=useState(false);
+  const [saveError,setSaveError]=useState(""),[savedAt,setSavedAt]=useState(null);
+  const pendingRef=useRef(false),formRef=useRef({...blankRecord}),baselineRef=useRef({...blankRecord}),versionRef=useRef(null),dirtyRef=useRef(false);
   const [recordForm, setRecordForm] = useState({ ...blankRecord });
   const [recordDirty,setRecordDirty]=useState(false);
   const [error, setError] = useState("");
@@ -144,6 +172,7 @@ export default function ConsultorioPage() {
 
   const clientsQuery = useQuery({
     queryKey: ["clinic-clients",orgId,companyId],
+    enabled: !detailId,
     queryFn: async () => (await api.get("/clientes", { params: { limite: 100 } })).data.dados || [],
   });
 
@@ -154,11 +183,13 @@ export default function ConsultorioPage() {
 
   const summaryQuery = useQuery({
     queryKey: ["clinic-summary",orgId,companyId,range.inicio, range.fim],
+    enabled: !detailId,
     queryFn: async () => (await api.get("/consultorio/resumo", { params: range })).data.dados,
   });
 
   const listQuery = useQuery({
     queryKey: ["clinic-list",orgId,companyId,deferredSearch, status, range.inicio, range.fim],
+    enabled: !detailId,
     queryFn: async () => (await api.get("/consultorio/atendimentos", {
       params: { busca: deferredSearch || undefined, status: status || undefined, ...range },
     })).data.dados || [],
@@ -171,12 +202,22 @@ export default function ConsultorioPage() {
   });
 
   useEffect(()=>{
-    setDetailId(null);setCreateOpen(false);setRecordDirty(false);setRecordForm({...blankRecord});setError("");
-  },[orgId,companyId]);
-  useEffect(() => {
-    if (detailQuery.data?.id===detailId && !recordDirty) setRecordForm(normalizeRecord(detailQuery.data));
-  }, [detailId,detailQuery.data,recordDirty]);
-
+    const data=detailQuery.data;
+    if(!data||data.id!==detailId||dirtyRef.current||pendingRef.current)return;
+    const record=normalizeRecord(data);baselineRef.current=record;formRef.current=record;versionRef.current=data.updatedAt;
+    setRecordForm(record);
+  },[detailId,detailQuery.data]);
+  useEffect(()=>{
+    if(!detailId||(!recordDirty&&!pending&&!attachmentBusy))return;
+    function unload(e){e.preventDefault();e.returnValue="";}
+    function leave(e){const link=e.target.closest?.("a[href]");if(!link||link.target==="_blank"||e.ctrlKey||e.metaKey)return;
+      const url=new URL(link.href,location.href);
+      if(url.origin===location.origin&&url.pathname.startsWith(`/consultorio/atendimentos/${detailId}/`))return;
+      if(!window.confirm("Há operações ou alterações ainda não salvas. Deseja sair desta página?")){e.preventDefault();e.stopPropagation();}
+    }
+    window.addEventListener("beforeunload",unload);document.addEventListener("click",leave,true);
+    return ()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",leave,true);};
+  },[detailId,recordDirty,pending,attachmentBusy]);
   const services = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "SERVICO"), [catalogQuery.data]);
   const products = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "PRODUTO"), [catalogQuery.data]);
   const clients = clientsQuery.data || [];
@@ -212,26 +253,7 @@ export default function ConsultorioPage() {
       await refreshClinic();
       setCreateOpen(false);
       setAttendanceForm({ ...blankAttendance });
-      setRecordDirty(false);
-      setRecordForm(normalizeRecord(atendimento));
-      setDetailId(atendimento.id);
-      setTab("prontuario");
-    },
-    onError: (e) => setError(getApiErrorMessage(e)),
-  });
-
-  const actionMutation = useMutation({
-    retry:false,
-    mutationFn: async ({ action, payload }) => {
-      if(!companyId||getSelectedCompanyId()!==companyId||!detailId)throw Error("Confira o atendimento e o CNPJ selecionado.");
-      setError("");
-      if (action === "save") return (await api.patch(`/consultorio/atendimentos/${detailId}`, payload)).data;
-      return (await api.post(`/consultorio/atendimentos/${detailId}/${action}`, payload||{})).data;
-    },
-    onSuccess: async (data,{action})=>{
-      if(data.atendimento)queryClient.setQueryData(["clinic-detail",orgId,companyId,data.atendimento.id],data.atendimento);
-      if(action==="save"||action==="finalizar"||action==="cancelar"){setRecordForm(normalizeRecord(data.atendimento));setRecordDirty(false);}
-      await refreshClinic();
+      navigate(`/consultorio/atendimentos/${atendimento.id}`);
     },
     onError: (e) => setError(getApiErrorMessage(e)),
   });
@@ -239,6 +261,7 @@ export default function ConsultorioPage() {
   const detail = detailQuery.data;
   const canEdit = hasPermission("consultorio.prontuario");
   const canWriteDetail=detail?.status!=="CANCELADO";
+  const canWriteRecord=Boolean(detail&&canEdit&&!["CANCELADO","FINALIZADO"].includes(detail.status));
   const canPrescribe = canWriteDetail&&hasPermission("consultorio.prescrever");
   const canVaccinate = canWriteDetail&&hasPermission("consultorio.vacinas");
   const canExams = canWriteDetail&&hasPermission("consultorio.exames");
@@ -250,55 +273,107 @@ export default function ConsultorioPage() {
     setCreateOpen(true);
   }
 
-  function openDetail(id) {
-    setError("");
-    setRecordDirty(false);
-    setRecordForm({...blankRecord});
-    setDetailId(id);
-    setTab("prontuario");
+  function openDetail(id){navigate(`/consultorio/atendimentos/${id}`);}
+  function setTab(value){navigate(`/consultorio/atendimentos/${detailId}/${value}`,{replace:true});}
+  function editForm(update){
+    const next=typeof update==="function"?update(formRef.current):update;
+    formRef.current=next;setRecordForm(next);
+    const dirty=Object.keys(diffRecord(next,baselineRef.current)).length>0;
+    dirtyRef.current=dirty;setRecordDirty(dirty);setSaveError("");
   }
-
-  function recordPayload() {
-    const payload = {};
-    for (const [key, value] of Object.entries(recordForm)) {
-      if (["temperatura", "frequenciaCardiaca", "frequenciaRespiratoria", "tpcSegundos", "peso"].includes(key)) {
-        payload[key] = value === "" ? null : Number(value);
-      } else {
-        payload[key] = value || null;
-      }
-    }
-    return payload;
+  // Keep a single request in flight. Save deltas only: a new weight is appended once,
+  // then reset locally while the latest measured weight remains visible.
+  async function perform(action){
+    if(pendingRef.current||!detailId||!companyId||getSelectedCompanyId()!==companyId)return false;
+    if(action==="save"&&!canWriteRecord)return false;
+    const snapshot={...formRef.current};
+    const delta=diffRecord(snapshot,baselineRef.current);
+    if(action==="save"&&!Object.keys(delta).length)return true;
+    pendingRef.current=true;setPending(true);setActiveAction(action);setSaveError("");setError("");
+    try{
+      const path=`/consultorio/atendimentos/${detailId}`;
+      const payload={...delta,...(versionRef.current?{versaoProntuario:versionRef.current}:{})};
+      let response;
+      if(action==="save")response=await api.patch(path,payload);
+      else if(action==="finalizar")response=await api.post(path+"/finalizar",payload);
+      else response=await api.post(path+"/"+action,{});
+      const updated=response.data.atendimento;
+      if(!updated||updated.id!==detailId)throw Error("Não foi possível confirmar a gravação do prontuário.");
+      const normalized=normalizeRecord(updated);
+      const current=formRef.current;
+      const next={...normalized};
+      // Changes typed during saving remain in memory and are saved in the next cycle.
+      for(const key of Object.keys(current))if(!same(current[key],snapshot[key]))next[key]=current[key];
+      baselineRef.current=normalized;formRef.current=next;versionRef.current=updated.updatedAt;
+      const dirty=Object.keys(diffRecord(next,normalized)).length>0;
+      dirtyRef.current=dirty;setRecordDirty(dirty);setRecordForm(next);setSavedAt(new Date());queryClient.setQueryData(["clinic-detail",orgId,companyId,detailId],updated);
+      // Avoid a refetch/reset cycle on every keystroke; update relevant lists on saves.
+      void queryClient.invalidateQueries({queryKey:["clinic-pet-history"]});
+      void queryClient.invalidateQueries({queryKey:["clinic-list"]});
+      if(action!=="save"){await refreshClinic();}
+      else if(Object.hasOwn(delta,"peso"))void queryClient.invalidateQueries({queryKey:["pets"]});
+      return true;
+    }catch(e){const message=getApiErrorMessage(e);if(action==="save"||action==="finalizar")setSaveError(message);else setError(message);return false;}
+    finally{pendingRef.current=false;setPending(false);setActiveAction(null);}
   }
-
-  function saveRecord(){actionMutation.mutate({action:"save",payload:recordPayload()});}
+  useEffect(()=>{
+    if(!canWriteRecord||!recordDirty||pending||saveError||attachmentBusy)return;
+    const timer=setTimeout(()=>{void perform("save");},1800);
+    return ()=>clearTimeout(timer);
+  },[recordForm,recordDirty,canWriteRecord,pending,saveError,attachmentBusy]);
+  async function startRecord(){if(dirtyRef.current&&!(await perform("save")))return;await perform("iniciar");}
   function finishRecord(){
-    if(!window.confirm("Finalizar o atendimento? As alterações do prontuário serão salvas e o recebimento permanece no PDV."))return;
-    actionMutation.mutate({action:"finalizar",payload:recordDirty?recordPayload():{}});
+    if(pending||attachmentBusy)return;
+    if(!window.confirm("Finalizar o atendimento? As alterações do prontuário serão salvas, o registro ficará somente para leitura e o recebimento permanece no PDV."))return;
+    void perform("finalizar");
   }
   function closeDetail(){
-    if(actionMutation.isPending)return;
-    if(recordDirty&&!window.confirm("Há alterações não salvas no prontuário. Deseja sair sem salvá-las?"))return;
-    setRecordDirty(false);setDetailId(null);
+    if(pending||attachmentBusy)return;
+    if(dirtyRef.current&&!window.confirm("Há alterações não salvas no prontuário. Deseja sair sem salvá-las?"))return;
+    navigate("/consultorio");
   }
-
+  if(detailId)return <div className="page-stack clinic-page pv-clinical-workspace pv-operation-page">
+    <div className="pv-clinical-topbar"><button type="button" className="secondary-button" disabled={pending||attachmentBusy} onClick={closeDetail}><ArrowLeft size={17}/> Voltar ao consultório</button><span className="pv-clinical-company">{selectedCompany?.nomeFantasia||""}</span></div>
+    {detailQuery.isLoading?<div className="panel loading-state">Carregando atendimento...</div>:detailQuery.isError||!detail?<section className="panel empty-state"><AlertCircle size={30}/><strong>Não foi possível abrir o atendimento</strong><p>{getApiErrorMessage(detailQuery.error,"Confira o CNPJ e o atendimento selecionado.")}</p><button className="secondary-button" onClick={()=>detailQuery.refetch()}>Tentar novamente</button></section>:<>
+    <section className="pv-clinical-hero"><div className="pv-clinical-patient"><span className="pv-clinical-avatar"><PawPrint size={29}/></span><div><span className="pv-clinical-kicker">Atendimento clínico</span><h1>{detail.pet?.nome||"Paciente"}</h1><p>{[detail.pet?.especie?.nome,detail.pet?.raca?.nome,detail.pet?.sexo].filter(Boolean).join(" · ")||"Identificação do paciente"} <span>· Tutor: {detail.cliente?.nome}</span></p></div></div><span className={`badge pv-clinical-status ${statusBadge[detail.status]||"badge--muted"}`}>{statusLabels[detail.status]||detail.status}</span><div className="pv-clinical-meta">
+     <div><UserRound size={19}/><span><small>Veterinário responsável</small><strong>{detail.veterinario?.nome||"Não definido"}</strong></span></div>
+     <div><Wallet size={19}/><span><small>Comanda</small><strong>{detail.comanda?`#${detail.comanda.numero} · ${detail.comanda.status}`:"Ainda não aberta"}</strong></span></div>
+     <div><Clock3 size={19}/><span><small>Entrada</small><strong>{formatDateTime(detail.agendadoPara||detail.createdAt)}</strong></span></div>
+    </div></section>
+    {detail.itemAgendado&&<InlineNotice tone="info">Serviço agendado: {detail.itemAgendado.nome}. {detail.status==="AGUARDANDO"?"O serviço será lançado ao iniciar, se ainda não registrado.":"Confira os procedimentos e a comanda."}</InlineNotice>}
+    {error&&<InlineNotice tone="error">{error}</InlineNotice>}
+    {saveError&&<InlineNotice tone="error">Alterações não confirmadas: {saveError} O texto permanece nesta página. <button type="button" className="secondary-button" disabled={pending||!canWriteRecord} onClick={()=>perform("save")}>Tentar salvar novamente</button></InlineNotice>}
+    <nav className="pv-clinical-tabs" aria-label="Áreas do atendimento">{tabsClinic.map(([id,label,Icon])=><button key={id} type="button" aria-current={tab===id?"page":undefined} aria-pressed={tab===id} className={tab===id?"is-active":""} disabled={attachmentBusy||Boolean(activeAction&&activeAction!=="save")} onClick={()=>setTab(id)}><Icon size={17}/>{label}</button>)}</nav>
+    <section className="pv-clinical-content">
+      {tab==="prontuario"&&<><ProntuarioTab form={recordForm} setForm={editForm} detail={detail} readOnly={!canWriteRecord||Boolean(activeAction&&activeAction!=="save")}/><ClinicalAttachments key={detail.id} detail={detail} orgId={orgId} companyId={companyId} canEdit={canWriteRecord&&!pending} onBusy={setAttachmentBusy}/></>}
+      {tab==="historico"&&<PetClinicalHistory petId={detail.pet?.id} currentId={detail.id}/>}
+      {tab==="prescricoes"&&<PrescricoesTab detail={detail} products={products} canEdit={canPrescribe} refresh={refreshClinic}/>}
+      {tab==="vacinas"&&<VacinasTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
+      {tab==="vermifugos"&&<VermifugosTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
+      {tab==="exames"&&<ExamesTab detail={detail} services={services} canEdit={canExams} refresh={refreshClinic}/>}
+      {tab==="procedimentos"&&<ProcedimentosTab detail={detail} items={catalogQuery.data||[]} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic}/>}
+      {tab==="documentos"&&<DocumentosTab detail={detail} canEdit={canDocuments} refresh={refreshClinic}/>}
+    </section>
+    <footer className="pv-clinical-footer"><div className="pv-clinical-save-status" role="status">{pending?<><Clock3 size={17}/> Salvando...</>:saveError?<><AlertCircle size={17}/> Alterações não salvas</>:recordDirty?<><Clock3 size={17}/> Rascunho pendente</>:<><CheckCircle2 size={17}/> {savedAt?"Alterações salvas":detail.status==="FINALIZADO"?"Prontuário finalizado":"Prontuário atualizado"}</>}</div><div className="pv-clinical-footer-actions"><DetailFooter detail={detail} canEdit={canEdit} pending={pending||attachmentBusy} onStart={startRecord} onFinish={finishRecord} onSave={()=>perform("save")} onCancel={()=>{if(window.confirm("Cancelar este agendamento sem cobrança?"))void perform("cancelar");}}/></div></footer>
+    </>}
+  </div>;
   return (
-    <div className="page-stack clinic-page">
-      <section className="page-heading">
-        <div>
-          <span className="page-kicker">Módulo clínico</span>
+    <div className="page-stack clinic-page pv-operation-page pv-clinical-list">
+      <section className="page-heading pv-operation-hero">
+        <div className="pv-care-title"><span className="pv-care-title-icon"><Stethoscope size={27}/></span><div>
           <h1>Consultório veterinário</h1>
           <p>Fila, prontuário, prescrições, vacinas, exames, documentos e lançamentos em comanda.</p>
-        </div>
+        </div></div>
         <button className="primary-button" type="button" onClick={openCreate} disabled={!canEdit}>
           <Plus size={17} /> Novo atendimento
         </button>
       </section>
 
       <section className="clinic-summary-grid">
-        <Summary icon={ClipboardList} label="Aguardando" value={summaryQuery.data?.aguardando || 0} />
-        <Summary icon={Stethoscope} label="Em atendimento" value={summaryQuery.data?.emAtendimento || 0} />
-        <Summary icon={ShieldCheck} label="Finalizados hoje" value={summaryQuery.data?.finalizados || 0} />
-        <Summary icon={Activity} label="Total hoje" value={summaryQuery.data?.total || 0} />
+        <Summary icon={ClipboardList} label="Aguardando" value={summaryQuery.isLoading||summaryQuery.isError?"—":summaryQuery.data?.aguardando??0} />
+        <Summary icon={Stethoscope} label="Em atendimento" value={summaryQuery.isLoading||summaryQuery.isError?"—":summaryQuery.data?.emAtendimento??0} />
+        <Summary icon={ShieldCheck} label="Finalizados hoje" value={summaryQuery.isLoading||summaryQuery.isError?"—":summaryQuery.data?.finalizados??0} />
+        <Summary icon={Activity} label="Total hoje" value={summaryQuery.isLoading||summaryQuery.isError?"—":summaryQuery.data?.total??0} />
       </section>
 
       <section className="panel table-panel">
@@ -353,37 +428,6 @@ export default function ConsultorioPage() {
         <label className="check-card check-card--compact"><input type="checkbox" checked={attendanceForm.lancarComanda} onChange={(e) => setAttendanceForm((f) => ({ ...f, lancarComanda: e.target.checked }))}/><span><strong>Lançar consulta na comanda</strong><small>O PDV fará o recebimento posteriormente pelo CNPJ atual.</small></span></label>
       </Modal>
 
-      <Modal open={Boolean(detailId)} onClose={closeDetail} title={detail ? `${detail.pet?.nome} · ${detail.cliente?.nome}` : "Prontuário"} subtitle={detail ? `${statusLabels[detail.status]} · ${formatDateTime(detail.createdAt)}` : "Carregando..."} size="lg" footer={detail ? <DetailFooter detail={detail} canEdit={canEdit} pending={actionMutation.isPending} onStart={() => actionMutation.mutate({ action: "iniciar" })} onFinish={finishRecord} onSave={saveRecord}
-        onCancel={()=>{if(window.confirm(recordDirty?"Cancelar o agendamento e descartar as alterações não salvas?":"Cancelar este agendamento sem cobrança?"))actionMutation.mutate({action:"cancelar"});}} /> : null}>
-        {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
-        {detailQuery.isLoading ? <div className="loading-state">Carregando prontuário...</div> : detail ? <>
-          <div className="clinic-patient-banner">
-            <div><strong>{detail.pet?.nome}</strong><span>{detail.pet?.especie?.nome || "—"}{detail.pet?.raca?.nome ? ` · ${detail.pet.raca.nome}` : ""} · Tutor: {detail.cliente?.nome}</span></div>
-            <div><span>Comanda</span><strong>{detail.comanda ? `#${detail.comanda.numero} · ${detail.comanda.status}` : "Ainda não aberta"}</strong></div>
-            <div><span>Veterinário</span><strong>{detail.veterinario?.nome || "Não definido"}</strong></div>
-          </div>
-          {detail.itemAgendado&&<InlineNotice tone="info">Serviço agendado: {detail.itemAgendado.nome}. {detail.status==="AGUARDANDO"?"Ao iniciar, o serviço será vinculado à comanda, se ainda não registrado.":"Consulte os procedimentos e a comanda para conferir a cobrança."}</InlineNotice>}
-          {recordDirty&&<InlineNotice tone="warning">Prontuário com alterações não salvas.</InlineNotice>}
-          <div className="clinic-tabs">
-            {[
-              ["prontuario", "Prontuário", Stethoscope],
-              ["prescricoes", "Prescrições", Pill],
-              ["vacinas", "Vacinas", Syringe],
-              ["vermifugos", "Vermífugos", ShieldCheck],
-              ["exames", "Exames", FlaskConical],
-              ["procedimentos", "Procedimentos", HeartPulse],
-              ["documentos", "Documentos", FileText],
-            ].map(([id, label, Icon]) => <button key={id} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}><Icon size={14}/>{label}</button>)}
-          </div>
-          {tab === "prontuario" ? <ProntuarioTab form={recordForm} setForm={update=>{setRecordDirty(true);setRecordForm(update);}} detail={detail} readOnly={!canEdit||!canWriteDetail||actionMutation.isPending} /> : null}
-          {tab === "prescricoes" ? <PrescricoesTab detail={detail} products={products} canEdit={canPrescribe} refresh={refreshClinic} /> : null}
-          {tab === "vacinas" ? <VacinasTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic} /> : null}
-          {tab === "vermifugos" ? <VermifugosTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic} /> : null}
-          {tab === "exames" ? <ExamesTab detail={detail} services={services} canEdit={canExams} refresh={refreshClinic} /> : null}
-          {tab === "procedimentos" ? <ProcedimentosTab detail={detail} items={catalogQuery.data || []} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic} /> : null}
-          {tab === "documentos" ? <DocumentosTab detail={detail} canEdit={canDocuments} refresh={refreshClinic} /> : null}
-        </> : null}
-      </Modal>
     </div>
   );
 }
@@ -394,27 +438,33 @@ function Summary({ icon: Icon, label, value }) {
 
 function DetailFooter({ detail, canEdit, pending, onStart, onFinish, onSave,onCancel }) {
   return <>
-    {detail.status === "AGUARDANDO" && canEdit && !detail.comandaId && !["procedimentos","vacinas","vermifugacoes","prescricoes","exames","documentos"].some(k=>detail[k]?.length) ? <button className="secondary-button" disabled={pending} onClick={onCancel}>Cancelar agendamento</button> : null}
+    {detail.status === "AGUARDANDO" && canEdit && !detail.comandaId && !detail.registroClinico?.children?.length && !["procedimentos","vacinas","vermifugacoes","prescricoes","exames","documentos"].some(k=>detail[k]?.length) ? <button className="secondary-button" disabled={pending} onClick={onCancel}>Cancelar agendamento</button> : null}
     {detail.status === "AGUARDANDO" && canEdit ? <button className="secondary-button" disabled={pending} onClick={onStart}>Iniciar atendimento</button> : null}
     {detail.status === "EM_ATENDIMENTO" && canEdit ? <button className="secondary-button" disabled={pending} onClick={onFinish}>Finalizar atendimento</button> : null}
-    {canEdit && !["CANCELADO"].includes(detail.status) ? <button className="primary-button" disabled={pending} onClick={onSave}>{pending ? "Salvando..." : "Salvar prontuário"}</button> : null}
+    {canEdit && !["CANCELADO","FINALIZADO"].includes(detail.status) ? <button className="primary-button" disabled={pending} onClick={onSave}>{pending ? "Salvando..." : "Salvar prontuário"}</button> : null}
   </>;
 }
 
 function ProntuarioTab({ form, setForm, detail,readOnly }) {
   const field = (name, value) => setForm((f) => ({ ...f, [name]: value }));
-  return <div className="clinic-tab-content">
+  const measured=detail.pesoAtendimento||detail.pet?.pesos?.find(p=>p.origem==="CONSULTORIO"&&p.observacao===`Atendimento ${detail.id}`);
+  return <div className="clinic-tab-content pv-clinical-prontuario">
+    <section className="pv-clinical-section"><header><span className="pv-clinical-section-icon" data-tone="green"><Activity size={22}/></span><div><h2>Parâmetros clínicos</h2><p>Sinais vitais e medidas do paciente.</p></div></header>
     <fieldset disabled={readOnly} style={{border:0,padding:0,margin:0,minWidth:0,display:"grid",gap:13}}>
     <div className="clinic-vitals-grid">
-      <FormField label="Peso (kg)"><input className="form-control" type="number" step="0.01" value={form.peso} onChange={(e) => field("peso", e.target.value)}/></FormField>
+      <FormField label="Peso (kg)"><input className="form-control" type="number" step="0.01" value={form.peso} placeholder={measured?.peso?String(measured.peso):"—"} onChange={(e) => field("peso", e.target.value)}/></FormField>
       <FormField label="Temperatura °C"><input className="form-control" type="number" step="0.1" value={form.temperatura} onChange={(e) => field("temperatura", e.target.value)}/></FormField>
       <FormField label="FC (bpm)"><input className="form-control" type="number" value={form.frequenciaCardiaca} onChange={(e) => field("frequenciaCardiaca", e.target.value)}/></FormField>
       <FormField label="FR (mpm)"><input className="form-control" type="number" value={form.frequenciaRespiratoria} onChange={(e) => field("frequenciaRespiratoria", e.target.value)}/></FormField>
       <FormField label="TPC (s)"><input className="form-control" type="number" step="0.1" value={form.tpcSegundos} onChange={(e) => field("tpcSegundos", e.target.value)}/></FormField>
       <FormField label="Hidratação"><input className="form-control" value={form.hidratacao} onChange={(e) => field("hidratacao", e.target.value)}/></FormField>
       <FormField label="Mucosas"><input className="form-control" value={form.mucosas} onChange={(e) => field("mucosas", e.target.value)}/></FormField>
-      <div className="clinic-last-weight"><span>Último peso</span><strong>{detail.pet?.pesos?.[0]?.peso ? `${detail.pet.pesos[0].peso} kg` : "—"}</strong></div>
+      <div className="clinic-last-weight"><span>Peso neste atendimento</span><strong>{measured?.peso ? `${measured.peso} kg` : "—"}</strong></div>
     </div>
+    </fieldset></section>
+    <section className="pv-clinical-section"><header><span className="pv-clinical-section-icon"><ClipboardList size={22}/></span><div><h2>Registro clínico</h2><p>Escreva a avaliação e evolução do atendimento.</p></div></header>
+      <ClinicalRichEditor value={form.registroClinico} onChange={value=>field("registroClinico",value)} readOnly={readOnly}/>
+      <details className="pv-clinical-legacy" open={readOnly&&["queixaPrincipal","anamnese","exameFisico","diagnostico","conduta","observacoesInternas"].some(k=>form[k])?true:undefined}><summary>Campos clínicos estruturados {["queixaPrincipal","anamnese","exameFisico","diagnostico","conduta","observacoesInternas"].some(k=>form[k])?"· registros existentes":""}</summary><fieldset disabled={readOnly} style={{border:0,padding:0,margin:0,minWidth:0}}>
     <div className="form-grid form-grid--2 clinic-record-grid">
       <FormField label="Queixa principal"><textarea className="form-control" rows="4" value={form.queixaPrincipal} onChange={(e) => field("queixaPrincipal", e.target.value)}/></FormField>
       <FormField label="Anamnese"><textarea className="form-control" rows="4" value={form.anamnese} onChange={(e) => field("anamnese", e.target.value)}/></FormField>
@@ -423,23 +473,24 @@ function ProntuarioTab({ form, setForm, detail,readOnly }) {
       <FormField label="Conduta"><textarea className="form-control" rows="5" value={form.conduta} onChange={(e) => field("conduta", e.target.value)}/></FormField>
       <FormField label="Observações internas"><textarea className="form-control" rows="5" value={form.observacoesInternas} onChange={(e) => field("observacoesInternas", e.target.value)}/></FormField>
     </div>
-    </fieldset>
-    <PetClinicalHistory petId={detail.pet?.id} currentId={detail.id} />
+    </fieldset></details></section>
   </div>;
 }
 
-function PetClinicalHistory({ petId, currentId }) {
-  const {selectedCompany,selectedOrganization}=useAuth();
-  const query = useQuery({
-    queryKey: ["clinic-pet-history",selectedOrganization?.id,selectedCompany?.id,petId],
-    enabled: Boolean(petId),
-    queryFn: async () => (await api.get(`/consultorio/pets/${petId}/historico`)).data.dados || [],
-  });
-  const rows = (query.data || []).filter((item) => item.id !== currentId);
-  return <section className="clinic-pet-history">
-    <div className="clinic-editor-title"><strong>Histórico clínico do pet</strong><span>Últimos atendimentos realizados por este CNPJ.</span></div>
-    {query.isLoading ? <div className="mini-empty">Carregando histórico...</div> : !rows.length ? <div className="mini-empty">Nenhum atendimento anterior neste CNPJ.</div> : <div className="clinic-history-list">{rows.slice(0, 8).map((item) => <article className="clinic-history-card" key={item.id}><header><strong>{formatDateTime(item.createdAt)} · {statusLabels[item.status] || item.status}</strong><span>{item.veterinario?.nome || "—"}</span></header><div className="clinic-history-line"><b>{item.queixaPrincipal || "Sem queixa registrada"}</b><span>{item.diagnostico || "Sem diagnóstico registrado"}</span></div></article>)}</div>}
-  </section>;
+function PetClinicalHistory({petId,currentId}){
+ const {selectedCompany,selectedOrganization}=useAuth();
+ const [page,setPage]=useState(1),[search,setSearch]=useState(""),[filter,setFilter]=useState(""),[date,setDate]=useState(""),[selected,setSelected]=useState(null);
+ const deferred=useDeferredValue(search);
+ const query=useQuery({queryKey:["clinic-pet-history",selectedOrganization?.id,selectedCompany?.id,petId,page,deferred,filter,date],enabled:Boolean(petId),queryFn:async()=>(await api.get(`/consultorio/pets/${petId}/historico`,{params:{pagina:page,busca:deferred||undefined,status:filter||undefined,...(date?dayRange(date):{})}})).data});
+ const rows=(query.data?.dados||[]).filter(i=>i.id!==currentId);
+ const details=useQuery({queryKey:["clinic-history-detail",selectedOrganization?.id,selectedCompany?.id,selected],enabled:Boolean(selected),queryFn:async()=>(await api.get(`/consultorio/atendimentos/${selected}`)).data.atendimento});
+ return <section className="pv-clinical-section pv-clinical-history"><header><span className="pv-clinical-section-icon"><History size={22}/></span><div><h2>Histórico clínico</h2><p>Atendimentos do paciente neste CNPJ.</p></div></header>
+ <div className="pv-clinical-history-filter"><label className="search-box"><Search size={18}/><input aria-label="Buscar histórico" placeholder="Queixa, diagnóstico ou veterinário" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);setSelected(null);}}/></label><StyledSelect aria-label="Situação do histórico" value={filter} onChange={e=>{setFilter(e.target.value);setPage(1);setSelected(null);}}><option value="">Todas as situações</option>{Object.entries(statusLabels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</StyledSelect><label className="pv-clinical-date"><CalendarDays size={16}/><input type="date" aria-label="Data do histórico" value={date} onChange={e=>{setDate(e.target.value);setPage(1);setSelected(null);}}/></label></div>
+ {query.isLoading?<div className="loading-state">Carregando histórico...</div>:query.isError?<InlineNotice tone="error">Não foi possível consultar o histórico. <button className="secondary-button" onClick={()=>query.refetch()}>Tentar novamente</button></InlineNotice>:!rows.length?<div className="empty-state"><History size={28}/><strong>Nenhum atendimento anterior nesta página</strong><p>Altere os filtros ou consulte as outras páginas.</p></div>:<div className="pv-clinical-timeline">{rows.map(item=><article key={item.id}><span className="pv-clinical-section-icon"><Stethoscope size={20}/></span><div className="pv-clinical-timeline-text"><strong>{formatDateTime(item.agendadoPara||item.createdAt)}</strong><small>{item.veterinario?.nome||"Veterinário não definido"}</small><p>{item.queixaPrincipal||"Sem queixa registrada"}</p>{item.diagnostico&&<p>{item.diagnostico}</p>}<div className="pv-clinical-history-counts">{[["prescricoes","receitas"],["vacinas","vacinas"],["exames","exames"],["procedimentos","procedimentos"],["documentos","documentos"]].filter(([key])=>item._count?.[key]).map(([key,label])=><span key={key}>{item._count[key]} {label}</span>)}</div></div><span className={`badge ${statusBadge[item.status]}`}>{statusLabels[item.status]}</span><button type="button" className="secondary-button" onClick={()=>setSelected(selected===item.id?null:item.id)}><Eye size={16}/>{selected===item.id?"Ocultar":"Consultar"}</button>
+ {selected===item.id&&<div className="pv-clinical-history-detail">{details.isLoading?<p>Carregando prontuário...</p>:details.isError?<InlineNotice tone="error">Não foi possível carregar o registro.</InlineNotice>:details.data?.pet?.id===petId?<><ProntuarioTab form={normalizeRecord(details.data)} setForm={()=>{}} detail={details.data} readOnly/><ClinicalAttachments detail={details.data} orgId={selectedOrganization?.id} companyId={selectedCompany?.id} canEdit={false}/><Link className="secondary-button" target="_blank" rel="noopener noreferrer" to={`/consultorio/atendimentos/${item.id}`}>Abrir ficha completa em outra aba</Link></>:null}</div>}
+ </article>)}</div>}
+ {query.data&&<div className="pv-clinical-pagination"><span>Página {page} de {Math.max(1,Math.ceil(query.data.total/query.data.limite))}</span><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setSelected(null);}}><ChevronLeft size={16}/> Anterior</button><button className="secondary-button" disabled={page*query.data.limite>=query.data.total} onClick={()=>{setPage(p=>p+1);setSelected(null);}}>Próxima <ChevronRight size={16}/></button></div>}
+ </section>;
 }
 
 function PrescricoesTab({ detail, products, canEdit, refresh }) {
