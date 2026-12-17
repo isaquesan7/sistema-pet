@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import {codigoEfetivo,consolidarMarcas} from "./catalogo-identificacao.js";
 import {protegerUnidadeEstoque} from "./catalogo-unidade.service.js";
 
 function arredondar(valor, casas = 2) {
@@ -183,6 +184,16 @@ export async function atualizarCategoria(organizacaoId, id, dados) {
   });
 }
 
+// Reuse the existing persisted brand field; do not invent a separate catalogue
+// or expose brands from another company. New names become choices on item save.
+export async function listarMarcas({empresaId,organizacaoId}) {
+  const rows=await prisma.produto.findMany({
+    where:{marca:{not:null},item:{empresaId,empresa:{organizacaoId}}},
+    select:{marca:true},distinct:["marca"],orderBy:{marca:"asc"},
+  });
+  return consolidarMarcas(rows);
+}
+
 export async function listarItens({ empresaId, organizacaoId, tipo, busca, ativo }) {
   return prisma.itemCatalogo.findMany({
     where: {
@@ -235,9 +246,10 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
     tipo: dados.tipo,
   });
 
+  const codigoInterno=codigoEfetivo({tipo:dados.tipo,informado:dados.codigoInterno});
   await validarCodigos({
     empresaId,
-    codigoInterno: dados.codigoInterno || null,
+    codigoInterno,
     codigoBarras: dados.codigoBarras || null,
   });
 
@@ -255,7 +267,7 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
         tipo: dados.tipo,
         nome: dados.nome.trim(),
         descricao: dados.descricao || null,
-        codigoInterno: dados.codigoInterno || null,
+        codigoInterno,
         codigoBarras: dados.codigoBarras || null,
         ...precificacao,
         ativo: dados.ativo ?? true,
@@ -271,7 +283,7 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
           custoMedio: precificacao.custoReferencia,
           estoqueMinimo: dados.produto?.estoqueMinimo ?? 0,
           controlaEstoque: dados.produto?.controlaEstoque ?? true,
-          controlaLote: dados.produto?.controlaLote ?? false,
+          controlaLote: dados.produto?.controlaValidade === true || (dados.produto?.controlaLote ?? false),
           controlaValidade: dados.produto?.controlaValidade ?? false,
         },
       });
@@ -319,11 +331,12 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
     tipo: atual.tipo,
   });
 
+  // Legacy items without SKU receive one when explicitly saved. Existing
+  // identifiers are preserved unless a new nonblank code is supplied.
+  const codigoInterno=codigoEfetivo({tipo:atual.tipo,informado:dados.codigoInterno,atual:atual.codigoInterno});
   await validarCodigos({
     empresaId,
-    codigoInterno: Object.prototype.hasOwnProperty.call(dados, "codigoInterno")
-      ? dados.codigoInterno || null
-      : atual.codigoInterno,
+    codigoInterno,
     codigoBarras: Object.prototype.hasOwnProperty.call(dados, "codigoBarras")
       ? dados.codigoBarras || null
       : atual.codigoBarras,
@@ -357,9 +370,7 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
         ...(Object.prototype.hasOwnProperty.call(dados, "descricao")
           ? { descricao: dados.descricao || null }
           : {}),
-        ...(Object.prototype.hasOwnProperty.call(dados, "codigoInterno")
-          ? { codigoInterno: dados.codigoInterno || null }
-          : {}),
+        codigoInterno,
         ...(Object.prototype.hasOwnProperty.call(dados, "codigoBarras")
           ? { codigoBarras: dados.codigoBarras || null }
           : {}),
@@ -382,9 +393,9 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
           ...(dados.produto.controlaEstoque !== undefined
             ? { controlaEstoque: dados.produto.controlaEstoque }
             : {}),
-          ...(dados.produto.controlaLote !== undefined
-            ? { controlaLote: dados.produto.controlaLote }
-            : {}),
+          ...((dados.produto.controlaValidade ?? atual.produto.controlaValidade)
+            ? { controlaLote: true }
+            : dados.produto.controlaLote !== undefined ? { controlaLote: dados.produto.controlaLote } : {}),
           ...(dados.produto.controlaValidade !== undefined
             ? { controlaValidade: dados.produto.controlaValidade }
             : {}),

@@ -62,9 +62,9 @@ export async function resumo(empresaId) {
   return { produtos: produtos.length, semEstoque, estoqueBaixo: baixo, lotesVencidos: vencidos, lotesVencendo: vencendo, valorEstoque: Math.round(valor * 100) / 100 };
 }
 
-export async function listarProdutos({ empresaId, busca, alerta }) {
+export async function listarProdutos({ empresaId, busca, alerta, itemCatalogoId }) {
   const dados = await prisma.itemCatalogo.findMany({
-    where: { empresaId, tipo: "PRODUTO", ...(busca ? { OR: [{ nome: { contains: busca, mode: "insensitive" } }, { codigoInterno: { contains: busca, mode: "insensitive" } }, { codigoBarras: { contains: busca } }] } : {}) },
+    where: { empresaId, tipo: "PRODUTO", ...(itemCatalogoId ? {id:itemCatalogoId} : {}), ...(busca ? { OR: [{ nome: { contains: busca, mode: "insensitive" } }, { codigoInterno: { contains: busca, mode: "insensitive" } }, { codigoBarras: { contains: busca } }] } : {}) },
     orderBy: { nome: "asc" },
     include: { categoria: true, produto: { include: { estoque: true, lotes: { where: { quantidadeAtual: { gt: 0 } }, orderBy: [{ dataValidade: "asc" }, { createdAt: "asc" }] } } } },
   });
@@ -131,10 +131,17 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
     for (const linha of dados.itens) {
       const item = await produtoDaEmpresa(tx, empresaId, linha.itemCatalogoId);
       const produto = item.produto;
-      if (produto.controlaLote && !linha.numeroLote) throw new Error("LOTE_OBRIGATORIO");
+      if ((produto.controlaLote || produto.controlaValidade || linha.dataValidade || linha.dataFabricacao) && !linha.numeroLote) throw new Error("LOTE_OBRIGATORIO");
       if (produto.controlaValidade && !linha.dataValidade) throw new Error("VALIDADE_OBRIGATORIA");
       let lote = null;
       if (linha.numeroLote) {
+        // Do not overwrite a lot's expiry/manufacturing date on receipt of the
+        // same batch. Missing historical metadata can be filled, not replaced.
+        const atual=produto.lotes.find(l=>l.numeroLote===linha.numeroLote.trim());
+        for(const field of ["dataFabricacao","dataValidade"]){
+          if(atual?.[field]&&linha[field]&&atual[field].toISOString().slice(0,10)!==linha[field])throw Error("LOTE_DATA_DIVERGENTE");
+        }
+        if(linha.dataFabricacao&&linha.dataValidade&&linha.dataFabricacao>linha.dataValidade)throw Error("LOTE_DATA_DIVERGENTE");
         lote = await tx.loteProduto.upsert({
           where: { produtoId_numeroLote: { produtoId: produto.id, numeroLote: linha.numeroLote.trim() } },
           update: { ...(linha.dataFabricacao ? { dataFabricacao: dateOnly(linha.dataFabricacao) } : {}), ...(linha.dataValidade ? { dataValidade: dateOnly(linha.dataValidade) } : {}) },

@@ -66,3 +66,28 @@
 .modal-card.pv-drawer:has(.pv-catalog-form){height:100dvh;max-height:100dvh}
 .modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__body{flex:1 1 0;min-height:0;overflow:auto}
 .modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__header,.modal-card.pv-drawer:has(.pv-catalog-form)>.modal-card__footer{flex:0 0 auto}
+
+/* Catalogue-specific actions and service identities. */
+.pv-catalog-page .pv-catalog-new-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:10px 17px;border:1px solid transparent;border-radius:10px;color:#fff;background:linear-gradient(135deg,#6553ce,#5243ba);font-size:14px;font-weight:750;cursor:pointer;box-shadow:0 5px 13px #6553ce26}
+.pv-catalog-page .pv-catalog-new-button:not(:disabled):hover{background:#5243ba;box-shadow:0 7px 16px #6553ce3b}
+.pv-catalog-page .pv-catalog-new-button:disabled{opacity:.55;cursor:not-allowed}
+.pv-catalog-empty .pv-catalog-new-button{margin-top:10px}
+.pv-catalog-page[data-catalog-type=SERVICO][data-service-tone=grooming]{--catalog-accent:#087c89;--catalog-tint:#e6f7f8;--catalog-border:#c8ecee}
+.pv-catalog-page .catalog-item-icon[data-service-tone=grooming]{background:#e6f7f8;color:#087c89}
+.pv-catalog-page .catalog-item-icon[data-service-tone=clinical]{background:#f0edff;color:#6553ce}
+.pv-catalog-page .catalog-item-icon[data-service-tone=other]{background:#f1f5f9;color:#53667e}
+.pv-catalog-lookup{display:flex;min-width:0;align-items:stretch;gap:7px}
+.pv-catalog-lookup .pv-select{flex:1;min-width:0}
+.pv-catalog-add-lookup,.pv-catalog-add-stock{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1px solid #d9d3f9;border-radius:9px;background:#f1eeff;color:#6553ce;font-size:13px;font-weight:750;cursor:pointer}
+.pv-catalog-add-lookup{flex:0 0 43px}
+.pv-catalog-add-lookup:hover:not(:disabled),.pv-catalog-add-stock:hover:not(:disabled){background:#e8e2ff;border-color:#beb2f5}
+.pv-catalog-add-lookup:disabled,.pv-catalog-add-stock:disabled{opacity:.5;cursor:not-allowed}
+.pv-catalog-lots{display:grid;gap:10px;padding:13px;border:1px solid #cbdff3;border-radius:11px;background:#f6faff;color:#304b68}
+.pv-catalog-lots-heading{display:flex;gap:9px;align-items:flex-start}
+.pv-catalog-lots-heading>svg{flex:none;color:#2869bb}
+.pv-catalog-lots-heading>div{display:grid;gap:3px}.pv-catalog-lots strong{font-size:14px}
+.pv-catalog-lots small,.pv-catalog-lots p{color:#64748b;font-size:12px;line-height:1.4;margin:0}
+.pv-catalog-lot-list{display:grid;gap:6px;max-height:220px;overflow:auto}
+.pv-catalog-lot-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:9px;border:1px solid #dbe7f3;background:white;border-radius:8px;overflow-wrap:anywhere}
+.pv-catalog-lot-list span{font-size:12px;color:#526783}
+.pv-catalog-add-stock{padding:8px 12px;background:#eaf3ff;color:#2869bb;border-color:#cbdff3}

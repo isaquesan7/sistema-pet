@@ -1,5 +1,7 @@
 import StyledSelect from "../components/StyledSelect.jsx";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { getSelectedCompanyId } from "../lib/storage.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -26,6 +28,20 @@ const emptySupplier = { nomeFantasia: "", razaoSocial: "", cpfCnpj: "", telefone
 const emptyEntry = { fornecedorId: "", numeroDocumento: "", dataEntrada: new Date().toISOString().slice(0, 10), observacao: "", itens: [] };
 const emptyAdjustment = { itemCatalogoId: "", tipo: "AJUSTE_POSITIVO", quantidade: "1", loteId: "", observacao: "" };
 
+function entryLine(product) {
+  return {itemCatalogoId:product?.id||"",quantidade:"1",custoUnitario:String(product?.produto?.custoMedio??product?.custoReferencia??""),numeroLote:"",dataFabricacao:"",dataValidade:""};
+}
+function validateEntry(lines,products){
+  for(const line of lines){
+    const product=products.find(p=>p.id===line.itemCatalogoId);
+    if(!product?.produto?.controlaEstoque)return "Selecione um produto que controla estoque.";
+    if(!Number.isFinite(Number(line.quantidade))||Number(line.quantidade)<=0)return "Informe uma quantidade maior que zero.";
+    if(line.custoUnitario===""||!Number.isFinite(Number(line.custoUnitario))||Number(line.custoUnitario)<0)return "Informe um custo unitário válido.";
+    if((product.produto.controlaLote||product.produto.controlaValidade||line.dataValidade)&&!line.numeroLote.trim())return "Informe o lote do produto.";
+    if(product.produto.controlaValidade&&!line.dataValidade)return "Informe a validade do produto.";
+  }
+  return "";
+}
 const movementLabels = {
   ENTRADA: "Entrada",
   VENDA: "Venda",
@@ -48,7 +64,12 @@ function stockTone(product) {
 }
 
 export default function StockPage() {
+  const {selectedCompany,selectedOrganization}=useAuth();
+  return <StockWorkspace key={selectedOrganization?.id+":"+selectedCompany?.id}/>;
+}
+function StockWorkspace() {
   const { selectedCompany, hasPermission } = useAuth();
+  const [params,setParams]=useSearchParams();
   const qc = useQueryClient();
   const [tab, setTab] = useState("ESTOQUE");
   const [search, setSearch] = useState("");
@@ -84,6 +105,23 @@ export default function StockPage() {
 
   const products = productsQuery.data || [];
   const summary = summaryQuery.data || {};
+  // Catalogue shortcut is explicitly bound to the CNPJ and preselects one
+  // product. No stock is changed until the user confirms the normal entry.
+  const requestedItem=params.get("entradaProduto"),requestedCompany=params.get("empresa");
+  useEffect(()=>{
+    if(!requestedItem)return;
+    if(requestedCompany!==selectedCompany?.id||!canManage){
+      setError("O atalho de entrada pertence a outro CNPJ ou você não tem permissão.");
+    }else if(productsQuery.isSuccess){
+      const product=products.find(p=>p.id===requestedItem&&p.produto?.controlaEstoque);
+      if(product){
+        setEntryForm({...emptyEntry,dataEntrada:new Date().toISOString().slice(0,10),itens:[entryLine(product)]});
+        setTab("ENTRADAS");setEntryModal(true);setError("");
+      }else setError("O produto não está disponível para entrada neste CNPJ.");
+    }else if(productsQuery.isError)setError("Não foi possível carregar o produto para a entrada.");
+    else return;
+    setParams(previous=>{const next=new URLSearchParams(previous);next.delete("entradaProduto");next.delete("empresa");return next;},{replace:true});
+  },[requestedItem,requestedCompany,selectedCompany?.id,canManage,productsQuery.isSuccess,productsQuery.isError,products,setParams]);
 
   const supplierMutation = useMutation({
     mutationFn: async () => supplierEditing ? (await api.patch(`/estoque/fornecedores/${supplierEditing.id}`, supplierForm)).data : (await api.post("/estoque/fornecedores", supplierForm)).data,
@@ -92,7 +130,12 @@ export default function StockPage() {
   });
 
   const entryMutation = useMutation({
-    mutationFn: async () => (await api.post("/estoque/entradas", { ...entryForm, fornecedorId: entryForm.fornecedorId || null })).data,
+    retry:false,
+    mutationFn: async () => {
+      if(!canManage||getSelectedCompanyId()!==selectedCompany?.id)throw Error("O CNPJ ou a permissão mudou.");
+      const problem=validateEntry(entryForm.itens,products);if(problem)throw Error(problem);
+      return (await api.post("/estoque/entradas", { ...entryForm, fornecedorId: entryForm.fornecedorId || null })).data;
+    },
     onSuccess: async () => { setEntryModal(false); setEntryForm(emptyEntry); setError(""); await invalidate(); },
     onError: (e) => setError(getApiErrorMessage(e)),
   });
@@ -132,7 +175,7 @@ export default function StockPage() {
   }
   function addEntryLine() {
     const first = products.find((p) => !entryForm.itens.some((i) => i.itemCatalogoId === p.id));
-    setEntryForm((f) => ({ ...f, itens: [...f.itens, { itemCatalogoId: first?.id || "", quantidade: "1", custoUnitario: first?.produto?.custoMedio ?? first?.custoReferencia ?? "", numeroLote: "", dataFabricacao: "", dataValidade: "" }] }));
+    setEntryForm((f) => ({ ...f, itens: [...f.itens, entryLine(first)] }));
   }
   function updateEntryLine(index, patch) { setEntryForm((f) => ({ ...f, itens: f.itens.map((i, n) => n === index ? { ...i, ...patch } : i) })); }
   function removeEntryLine(index) { setEntryForm((f) => ({ ...f, itens: f.itens.filter((_, n) => n !== index) })); }
@@ -145,6 +188,7 @@ export default function StockPage() {
 
   return (
     <div className="page-stack">
+      {!entryModal&&!adjustModal&&!supplierModal&&!inventoryModal&&!inventoryDetailId&&error&&<InlineNotice tone="error">{error}</InlineNotice>}
       <div className="page-heading">
         <div><span className="page-kicker">Operação</span><h1>Estoque</h1><p>Controle de saldo, lotes, validade, entradas e inventário do CNPJ atual.</p></div>
         {canManage ? <div className="page-actions"><button className="secondary-button" onClick={() => { setAdjustForm(emptyAdjustment); setAdjustModal(true); }}><AlertTriangle size={15}/> Ajuste</button><button className="primary-button" onClick={() => { setEntryForm(emptyEntry); setEntryModal(true); }}><PackagePlus size={15}/> Nova entrada</button></div> : null}
@@ -183,8 +227,8 @@ export default function StockPage() {
         {error?<InlineNotice tone="error">{error}</InlineNotice>:null}<div className="form-grid form-grid--2"><FormField label="Nome fantasia"><input className="form-control" value={supplierForm.nomeFantasia} onChange={e=>setSupplierForm({...supplierForm,nomeFantasia:e.target.value})}/></FormField><FormField label="Razão social"><input className="form-control" value={supplierForm.razaoSocial||""} onChange={e=>setSupplierForm({...supplierForm,razaoSocial:e.target.value})}/></FormField><FormField label="CPF/CNPJ"><input className="form-control" value={supplierForm.cpfCnpj||""} onChange={e=>setSupplierForm({...supplierForm,cpfCnpj:e.target.value})}/></FormField><FormField label="WhatsApp"><input className="form-control" value={supplierForm.whatsapp||""} onChange={e=>setSupplierForm({...supplierForm,whatsapp:e.target.value})}/></FormField><FormField label="E-mail"><input className="form-control" value={supplierForm.email||""} onChange={e=>setSupplierForm({...supplierForm,email:e.target.value})}/></FormField><FormField label="Cidade"><input className="form-control" value={supplierForm.cidade||""} onChange={e=>setSupplierForm({...supplierForm,cidade:e.target.value})}/></FormField></div>
       </Modal>
 
-      <Modal open={entryModal} onClose={()=>setEntryModal(false)} title="Registrar entrada de mercadoria" subtitle="Atualiza saldo, lote, validade e custo médio dos produtos." size="lg" footer={<><button className="secondary-button" onClick={()=>setEntryModal(false)}>Cancelar</button><button className="primary-button" disabled={entryMutation.isPending||!entryForm.itens.length} onClick={()=>entryMutation.mutate()}>{entryMutation.isPending?"Registrando...":`Registrar ${formatCurrency(entryTotal)}`}</button></>}>
-        {error?<InlineNotice tone="error">{error}</InlineNotice>:null}<div className="form-grid form-grid--3"><FormField label="Fornecedor"><StyledSelect className="form-control" value={entryForm.fornecedorId} onChange={e=>setEntryForm({...entryForm,fornecedorId:e.target.value})}><option value="">Sem fornecedor</option>{(suppliersQuery.data||[]).filter(f=>f.ativo).map(f=><option key={f.id} value={f.id}>{f.nomeFantasia}</option>)}</StyledSelect></FormField><FormField label="Documento / NF"><input className="form-control" value={entryForm.numeroDocumento} onChange={e=>setEntryForm({...entryForm,numeroDocumento:e.target.value})}/></FormField><FormField label="Data"><input className="form-control" type="date" value={entryForm.dataEntrada} onChange={e=>setEntryForm({...entryForm,dataEntrada:e.target.value})}/></FormField></div><div className="stock-entry-heading"><strong>Itens da entrada</strong><button className="ghost-button" onClick={addEntryLine}><Plus size={14}/> Item</button></div>{!entryForm.itens.length?<div className="mini-empty">Adicione os produtos recebidos.</div>:<div className="stock-entry-lines">{entryForm.itens.map((line,index)=>{const product=products.find(p=>p.id===line.itemCatalogoId);return <div className="stock-entry-line" key={index}><StyledSelect className="form-control" value={line.itemCatalogoId} onChange={e=>updateEntryLine(index,{itemCatalogoId:e.target.value})}><option value="">Produto...</option>{products.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect><input className="form-control" type="number" step="0.001" min="0.001" placeholder="Qtd." value={line.quantidade} onChange={e=>updateEntryLine(index,{quantidade:e.target.value})}/><input className="form-control" type="number" step="0.01" min="0" placeholder="Custo" value={line.custoUnitario} onChange={e=>updateEntryLine(index,{custoUnitario:e.target.value})}/><input className="form-control" placeholder="Lote" value={line.numeroLote} onChange={e=>updateEntryLine(index,{numeroLote:e.target.value})}/><input className="form-control" type="date" title="Validade" value={line.dataValidade} onChange={e=>updateEntryLine(index,{dataValidade:e.target.value})}/><span>{formatCurrency(num(line.quantidade)*num(line.custoUnitario))}</span><button className="icon-button table-action" onClick={()=>removeEntryLine(index)}><XCircle size={15}/></button>{product?.produto?.controlaLote?<small className="stock-entry-line__hint">Lote obrigatório</small>:null}</div>})}</div>}
+      <Modal open={entryModal} onClose={()=>{if(!entryMutation.isPending)setEntryModal(false);}} title="Registrar entrada de mercadoria" subtitle="Atualiza saldo, lote, validade e custo médio dos produtos." size="lg" footer={<><button className="secondary-button" disabled={entryMutation.isPending} onClick={()=>setEntryModal(false)}>Cancelar</button><button className="primary-button" disabled={entryMutation.isPending||!entryForm.itens.length} onClick={()=>entryMutation.mutate()}>{entryMutation.isPending?"Registrando...":`Registrar ${formatCurrency(entryTotal)}`}</button></>}>
+        {error?<InlineNotice tone="error">{error}</InlineNotice>:null}<div className="form-grid form-grid--3"><FormField label="Fornecedor"><StyledSelect className="form-control" value={entryForm.fornecedorId} onChange={e=>setEntryForm({...entryForm,fornecedorId:e.target.value})}><option value="">Sem fornecedor</option>{(suppliersQuery.data||[]).filter(f=>f.ativo).map(f=><option key={f.id} value={f.id}>{f.nomeFantasia}</option>)}</StyledSelect></FormField><FormField label="Documento / NF"><input className="form-control" value={entryForm.numeroDocumento} onChange={e=>setEntryForm({...entryForm,numeroDocumento:e.target.value})}/></FormField><FormField label="Data"><input className="form-control" type="date" value={entryForm.dataEntrada} onChange={e=>setEntryForm({...entryForm,dataEntrada:e.target.value})}/></FormField></div><div className="stock-entry-heading"><strong>Itens da entrada</strong><button className="ghost-button" onClick={addEntryLine}><Plus size={14}/> Item</button></div>{!entryForm.itens.length?<div className="mini-empty">Adicione os produtos recebidos.</div>:<div className="stock-entry-lines">{entryForm.itens.map((line,index)=>{const product=products.find(p=>p.id===line.itemCatalogoId);return <div className="stock-entry-line" key={index}><StyledSelect className="form-control" value={line.itemCatalogoId} onChange={e=>updateEntryLine(index,entryLine(products.find(p=>p.id===e.target.value)))}><option value="">Produto...</option>{products.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect><input className="form-control" type="number" step="0.001" min="0.001" placeholder="Qtd." value={line.quantidade} onChange={e=>updateEntryLine(index,{quantidade:e.target.value})}/><input className="form-control" type="number" step="0.01" min="0" placeholder="Custo" value={line.custoUnitario} onChange={e=>updateEntryLine(index,{custoUnitario:e.target.value})}/><FormField label={product?.produto?.controlaLote||product?.produto?.controlaValidade?"Lote *":"Lote"}><input className="form-control" placeholder="Nº do lote" aria-label="Número do lote" value={line.numeroLote} onChange={e=>updateEntryLine(index,{numeroLote:e.target.value})}/></FormField><FormField label={product?.produto?.controlaValidade?"Validade *":"Validade"}><input className="form-control" type="date" aria-label="Validade do lote" value={line.dataValidade} onChange={e=>updateEntryLine(index,{dataValidade:e.target.value})}/></FormField><span>{formatCurrency(num(line.quantidade)*num(line.custoUnitario))}</span><button className="icon-button table-action" onClick={()=>removeEntryLine(index)}><XCircle size={15}/></button> </div>})}</div>}
       </Modal>
 
       <Modal open={adjustModal} onClose={()=>setAdjustModal(false)} title="Ajuste de estoque" subtitle="Use para perdas, consumo interno, devoluções ou correções manuais." footer={<><button className="secondary-button" onClick={()=>setAdjustModal(false)}>Cancelar</button><button className="primary-button" disabled={adjustmentMutation.isPending} onClick={()=>adjustmentMutation.mutate()}>Registrar ajuste</button></>}>
