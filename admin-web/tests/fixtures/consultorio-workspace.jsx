@@ -20,6 +20,7 @@ api.defaults.adapter=async config=>{
  if(m==="get"){
   if(p==="/clientes")data={dados:[client]};
   else if(p==="/catalogo/itens")data={dados:[]};
+  else if(p==="/consultorio/profissionais")data={dados:[{id:"vet-ci",nome:"Responsável CI"}]};
   else if(p==="/consultorio/resumo")data={dados:{total:1}};
   else if(p==="/consultorio/atendimentos")data={dados:[current]};
   else if(p===base)data={atendimento:current};
@@ -30,8 +31,9 @@ api.defaults.adapter=async config=>{
   else throw Error("unexpected get "+p);
  }else{
   const body=config.data?JSON.parse(config.data):{};writes.push({p,m,body});
-  if(p===base+"/iniciar"){current={...current,status:"EM_ATENDIMENTO",updatedAt:new Date().toISOString()};data={atendimento:current};}
+  if(p===base+"/iniciar"){current={...current,status:"EM_ATENDIMENTO",veterinarioId:"vet-ci",veterinario:{id:"vet-ci",nome:"Responsável CI"},updatedAt:new Date().toISOString()};data={atendimento:current};}
   else if(p===base&&m==="patch"||p===base+"/finalizar"){const {versaoProntuario,peso,...fields}=body;current={...current,...fields,updatedAt:new Date().toISOString(),...(p.endsWith("/finalizar")?{status:"FINALIZADO"}:{})};if(peso)current.pet={...pet,pesos:[{peso,origem:"CONSULTORIO",observacao:"Atendimento current-ci"}]};data={atendimento:current};}
+  else if(p===base+"/retornos"){const r={id:"return-ci",status:"AGUARDANDO",agendadoPara:body.agendadoPara,veterinario:{id:body.veterinarioId,nome:"Responsável CI"}};current={...current,retornos:[r]};data={retorno:r};}
   else if(p===base+"/anexos/upload"){attachments=[{id:"file-ci",nomeOriginal:body.nomeOriginal,mimeType:body.mimeType,tamanhoBytes:32,createdAt:now}];data={anexo:attachments[0]};}
   else if(p===base+"/anexos/file-ci"&&m==="delete"){attachments=[];data={success:true};}
   else if(p==="/consultorio/atendimentos"&&m==="post"){data={atendimento:current};}
@@ -63,5 +65,11 @@ async function run(){
  await until(()=>button("Abrir")&&document.body.textContent.includes("laudo.pdf"),"attachment listed");document.querySelector('[aria-label="Remover laudo.pdf"]').click();await until(()=>!document.body.textContent.includes("laudo.pdf"),"attachment removed");
  button("Histórico").click();await until(()=>button("Consultar"),"history");button("Consultar").click();await until(()=>document.querySelector(".pv-clinical-history-detail textarea")&&[...document.querySelectorAll(".pv-clinical-history-detail textarea")].some(t=>t.value==="Consulta anterior"),"old record");assert(editor().getAttribute("contenteditable")==="false","history editable");layout();
  button("Prontuário").click();await until(()=>editor()?.textContent.includes("Segundo registro"),"draft retained");button("Finalizar atendimento").click();await until(()=>editor()?.getAttribute("contenteditable")==="false","final record locked");assert(!button("Salvar prontuário"),"closed record save button");layout();
+ await until(()=>document.querySelector('[role="dialog"][aria-label="Marcar retorno"]'),"return opens on finish");
+ assert(document.body.textContent.includes("R$ 0,00"),"return not free");button("Agora não").click();
+ await until(()=>!document.querySelector('[role="dialog"]'),"dismiss return");button("Marcar retorno").click();
+ await until(()=>document.querySelector('[aria-label="Data e horário do retorno"]'),"reopen return");const field=document.querySelector('[aria-label="Data e horário do retorno"]');const future=new Date(Date.now()+86400000);const local=new Date(+future-future.getTimezoneOffset()*60000).toISOString().slice(0,16);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,local);field.dispatchEvent(new Event("input",{bubbles:true}));
+ await until(()=>button("Confirmar retorno")&&!button("Confirmar retorno").disabled,"valid return");button("Confirmar retorno").click();
+ await until(()=>document.body.textContent.includes("Retorno agendado")&&!document.querySelector('[role="dialog"]'),"return confirmed");const r=writes.find(w=>w.p.endsWith("/retornos"));assert(r.body.veterinarioId==="vet-ci"&&r.body.chaveRetorno&&r.body.agendadoPara,"return payload");assert(!button("Marcar retorno"),"duplicate return allowed");assert(current.status==="FINALIZADO","original reopened");layout();
  document.documentElement.dataset.clinicTest="pass";
 }run().catch(fail);

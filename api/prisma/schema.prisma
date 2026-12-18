@@ -2611,6 +2611,8 @@ model AtendimentoClinico {
   veterinarioId String?
   comandaId     String?
   itemAgendadoId String?
+  retornoOrigemId String?
+  chaveRetorno String?
 
   status StatusAtendimentoClinico @default(AGUARDANDO)
   origem OrigemAgendamentoConsultorio @default(INTERNO)
@@ -2646,6 +2648,8 @@ model AtendimentoClinico {
   comanda     Comanda? @relation(fields: [comandaId], references: [id], onDelete: SetNull)
   itemAgendado ItemCatalogo? @relation("AtendimentoItemAgendado", fields: [itemAgendadoId], references: [id], onDelete: SetNull)
 
+  retornoOrigem AtendimentoClinico? @relation("RetornosClinicos", fields:[retornoOrigemId], references:[id], onDelete:Restrict)
+  retornos AtendimentoClinico[] @relation("RetornosClinicos")
   aplicacaoAgendada AgendamentoAplicacaoClinica? @relation("AtendimentoAplicacaoAgendada")
   aplicacoesProgramadas AgendamentoAplicacaoClinica[] @relation("OrigemAplicacaoAgendada")
   prescricoes    PrescricaoClinica[]
@@ -2661,6 +2665,8 @@ model AtendimentoClinico {
   @@index([veterinarioId])
   @@index([agendadoPara])
   @@index([itemAgendadoId])
+  @@index([retornoOrigemId])
+  @@unique([retornoOrigemId,chaveRetorno], map:"atendimento_retorno_chave_key")
   @@map("atendimentos_clinicos")
 }
 
