@@ -432,6 +432,7 @@ export async function movimentarCaixa({ empresaId, usuarioId, sessaoId, dados })
 
 export async function fecharCaixa({ empresaId, usuarioId, sessaoId, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT s."id" FROM "sessoes_caixa" s JOIN "caixas" c ON c."id"=s."caixaId" WHERE s."id"=${sessaoId} AND c."empresaId"=${empresaId} FOR UPDATE OF s`;
     const sessao = await validarSessao(tx, empresaId, sessaoId);
 
     const pagamentosDinheiro = await tx.pagamento.aggregate({
@@ -606,7 +607,7 @@ export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
     if (venda.documentosFiscais?.some((documento) => documento.status === "AUTORIZADO")) {
       throw new Error("VENDA_POSSUI_DOCUMENTO_FISCAL");
     }
-    if (venda.titulosFinanceiros?.some((titulo) => Number(titulo.valorPago || 0) > 0 || titulo.baixas?.length)) {
+    if (venda.titulosFinanceiros?.some((titulo) => Number(titulo.valorPago || 0) > 0 || titulo.baixas?.some(b=>!b.estornadoEm))) {
       throw new Error("VENDA_POSSUI_RECEBIMENTO_FIADO");
     }
 

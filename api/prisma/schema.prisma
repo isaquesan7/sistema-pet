@@ -370,6 +370,7 @@ enum OrigemTituloFinanceiro {
 enum OrigemConciliacaoFinanceira {
   PAGAMENTO_VENDA
   BAIXA_TITULO
+  ESTORNO_BAIXA_TITULO
   TRANSACAO_ONLINE
   REPASSE_CARTAO_MANUAL_UNIFICADO
   ESTORNO_REPASSE_CARTAO_MANUAL_UNIFICADO
@@ -684,6 +685,7 @@ model Usuario {
   atendimentosVeterinario AtendimentoClinico[] @relation("AtendimentoVeterinario")
   prescricoesClinicas PrescricaoClinica[] @relation("PrescricaoVeterinario")
   baixasFinanceiras BaixaFinanceira[]
+  baixasFinanceirasEstornadas BaixaFinanceira[] @relation("BaixaEstornadaPor")
   conciliacoesFinanceiras ConciliacaoFinanceira[]
   auditorias      Auditoria[]
   arquivosCriados ArquivoPetRise[] @relation("ArquivoCriadoPorUsuario")
@@ -3136,6 +3138,11 @@ model BaixaFinanceira {
   juros              Decimal @default(0) @db.Decimal(14, 2)
   pagoEm             DateTime @default(now())
   observacoes        String? @db.Text
+  chaveOperacao      String? @db.VarChar(100)
+  fingerprintOperacao String? @db.VarChar(64)
+  estornadoEm        DateTime?
+  estornadoPorId     String?
+  motivoEstorno      String? @db.VarChar(250)
   createdAt          DateTime @default(now())
 
   titulo          TituloFinanceiro @relation(fields: [tituloId], references: [id], onDelete: Restrict)
@@ -3143,6 +3150,9 @@ model BaixaFinanceira {
   sessaoCaixa     SessaoCaixa? @relation(fields: [sessaoCaixaId], references: [id], onDelete: SetNull)
   usuario         Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
+  estornadoPor Usuario? @relation("BaixaEstornadaPor", fields: [estornadoPorId], references: [id], onDelete: Restrict)
+  @@unique([tituloId, chaveOperacao])
+  @@index([estornadoEm])
   @@index([tituloId])
   @@index([contaFinanceiraId])
   @@index([sessaoCaixaId])
