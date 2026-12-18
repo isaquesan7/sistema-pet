@@ -26,6 +26,7 @@ import QuickTutorPet from "../components/QuickTutorPet.jsx";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import ClinicalRichEditor,{emptyClinicalRecord} from "../components/ClinicalRichEditor.jsx";
 import ClinicalAttachments from "../components/ClinicalAttachments.jsx";
+import ClinicalIssuance from "../components/ClinicalIssuance.jsx";
 import "../operations-redesign.css";
 import "../clinical-workspace.css";
 
@@ -100,18 +101,6 @@ const blankRecord = {
   peso: "",
 };
 
-const blankPrescriptionItem = {
-  itemCatalogoId: "",
-  medicamento: "",
-  concentracao: "",
-  dose: "",
-  via: "",
-  frequencia: "",
-  duracao: "",
-  quantidade: "",
-  orientacao: "",
-};
-
 function normalizeRecord(atendimento) {
   if (!atendimento) return { ...blankRecord };
   return {
@@ -161,6 +150,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   const [date, setDate] = useState(todayInput());
   const [createOpen, setCreateOpen] = useState(false);
   const [attendanceForm, setAttendanceForm] = useState({ ...blankAttendance });
+  const [issuanceDraft,setIssuanceDraft]=useState(false);
   const [pending,setPending]=useState(false),[activeAction,setActiveAction]=useState(null),[attachmentBusy,setAttachmentBusy]=useState(false);
   const [saveError,setSaveError]=useState(""),[savedAt,setSavedAt]=useState(null);
   const pendingRef=useRef(false),formRef=useRef({...blankRecord}),baselineRef=useRef({...blankRecord}),versionRef=useRef(null),dirtyRef=useRef(false);
@@ -208,7 +198,7 @@ function ConsultorioWorkspace({detailId,tab}) {
     setRecordForm(record);
   },[detailId,detailQuery.data]);
   useEffect(()=>{
-    if(!detailId||(!recordDirty&&!pending&&!attachmentBusy))return;
+    if(!detailId||(!recordDirty&&!pending&&!attachmentBusy&&!issuanceDraft))return;
     function unload(e){e.preventDefault();e.returnValue="";}
     function leave(e){const link=e.target.closest?.("a[href]");if(!link||link.target==="_blank"||e.ctrlKey||e.metaKey)return;
       const url=new URL(link.href,location.href);
@@ -217,7 +207,7 @@ function ConsultorioWorkspace({detailId,tab}) {
     }
     window.addEventListener("beforeunload",unload);document.addEventListener("click",leave,true);
     return ()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",leave,true);};
-  },[detailId,recordDirty,pending,attachmentBusy]);
+  },[detailId,recordDirty,pending,attachmentBusy,issuanceDraft]);
   const services = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "SERVICO"), [catalogQuery.data]);
   const products = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "PRODUTO"), [catalogQuery.data]);
   const clients = clientsQuery.data || [];
@@ -274,7 +264,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   }
 
   function openDetail(id){navigate(`/consultorio/atendimentos/${id}`);}
-  function setTab(value){navigate(`/consultorio/atendimentos/${detailId}/${value}`,{replace:true});}
+  function setTab(value){if(value===tab)return;if(issuanceDraft&&!window.confirm("Sair da edição sem emitir o documento?"))return;setIssuanceDraft(false);navigate(`/consultorio/atendimentos/${detailId}/${value}`,{replace:true});}
   function editForm(update){
     const next=typeof update==="function"?update(formRef.current):update;
     formRef.current=next;setRecordForm(next);
@@ -324,12 +314,13 @@ function ConsultorioWorkspace({detailId,tab}) {
   async function startRecord(){if(dirtyRef.current&&!(await perform("save")))return;await perform("iniciar");}
   function finishRecord(){
     if(pending||attachmentBusy)return;
+    if(issuanceDraft){window.alert("Conclua ou descarte o documento em edição antes de finalizar.");return;}
     if(!window.confirm("Finalizar o atendimento? As alterações do prontuário serão salvas, o registro ficará somente para leitura e o recebimento permanece no PDV."))return;
     void perform("finalizar");
   }
   function closeDetail(){
     if(pending||attachmentBusy)return;
-    if(dirtyRef.current&&!window.confirm("Há alterações não salvas no prontuário. Deseja sair sem salvá-las?"))return;
+    if((dirtyRef.current||issuanceDraft)&&!window.confirm("Há alterações ou documentos não emitidos. Deseja sair sem salvá-los?"))return;
     navigate("/consultorio");
   }
   if(detailId)return <div className="page-stack clinic-page pv-clinical-workspace pv-operation-page">
@@ -347,12 +338,12 @@ function ConsultorioWorkspace({detailId,tab}) {
     <section className="pv-clinical-content">
       {tab==="prontuario"&&<><ProntuarioTab form={recordForm} setForm={editForm} detail={detail} readOnly={!canWriteRecord||Boolean(activeAction&&activeAction!=="save")}/><ClinicalAttachments key={detail.id} detail={detail} orgId={orgId} companyId={companyId} canEdit={canWriteRecord&&!pending} onBusy={setAttachmentBusy}/></>}
       {tab==="historico"&&<PetClinicalHistory petId={detail.pet?.id} currentId={detail.id}/>}
-      {tab==="prescricoes"&&<PrescricoesTab detail={detail} products={products} canEdit={canPrescribe} refresh={refreshClinic}/>}
+      {tab==="prescricoes"&&<ClinicalIssuance key="receita" kind="RECEITA" detail={detail} products={products} companyId={companyId} orgId={orgId} canEdit={canPrescribe} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="vacinas"&&<VacinasTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
       {tab==="vermifugos"&&<VermifugosTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
       {tab==="exames"&&<ExamesTab detail={detail} services={services} canEdit={canExams} refresh={refreshClinic}/>}
       {tab==="procedimentos"&&<ProcedimentosTab detail={detail} items={catalogQuery.data||[]} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic}/>}
-      {tab==="documentos"&&<DocumentosTab detail={detail} canEdit={canDocuments} refresh={refreshClinic}/>}
+      {tab==="documentos"&&<ClinicalIssuance key="documento" kind="DOCUMENTO" detail={detail} companyId={companyId} orgId={orgId} canEdit={canDocuments} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
     </section>
     <footer className="pv-clinical-footer"><div className="pv-clinical-save-status" role="status">{pending?<><Clock3 size={17}/> Salvando...</>:saveError?<><AlertCircle size={17}/> Alterações não salvas</>:recordDirty?<><Clock3 size={17}/> Rascunho pendente</>:<><CheckCircle2 size={17}/> {savedAt?"Alterações salvas":detail.status==="FINALIZADO"?"Prontuário finalizado":"Prontuário atualizado"}</>}</div><div className="pv-clinical-footer-actions"><DetailFooter detail={detail} canEdit={canEdit} pending={pending||attachmentBusy} onStart={startRecord} onFinish={finishRecord} onSave={()=>perform("save")} onCancel={()=>{if(window.confirm("Cancelar este agendamento sem cobrança?"))void perform("cancelar");}}/></div></footer>
     </>}
@@ -493,35 +484,6 @@ function PetClinicalHistory({petId,currentId}){
  </section>;
 }
 
-function PrescricoesTab({ detail, products, canEdit, refresh }) {
-  const [orientacoes, setOrientacoes] = useState("");
-  const [itens, setItens] = useState([{ ...blankPrescriptionItem }]);
-  const [error, setError] = useState("");
-  const mutation = useMutation({
-    mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/prescricoes`, { orientacoes: orientacoes || null, itens: itens.map((i) => ({ ...i, itemCatalogoId: i.itemCatalogoId || null })) })).data,
-    onSuccess: async () => { setOrientacoes(""); setItens([{ ...blankPrescriptionItem }]); await refresh(); },
-    onError: (e) => setError(getApiErrorMessage(e)),
-  });
-  const update = (index, patch) => setItens((all) => all.map((item, i) => i === index ? { ...item, ...patch } : item));
-  return <div className="clinic-tab-content">
-    {canEdit ? <section className="clinic-editor-card"><div className="clinic-editor-title"><strong>Nova prescrição</strong><span>Registre medicamentos e orientações.</span></div>{error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
-      <div className="clinic-prescription-lines">{itens.map((item, index) => <div className="clinic-prescription-line" key={index}>
-        <StyledSelect className="form-control" value={item.itemCatalogoId} onChange={(e) => { const selected = products.find((p) => p.id === e.target.value); update(index, { itemCatalogoId: e.target.value, medicamento: selected?.nome || item.medicamento }); }}><option value="">Catálogo (opcional)</option>{products.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect>
-        <input className="form-control" placeholder="Medicamento" value={item.medicamento} onChange={(e) => update(index, { medicamento: e.target.value })}/>
-        <input className="form-control" placeholder="Dose" value={item.dose} onChange={(e) => update(index, { dose: e.target.value })}/>
-        <input className="form-control" placeholder="Via" value={item.via} onChange={(e) => update(index, { via: e.target.value })}/>
-        <input className="form-control" placeholder="Frequência" value={item.frequencia} onChange={(e) => update(index, { frequencia: e.target.value })}/>
-        <input className="form-control" placeholder="Duração" value={item.duracao} onChange={(e) => update(index, { duracao: e.target.value })}/>
-        <button className="icon-button table-action" onClick={() => setItens((all) => all.filter((_, i) => i !== index))}>×</button>
-      </div>)}</div>
-      <button className="ghost-button" onClick={() => setItens((all) => [...all, { ...blankPrescriptionItem }])}><Plus size={14}/> Medicamento</button>
-      <textarea className="form-control" rows="3" placeholder="Orientações gerais" value={orientacoes} onChange={(e) => setOrientacoes(e.target.value)}/>
-      <div className="clinic-editor-actions"><button className="primary-button" disabled={mutation.isPending || !itens.some((i) => i.medicamento.trim())} onClick={() => mutation.mutate()}>Emitir prescrição</button></div>
-    </section> : null}
-    <div className="clinic-history-list">{detail.prescricoes?.length ? detail.prescricoes.map((rx) => <article className="clinic-history-card" key={rx.id}><header><strong>Prescrição · {formatDateTime(rx.emitidaEm)}</strong><span>{rx.veterinario?.nome || "Veterinário"}</span></header>{rx.itens.map((item) => <div className="clinic-history-line" key={item.id}><b>{item.medicamento}</b><span>{[item.dose, item.via, item.frequencia, item.duracao].filter(Boolean).join(" · ") || "Sem posologia detalhada"}</span></div>)}{rx.orientacoes ? <p>{rx.orientacoes}</p> : null}</article>) : <div className="mini-empty">Nenhuma prescrição registrada.</div>}</div>
-  </div>;
-}
-
 function VacinasTab({ detail, products, canEdit, refresh }) {
   const [form, setForm] = useState({ itemCatalogoId: "", nomeVacina: "", fabricante: "", numeroLote: "", dataValidade: "", dose: "", via: "SC", local: "", proximaDose: "", observacoes: "", consumirEstoque: false, quantidadeEstoque: 1 });
   const [error, setError] = useState("");
@@ -577,13 +539,6 @@ function ProcedimentosTab({ detail, items, canEdit, refresh }) {
   const qtd=Number(form.quantidade);
   const qtdValida=Number.isFinite(qtd)&&qtd>0&&(!servico||Number.isInteger(qtd));
   return <SimpleClinicalTab title="Adicionar procedimento" canEdit={canEdit} error={error} action={<button className="primary-button" disabled={mutation.isPending || !form.itemCatalogoId || !qtdValida} onClick={() => mutation.mutate()}>Adicionar</button>} editor={<div className="form-grid form-grid--2"><FormField label="Produto/serviço"><StyledSelect className="form-control" value={form.itemCatalogoId} onChange={(e) => {const id=e.target.value;setForm({...form,itemCatalogoId:id,quantidade:items.find(i=>i.id===id)?.tipo==="SERVICO"?1:form.quantidade});}}><option value="">Selecione...</option>{items.map((i) => <option key={i.id} value={i.id}>{i.nome} · {formatCurrency(i.precoVenda)}</option>)}</StyledSelect></FormField><FormField label="Quantidade"><input className="form-control" type="number" min={servico?1:0.001} step={servico?1:0.001} value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value })}/></FormField><label className="check-card check-card--compact"><input type="checkbox" checked={form.lancarComanda} onChange={(e) => setForm({ ...form, lancarComanda: e.target.checked })}/><span><strong>Lançar na comanda</strong><small>Será cobrado no PDV depois.</small></span></label></div>} list={detail.procedimentos?.length ? detail.procedimentos.map((p) => <article className="clinic-history-card" key={p.id}><header><strong>{p.itemCatalogo?.nome}</strong><span>{formatDateTime(p.realizadoEm)}</span></header><div className="clinic-history-line"><b>{p.quantidade} × {formatCurrency(p.valorUnitario)}</b><span>{p.comandaItem?.status==="CANCELADO"?"Lançamento cancelado no PDV":p.comandaItemId ? "Lançado na comanda" : "Sem cobrança vinculada"}</span></div></article>) : <div className="mini-empty">Nenhum procedimento registrado.</div>} />;
-}
-
-function DocumentosTab({ detail, canEdit, refresh }) {
-  const [form, setForm] = useState({ tipo: "ATESTADO", titulo: "", conteudo: "", visivelCliente: true });
-  const [error, setError] = useState("");
-  const mutation = useMutation({ mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/documentos`, form)).data, onSuccess: async () => { setForm({ tipo: "ATESTADO", titulo: "", conteudo: "", visivelCliente: true }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  return <SimpleClinicalTab title="Emitir documento" canEdit={canEdit} error={error} action={<button className="primary-button" disabled={mutation.isPending || !form.titulo.trim() || !form.conteudo.trim()} onClick={() => mutation.mutate()}>Salvar documento</button>} editor={<div className="form-grid form-grid--2"><FormField label="Tipo"><StyledSelect className="form-control" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}><option value="ATESTADO">Atestado</option><option value="RECEITA">Receita</option><option value="RELATORIO">Relatório</option><option value="ORIENTACAO">Orientação</option><option value="OUTRO">Outro</option></StyledSelect></FormField><FormField label="Título"><input className="form-control" value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })}/></FormField><FormField label="Conteúdo" className="form-field--span-2"><textarea className="form-control" rows="8" value={form.conteudo} onChange={(e) => setForm({ ...form, conteudo: e.target.value })}/></FormField><label className="check-card check-card--compact"><input type="checkbox" checked={form.visivelCliente} onChange={(e) => setForm({ ...form, visivelCliente: e.target.checked })}/><span><strong>Visível ao cliente</strong><small>Preparado para o futuro portal/app.</small></span></label></div>} list={detail.documentos?.length ? detail.documentos.map((doc) => <article className="clinic-history-card" key={doc.id}><header><strong>{doc.titulo}</strong><span>{doc.tipo} · {formatDateTime(doc.emitidoEm)}</span></header><p>{doc.conteudo}</p></article>) : <div className="mini-empty">Nenhum documento emitido.</div>} />;
 }
 
 function SimpleClinicalTab({ title, canEdit, error, editor, action, list }) {

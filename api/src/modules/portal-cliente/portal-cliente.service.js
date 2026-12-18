@@ -531,7 +531,7 @@ export async function petHealth({ account, petId }) {
   const [vaccines, worming, documents] = await Promise.all([
     prisma.vacinaAplicacao.findMany({ where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
     prisma.vermifugacaoAplicacao.findMany({ where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
-    prisma.documentoClinico.findMany({ where: { atendimento: { petId, clienteId: account.clienteId }, visivelCliente: true, tipo: { in: ["RECEITA", "ATESTADO", "ORIENTACAO"] } }, orderBy: { emitidoEm: "desc" }, take: 50 }),
+    prisma.documentoClinico.findMany({ omit:{emissao:true,chaveEmissao:true}, where: { atendimento: { petId, clienteId: account.clienteId }, visivelCliente: true, tipo: { in: ["RECEITA", "ATESTADO", "ORIENTACAO"] } }, orderBy: { emitidoEm: "desc" }, take: 50 }),
   ]);
   return { vacinas: vaccines, vermifugacoes: worming, documentos: documents };
 }

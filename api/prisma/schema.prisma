@@ -605,6 +605,7 @@ model Empresa {
   fluxosFiscaisUnificadosCi FluxoFiscalUnificadoCi[]
   documentosFiscais DocumentoFiscal[]
   atendimentosClinicos AtendimentoClinico[]
+  tiposDocumentoClinico TipoDocumentoClinicoPersonalizado[]
   agendamentosBanhoTosa AgendamentoBanhoTosa[]
   ordensBanhoTosa       OrdemServicoBanhoTosa[]
   transacoesOnline      TransacaoOnline[]
@@ -2663,6 +2664,8 @@ model AtendimentoClinico {
 model PrescricaoClinica {
   id            String @id @default(cuid())
   atendimentoId String
+  chaveEmissao String? @unique
+  emissao Json?
   veterinarioId String?
 
   orientacoes String? @db.Text
@@ -2817,9 +2820,23 @@ model ProcedimentoClinico {
   @@map("procedimentos_clinicos")
 }
 
+model TipoDocumentoClinicoPersonalizado {
+  id String @id @default(cuid())
+  empresaId String
+  nome String
+  chave String
+  createdAt DateTime @default(now())
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  @@unique([empresaId, chave])
+  @@index([empresaId])
+  @@map("tipos_documento_clinico_personalizados")
+}
+
 model DocumentoClinico {
   id            String @id @default(cuid())
   atendimentoId String
+  chaveEmissao String? @unique
+  emissao Json?
 
   tipo    TipoDocumentoClinico
   titulo  String

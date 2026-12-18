@@ -21,6 +21,11 @@ function exigirEmpresaClinica(req, res, next) {
 
 router.use(autenticarUsuario, selecionarEmpresa, exigirModulo("CONSULTORIO"), exigirEmpresaClinica);
 
+router.get("/atendimentos/:id/prescricoes/contexto", exigirPermissao("consultorio.prescrever"), controller.contextoReceita);
+router.post("/atendimentos/:id/prescricoes/emitir", exigirPermissao("consultorio.prescrever"), controller.emitirReceita);
+router.get("/atendimentos/:id/documentos/contexto", exigirPermissao("consultorio.documentos"), controller.contextoDocumento);
+router.post("/atendimentos/:id/documentos/emitir", exigirPermissao("consultorio.documentos"), controller.emitirDocumento);
+router.post("/tipos-documento", exigirPermissao("consultorio.documentos"), controller.tipoDocumento);
 router.get("/resumo", exigirPermissao("consultorio.acessar"), controller.resumo);
 router.get("/atendimentos", exigirPermissao("consultorio.acessar"), controller.listar);
 router.post("/atendimentos", exigirPermissao("consultorio.prontuario"), controller.criar);

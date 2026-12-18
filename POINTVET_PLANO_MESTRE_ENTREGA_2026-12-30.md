@@ -224,3 +224,9 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 - Prontuário finalizado somente leitura; anexos com links temporários e remoção lógica durante atendimento. Upload PDF/JPG/PNG/WEBP, até 10 MB por arquivo. Sem persistência de conteúdo clínico no navegador.
 - Próximas etapas: receituário/documentos, vacinas e vermífugos vinculados ao catálogo e estoque, exames/procedimentos por categoria, retorno e agenda/portal, adendos auditáveis.
 - Publicação controlada: após CI e autorização explícita da migração, API primeiro, painel depois; portal não precisa ser republicado.
+
+### 17/12/2026 — Consultório, etapa 2 (candidata)
+- Receita simples e documentos: edição com identificação automática do CNPJ, tutor, paciente e usuário emissor; medicamentos manuais ou catálogo opcional, farmácia/manipulada, via, quantidade, posologia e orientações ricas. Prévia editável antes da emissão; confirmação idempotente com snapshot imutável, data/hora do servidor e reimpressão em duas vias.
+- Tipos de documento personalizados por CNPJ, título canônico automático e livre apenas em Outro. Legados preservados sem reconstruir dados históricos ausentes. Conteúdo de portal limitado à exposição anterior de atestado/orientação explicitamente marcada; snapshot de emissão não retornado ao portal.
+- CRMV profissional e registro do estabelecimento informados em cada emissão até configuração permanente; identificação complementar de dados ausentes apenas no documento. Assinatura manual obrigatória; não há assinatura digital certificada ou emissão de receituário de controle especial. Referência CFMV Res. 1321/2020 atualizada pela Res. 1653/2025. Não altera PDV/estoque nem adiciona medicamentos automaticamente.
+- Migração aditiva `20261218003000_clinical_document_issuance`, campos opcionais e tabela de tipos; sem reescrita de registros. Gate: CI e autorização específica de publicação, API antes do admin, portal sem redeploy.
