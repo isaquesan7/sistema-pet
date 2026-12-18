@@ -527,8 +527,9 @@ export async function contextoServicosClinicos(ctx,kind) {
 
 async function lancarServicoClinico(ctx,kind) {
   const {empresaId,organizacaoId,usuarioId,atendimentoId,dados}=ctx;
+  const quantidade=kind==="EXAME"?1:Number(dados.quantidade??1);
+  if(!Number.isInteger(quantidade)||quantidade<1)throw Error("QUANTIDADE_SERVICO_INTEIRA");
   if(!dados.chaveLancamento||dados.lancarComanda===false)throw Error("LANCAMENTO_CLINICO_OBRIGATORIO");
-  const quantidade=kind==="EXAME"?1:dados.quantidade??1;
   const hashLancamento=clinicalLaunchHash(kind,dados,quantidade);
   return prisma.$transaction(async tx=>{
     const atendimento=await validarAtendimento(tx,{id:atendimentoId,empresaId,organizacaoId,lock:true});
