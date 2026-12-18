@@ -16,7 +16,7 @@ import {
   Syringe, ArrowLeft, History, PawPrint, UserRound, Clock3, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, Eye, CalendarDays, Wallet,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
-import { formatCurrency, formatDate, formatDateTime } from "../lib/formatters.js";
+import { formatCurrency, formatDateTime } from "../lib/formatters.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";

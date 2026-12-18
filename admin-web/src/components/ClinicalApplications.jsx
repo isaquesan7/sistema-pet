@@ -144,7 +144,7 @@ function QuickApplicationProduct({kind,companyId,onClose,onSaved}){
  }
  async function save(){
   if(lock.current||!allowed()||!categoryId)return;lock.current=true;setBusy(true);setError("");
-  try{const r=await api.post("/catalogo/itens",{tipo:"PRODUTO",nome:form.nome.trim(),categoriaId,custoReferencia:Number(form.custo),precoVenda:Number(form.preco),produto:{marca:form.marca||null,unidade:form.unidade,controlaEstoque:form.controlaEstoque,controlaLote:form.controlaLote,controlaValidade:form.controlaValidade,estoqueMinimo:0}});if(!r.data.item?.id)throw Error("Cadastro não confirmado.");await onSaved(r.data.item.id);}
+  try{const r=await api.post("/catalogo/itens",{tipo:"PRODUTO",nome:form.nome.trim(),categoriaId:categoryId,custoReferencia:Number(form.custo),precoVenda:Number(form.preco),produto:{marca:form.marca||null,unidade:form.unidade,controlaEstoque:form.controlaEstoque,controlaLote:form.controlaLote,controlaValidade:form.controlaValidade,estoqueMinimo:0}});if(!r.data.item?.id)throw Error("Cadastro não confirmado.");await onSaved(r.data.item.id);}
   catch(e){setError(getApiErrorMessage(e));}finally{lock.current=false;setBusy(false);}
  }
  const valid=Boolean(categoryId&&form.nome.trim().length>=2&&form.custo!==""&&form.preco!==""&&Number(form.custo)>=0&&Number(form.preco)>=0);
