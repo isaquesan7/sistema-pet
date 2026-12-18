@@ -1063,6 +1063,7 @@ model ItemCatalogo {
   prescricoesItens PrescricaoItem[]
   vacinasAplicacoes VacinaAplicacao[]
   vermifugacoesAplicacoes VermifugacaoAplicacao[]
+  aplicacoesAgendadas AgendamentoAplicacaoClinica[]
   examesClinicos ExameClinico[]
   procedimentosClinicos ProcedimentoClinico[]
   atendimentosAgendados AtendimentoClinico[] @relation("AtendimentoItemAgendado")
@@ -2645,6 +2646,8 @@ model AtendimentoClinico {
   comanda     Comanda? @relation(fields: [comandaId], references: [id], onDelete: SetNull)
   itemAgendado ItemCatalogo? @relation("AtendimentoItemAgendado", fields: [itemAgendadoId], references: [id], onDelete: SetNull)
 
+  aplicacaoAgendada AgendamentoAplicacaoClinica? @relation("AtendimentoAplicacaoAgendada")
+  aplicacoesProgramadas AgendamentoAplicacaoClinica[] @relation("OrigemAplicacaoAgendada")
   prescricoes    PrescricaoClinica[]
   vacinas        VacinaAplicacao[]
   vermifugacoes  VermifugacaoAplicacao[]
@@ -2713,6 +2716,8 @@ model VacinaAplicacao {
   petId          String
   itemCatalogoId String?
   loteProdutoId  String?
+  chaveAplicacao String? @unique
+  registroAplicacao Json?
 
   nomeVacina  String
   fabricante  String?
@@ -2745,6 +2750,8 @@ model VermifugacaoAplicacao {
   petId          String
   itemCatalogoId String?
   loteProdutoId  String?
+  chaveAplicacao String? @unique
+  registroAplicacao Json?
 
   produto      String
   principioAtivo String?
@@ -2767,6 +2774,32 @@ model VermifugacaoAplicacao {
   @@index([petId, aplicadaEm])
   @@index([proximaDose])
   @@map("vermifugacoes_aplicacoes")
+}
+
+// Scheduled applications are appointments, never historical doses before confirmation.
+model AgendamentoAplicacaoClinica {
+  id String @id @default(cuid())
+  chave String @unique
+  hash String
+  origemId String
+  atendimentoId String @unique
+  itemCatalogoId String
+  tipo String
+  nomeProduto String
+  responsavelId String
+  responsavelNome String
+  observacoes String? @db.Text
+  confirmadaEm DateTime?
+  aplicacaoId String?
+  createdAt DateTime @default(now())
+
+  origem AtendimentoClinico @relation("OrigemAplicacaoAgendada", fields: [origemId], references: [id], onDelete: Restrict)
+  atendimento AtendimentoClinico @relation("AtendimentoAplicacaoAgendada", fields: [atendimentoId], references: [id], onDelete: Restrict)
+  itemCatalogo ItemCatalogo @relation(fields: [itemCatalogoId], references: [id], onDelete: Restrict)
+
+  @@index([origemId])
+  @@index([itemCatalogoId])
+  @@map("agendamentos_aplicacoes_clinicas")
 }
 
 model ExameClinico {

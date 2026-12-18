@@ -51,36 +51,32 @@ export const prescricaoSchema = z.object({
   })).min(1, "Adicione pelo menos um medicamento."),
 });
 
-export const vacinaSchema = z.object({
-  itemCatalogoId: z.string().optional().nullable(),
-  loteProdutoId: z.string().optional().nullable(),
-  nomeVacina: z.string().trim().min(1, "Nome da vacina é obrigatório."),
-  fabricante: texto,
-  numeroLote: texto,
-  dataValidade: data,
-  dose: texto,
-  via: texto,
-  local: texto,
-  aplicadaEm: dataHora,
-  proximaDose: data,
-  observacoes: texto,
-  consumirEstoque: z.boolean().optional().default(false),
+const applicationDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable();
+const applicationText = z.string().trim().max(500).optional().nullable();
+const clinicalApplicationSchema = z.object({
+  chaveAplicacao: z.string().uuid(),
+  itemCatalogoId: z.string().min(1),
+  responsavelId: z.string().min(1),
+  loteProdutoId: z.string().min(1).optional().nullable(),
+  numeroLote: applicationText,
+  dataValidade: applicationDate,
+  dose: applicationText,
+  aplicadaEm: z.string().datetime().optional().nullable(),
+  proximaDose: applicationDate,
+  observacoes: z.string().trim().max(10000).optional().nullable(),
+  consumirEstoque: z.boolean(),
   quantidadeEstoque: numeroPositivo.optional().default(1),
+  confirmarAgendamento: z.boolean().optional().default(false),
 });
-
-export const vermifugacaoSchema = z.object({
-  itemCatalogoId: z.string().optional().nullable(),
-  loteProdutoId: z.string().optional().nullable(),
-  produto: z.string().trim().min(1, "Produto é obrigatório."),
-  principioAtivo: texto,
-  dose: texto,
-  numeroLote: texto,
-  dataValidade: data,
-  aplicadaEm: dataHora,
-  proximaDose: data,
-  observacoes: texto,
-  consumirEstoque: z.boolean().optional().default(false),
-  quantidadeEstoque: numeroPositivo.optional().default(1),
+export const vacinaSchema = clinicalApplicationSchema.extend({fabricante:applicationText,via:applicationText,local:applicationText});
+export const vermifugacaoSchema = clinicalApplicationSchema.extend({principioAtivo:applicationText});
+export const agendarAplicacaoSchema = z.object({
+  chaveAplicacao:z.string().uuid(),
+  tipo:z.enum(["VACINA","VERMIFUGO"]),
+  itemCatalogoId:z.string().min(1),
+  responsavelId:z.string().min(1),
+  agendadoPara:z.string().datetime(),
+  observacoes:z.string().trim().max(10000).optional().nullable(),
 });
 
 export const exameSchema = z.object({

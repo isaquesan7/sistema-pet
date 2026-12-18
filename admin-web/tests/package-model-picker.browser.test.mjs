@@ -66,3 +66,5 @@ test("clinical workspace: desktop route, autosave, legacy notes, attachments, hi
 test("clinical workspace: mobile no overflow and clinical write flow", {timeout:90000}, t=>runBrowser(t,{fixture:"consultorio-workspace",dataset:"clinicTest",errorKey:"clinicError",width:390,height:844}));
 test("clinical issuance: desktop preview, edit, issue, two print copies and custom type", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError"}));
 test("clinical issuance: mobile preview and document modal without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError",width:390,height:844}));
+test("clinical applications: desktop lot selection, scheduling and quick product category", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError"}));
+test("clinical applications: mobile modal and quick registration without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError",width:390,height:844}));

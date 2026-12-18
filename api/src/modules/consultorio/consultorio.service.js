@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import {matchesApplicationCategory,applicationHash,brazilDay,validateAppliedDates} from "./clinical-application.contract.js";
 import { assertClinicalRevision } from "./clinical-record.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
@@ -120,9 +121,8 @@ async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProd
   await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${produto.id} ORDER BY "id" FOR UPDATE`;
 
   let lote = null;
-  if (produto.controlaLote) {
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
+  if (produto.controlaLote || produto.controlaValidade || loteProdutoId) {
+    const hoje = new Date(brazilDay()+"T00:00:00.000Z");
     if (loteProdutoId) {
       lote = await tx.loteProduto.findFirst({
         where: { id: loteProdutoId, produtoId: produto.id, OR: [{dataValidade:null},{dataValidade:{gte:hoje}}] },
@@ -197,6 +197,7 @@ const atendimentoInclude = empresaId => ({
       vendas: { where: { empresaId }, select: { id: true, numero: true, status: true, valorTotal: true } },
     },
   },
+  aplicacaoAgendada: true,
   prescricoes: { include: { veterinario: { select: { id: true, nome: true } }, itens: { include: { itemCatalogo: { select: { id: true, nome: true } } } } }, orderBy: { emitidaEm: "desc" } },
   vacinas: { include: { itemCatalogo: { select: { id: true, nome: true } }, loteProduto: true }, orderBy: { aplicadaEm: "desc" } },
   vermifugacoes: { include: { itemCatalogo: { select: { id: true, nome: true } }, loteProduto: true }, orderBy: { aplicadaEm: "desc" } },
@@ -423,81 +424,93 @@ export async function criarPrescricao({ empresaId, organizacaoId, usuarioId, ate
   });
 }
 
-export async function aplicarVacina({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
-  return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true });
-    exigirAtendimentoNaoCancelado(atendimento);
-    const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
-    if (item && item.tipo !== "PRODUTO") throw new Error("ITEM_DEVE_SER_PRODUTO");
-    exigirLoteDoProduto(item,dados.loteProdutoId);
-    const aplicacao = await tx.vacinaAplicacao.create({
-      data: {
-        atendimentoId,
-        petId: atendimento.petId,
-        itemCatalogoId: dados.itemCatalogoId || null,
-        loteProdutoId: dados.loteProdutoId || null,
-        nomeVacina: dados.nomeVacina,
-        fabricante: dados.fabricante || null,
-        numeroLote: dados.numeroLote || null,
-        dataValidade: dados.dataValidade ? new Date(`${dados.dataValidade}T00:00:00.000Z`) : null,
-        dose: dados.dose || null,
-        via: dados.via || null,
-        local: dados.local || null,
-        aplicadaEm: dados.aplicadaEm ? new Date(dados.aplicadaEm) : new Date(),
-        proximaDose: dados.proximaDose ? new Date(`${dados.proximaDose}T00:00:00.000Z`) : null,
-        observacoes: dados.observacoes || null,
-      },
-    });
-    if (dados.consumirEstoque) {
-      if (!item) throw new Error("ITEM_ESTOQUE_OBRIGATORIO");
-      const lote = await consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProdutoId: dados.loteProdutoId, quantidade: dados.quantidadeEstoque, origemTipo: "VACINA_APLICACAO", origemId: aplicacao.id });
-      if (lote) {
-        await tx.vacinaAplicacao.update({
-          where: { id: aplicacao.id },
-          data: { loteProdutoId: lote.id, numeroLote: aplicacao.numeroLote || lote.numeroLote, dataValidade: aplicacao.dataValidade || lote.dataValidade },
-        });
-      }
-    }
-    return tx.vacinaAplicacao.findUnique({ where: { id: aplicacao.id }, include: { itemCatalogo: true, loteProduto: true } });
-  });
+// Clinical application permissions are independent of general catalogue and HR access.
+const responsibleWhere = ({empresaId,organizacaoId}) => ({
+ empresaId,ativo:true,cargo:{ativo:true,permissoes:{some:{permissao:{codigo:"consultorio.vacinas"}}}},
+ usuario:{status:"ATIVO",organizacoes:{some:{organizacaoId,ativo:true}}}
+});
+async function applicationResponsible(tx,ctx,id) {
+ const link=await tx.usuarioEmpresa.findFirst({where:{...responsibleWhere(ctx),usuarioId:id},select:{usuario:{select:{id:true,nome:true}}}});
+ if(!link)throw Error("RESPONSAVEL_APLICACAO_INVALIDO");
+ return link.usuario;
 }
-
-export async function aplicarVermifugo({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
-  return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true });
-    exigirAtendimentoNaoCancelado(atendimento);
-    const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
-    if (item && item.tipo !== "PRODUTO") throw new Error("ITEM_DEVE_SER_PRODUTO");
-    exigirLoteDoProduto(item,dados.loteProdutoId);
-    const aplicacao = await tx.vermifugacaoAplicacao.create({
-      data: {
-        atendimentoId,
-        petId: atendimento.petId,
-        itemCatalogoId: dados.itemCatalogoId || null,
-        loteProdutoId: dados.loteProdutoId || null,
-        produto: dados.produto,
-        principioAtivo: dados.principioAtivo || null,
-        dose: dados.dose || null,
-        numeroLote: dados.numeroLote || null,
-        dataValidade: dados.dataValidade ? new Date(`${dados.dataValidade}T00:00:00.000Z`) : null,
-        aplicadaEm: dados.aplicadaEm ? new Date(dados.aplicadaEm) : new Date(),
-        proximaDose: dados.proximaDose ? new Date(`${dados.proximaDose}T00:00:00.000Z`) : null,
-        observacoes: dados.observacoes || null,
-      },
-    });
-    if (dados.consumirEstoque) {
-      if (!item) throw new Error("ITEM_ESTOQUE_OBRIGATORIO");
-      const lote = await consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProdutoId: dados.loteProdutoId, quantidade: dados.quantidadeEstoque, origemTipo: "VERMIFUGACAO_APLICACAO", origemId: aplicacao.id });
-      if (lote) {
-        await tx.vermifugacaoAplicacao.update({
-          where: { id: aplicacao.id },
-          data: { loteProdutoId: lote.id, numeroLote: aplicacao.numeroLote || lote.numeroLote, dataValidade: aplicacao.dataValidade || lote.dataValidade },
-        });
-      }
-    }
-    return tx.vermifugacaoAplicacao.findUnique({ where: { id: aplicacao.id }, include: { itemCatalogo: true, loteProduto: true } });
-  });
+async function applicationProduct(tx,ctx,id,kind) {
+ const item=await validarItem(tx,{...ctx,itemCatalogoId:id});
+ const category=await tx.categoriaItem.findFirst({where:{id:item.categoriaId||"",organizacaoId:ctx.organizacaoId}});
+ if(!item?.produto||item.tipo!=="PRODUTO"||!matchesApplicationCategory(category,kind))throw Error("CATEGORIA_APLICACAO_INVALIDA");
+ return item;
 }
+export async function contextoAplicacoes(ctx,kind) {
+ const a=await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
+ const[items,links,plans]=await Promise.all([
+  prisma.itemCatalogo.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},ativo:true,tipo:"PRODUTO",categoria:{organizacaoId:ctx.organizacaoId,ativo:true,tipo:"PRODUTO"}},select:{id:true,nome:true,codigoInterno:true,categoria:{select:{id:true,nome:true,tipo:true,ativo:true}},produto:{select:{unidade:true,marca:true,controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{select:{quantidade:true}},lotes:{select:{id:true,numeroLote:true,dataValidade:true,quantidadeAtual:true},orderBy:[{dataValidade:"asc"},{createdAt:"asc"}]}}}},orderBy:{nome:"asc"}}),
+  prisma.usuarioEmpresa.findMany({where:responsibleWhere(ctx),select:{usuario:{select:{id:true,nome:true}}},orderBy:{usuario:{nome:"asc"}}}),
+  prisma.agendamentoAplicacaoClinica.findMany({where:{tipo:kind,atendimento:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},petId:a.petId}},select:{id:true,tipo:true,nomeProduto:true,responsavelNome:true,confirmadaEm:true,atendimento:{select:{id:true,status:true,agendadoPara:true}}},orderBy:{createdAt:"desc"},take:50})
+ ]);
+ return {produtos:items.filter(i=>i.produto&&matchesApplicationCategory(i.categoria,kind)),responsaveis:links.map(l=>l.usuario),agendamentos:plans,hoje:brazilDay()};
+}
+export async function agendarAplicacao(ctx,dados) {
+ return prisma.$transaction(async tx=>{
+  const a=await validarAtendimento(tx,{...ctx,id:ctx.atendimentoId,lock:true});
+  const hash=applicationHash(dados);
+  const previous=await tx.agendamentoAplicacaoClinica.findUnique({where:{chave:dados.chaveAplicacao},include:{atendimento:{select:{id:true,agendadoPara:true,status:true}}}});
+  if(previous){
+   if(previous.origemId!==a.id||previous.hash!==hash)throw Error("APLICACAO_CHAVE_CONFLITO");
+   return previous;
+  }
+  exigirAtendimentoNaoCancelado(a);
+  const start=new Date(dados.agendadoPara);
+  if(!Number.isFinite(+start)||start<=new Date())throw Error("DATA_APLICACAO_INVALIDA");
+  const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,dados.tipo);
+  const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
+  const end=fimHorarioClinico(start,30);
+  await reservarHorarioClinico(tx,{empresaId:ctx.empresaId,inicio:start,fim:end});
+  const appointment=await tx.atendimentoClinico.create({data:{empresaId:a.empresaId,clienteId:a.clienteId,petId:a.petId,veterinarioId:responsible.id,agendadoPara:start,agendamentoFim:end,queixaPrincipal:"Aplicação programada: "+item.nome}});
+  return tx.agendamentoAplicacaoClinica.create({data:{chave:dados.chaveAplicacao,hash,origemId:a.id,atendimentoId:appointment.id,itemCatalogoId:item.id,tipo:dados.tipo,nomeProduto:item.nome,responsavelId:responsible.id,responsavelNome:responsible.nome,observacoes:dados.observacoes||null},include:{atendimento:{select:{id:true,agendadoPara:true,status:true}}}});
+ },{maxWait:10000,timeout:30000});
+}
+async function registrarAplicacao(ctx,dados,kind) {
+ return prisma.$transaction(async tx=>{
+  const a=await validarAtendimento(tx,{...ctx,id:ctx.atendimentoId,lock:true});
+  const model=kind==="VACINA"?tx.vacinaAplicacao:tx.vermifugacaoAplicacao;
+  const hash=applicationHash(dados);
+  const previous=await model.findUnique({where:{chaveAplicacao:dados.chaveAplicacao}});
+  if(previous){
+   if(previous.atendimentoId!==a.id||previous.registroAplicacao?.hash!==hash)throw Error("APLICACAO_CHAVE_CONFLITO");
+   return previous;
+  }
+  if(!["AGUARDANDO","EM_ATENDIMENTO"].includes(a.status))throw Error("ATENDIMENTO_ENCERRADO");
+  const plan=await tx.agendamentoAplicacaoClinica.findUnique({where:{atendimentoId:a.id}});
+  if(dados.confirmarAgendamento&&(!plan||plan.confirmadaEm||plan.tipo!==kind||plan.itemCatalogoId!==dados.itemCatalogoId||a.status!=="EM_ATENDIMENTO"))throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
+  if(plan&&!plan.confirmadaEm&&plan.tipo===kind&&plan.itemCatalogoId===dados.itemCatalogoId&&!dados.confirmarAgendamento)throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
+  const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,kind),produto=item.produto;
+  const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
+  const {at,validity,next}=validateAppliedDates(dados);
+  const qtd=validarQuantidadeClinica(item,dados.quantidadeEstoque);
+  exigirLoteDoProduto(item,dados.loteProdutoId);
+  const chosen=produto.lotes.find(l=>l.id===dados.loteProdutoId);
+  const tracked=produto.controlaLote||produto.controlaValidade;
+  if(dados.consumirEstoque&&!produto.controlaEstoque)throw Error("ITEM_NAO_CONTROLA_ESTOQUE");
+  if(dados.consumirEstoque&&tracked&&!chosen)throw Error("LOTE_APLICACAO_OBRIGATORIO");
+  const lotNumber=chosen?.numeroLote||dados.numeroLote||null;
+  const expiration=chosen?chosen.dataValidade:validity;
+  if(tracked&&!lotNumber)throw Error("LOTE_APLICACAO_OBRIGATORIO");
+  if(produto.controlaValidade&&!expiration)throw Error("VALIDADE_APLICACAO_OBRIGATORIA");
+  if(expiration&&(expiration.toISOString().slice(0,10)<brazilDay(at)||(dados.consumirEstoque&&expiration.toISOString().slice(0,10)<brazilDay())))throw Error("LOTE_VENCIDO");
+  if(chosen&&((dados.numeroLote&&dados.numeroLote!==chosen.numeroLote)||(dados.dataValidade&&dados.dataValidade!==chosen.dataValidade?.toISOString().slice(0,10))))throw Error("LOTE_INVALIDO");
+  const row=await model.create({data:{
+   atendimentoId:a.id,petId:a.petId,itemCatalogoId:item.id,loteProdutoId:chosen?.id||null,chaveAplicacao:dados.chaveAplicacao,
+   registroAplicacao:{version:1,hash,responsavelId:responsible.id,responsavelNome:responsible.nome,registradoPor:ctx.usuarioId,consumirEstoque:dados.consumirEstoque,quantidadeEstoque:dados.consumirEstoque?qtd:null,unidade:produto.unidade},
+   ...(kind==="VACINA"?{nomeVacina:item.nome,fabricante:dados.fabricante||produto.marca||null,via:dados.via||null,local:dados.local||null}:{produto:item.nome,principioAtivo:dados.principioAtivo||null}),
+   numeroLote:lotNumber,dataValidade:expiration,dose:dados.dose||null,aplicadaEm:at,proximaDose:next,observacoes:dados.observacoes||null
+  }});
+  if(dados.consumirEstoque)await consumirEstoqueClinico(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,item,loteProdutoId:chosen?.id,quantidade:qtd,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id});
+  if(dados.confirmarAgendamento)await tx.agendamentoAplicacaoClinica.update({where:{id:plan.id},data:{confirmadaEm:new Date(),aplicacaoId:row.id}});
+  return row;
+ },{maxWait:10000,timeout:30000});
+}
+export const aplicarVacina=ctx=>registrarAplicacao(ctx,ctx.dados,"VACINA");
+export const aplicarVermifugo=ctx=>registrarAplicacao(ctx,ctx.dados,"VERMIFUGO");
 
 export async function solicitarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {

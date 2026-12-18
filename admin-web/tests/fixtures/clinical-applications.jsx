@@ -1,0 +1,65 @@
+import React,{useState} from "react";
+import {createRoot} from "react-dom/client";
+import {MemoryRouter} from "react-router-dom";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import ClinicalApplications from "../../src/components/ClinicalApplications.jsx";
+import {AuthProvider} from "../../src/context/AuthContext.jsx";
+import api from "../../src/lib/api.js";
+import {setStoredSession,setSelectedCompanyId} from "../../src/lib/storage.js";
+import "../../src/index.css";
+import "../../src/care-redesign.css";
+
+const company={id:"app-ci",organizacaoId:"ci-org",nomeFantasia:"Empresa CI",tipo:"LOJA_CONSULTORIO",permissoes:["consultorio.vacinas","catalogo.gerenciar","catalogo.visualizar"]};
+setStoredSession({accessToken:"synthetic-app",usuario:{id:"vet",empresas:[company],organizacoes:[{id:"ci-org"}]}},false);setSelectedCompanyId(company.id);
+const current={id:"visit-ci",status:"EM_ATENDIMENTO",pet:{id:"pet-ci",nome:"Paciente CI"},vacinas:[],vermifugacoes:[]};
+const plan={id:"plan",tipo:"VACINA",nomeProduto:"Vacina CI",responsavelNome:"Responsável CI",atendimento:{id:"later",status:"AGUARDANDO",agendadoPara:new Date(Date.now()+86400000).toISOString()}};
+let plans=[],writes=[],wormProducts=[],categories=[{id:"vac",nome:"Vacinas",tipo:"PRODUTO",ativo:true}];
+const vaccine={id:"vac-item",nome:"Vacina CI",produto:{unidade:"UNIDADE",marca:"Marca CI",controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{quantidade:5},lotes:[{id:"lot-ci",numeroLote:"LOTE CI",dataValidade:"2099-12-31",quantidadeAtual:5},{id:"expired",numeroLote:"EXPIRADO",dataValidade:"2000-01-01",quantidadeAtual:1}]}};
+let updateDetail;
+api.defaults.adapter=async config=>{
+ const p=config.url,m=config.method;let data;
+ if(m==="get"){
+  if(p.includes("/aplicacoes/"))data={dados:{produtos:p.includes("/vacinas/")?[vaccine]:wormProducts,responsaveis:[{id:"vet",nome:"Responsável CI"}],agendamentos:p.includes("/vacinas/")?plans:[],hoje:"2026-12-17"}};
+  else if(p==="/catalogo/categorias")data={dados:categories};
+  else throw Error("unexpected GET "+p);
+ }else if(m==="post"){
+  const body=JSON.parse(config.data);writes.push({p,body});
+  if(p.endsWith("/aplicacoes/agendar")){plans=[plan];data={agendamento:plan};}
+  else if(p.endsWith("/vacinas")){const v={id:"record-ci",nomeVacina:"Vacina CI",numeroLote:"LOTE CI",dataValidade:"2099-12-31",aplicadaEm:body.aplicadaEm,registroAplicacao:{responsavelNome:"Responsável CI",consumirEstoque:body.consumirEstoque}};updateDetail(x=>({...x,vacinas:[v]}));data={vacina:v};}
+  else if(p==="/catalogo/categorias"){const c={id:"worm",nome:body.nome,tipo:"PRODUTO",ativo:true};categories=[...categories,c];data={categoria:c};}
+  else if(p==="/catalogo/itens"){const item={id:"worm-ci",nome:body.nome,produto:{...body.produto,estoque:{quantidade:0},lotes:[]}};wormProducts=[item];data={item};}
+  else throw Error("unexpected POST "+p);
+ }else throw Error("unexpected "+m+" "+p);
+ return {data,status:200,statusText:"OK",headers:{},config};
+};
+const qc=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
+function Fixture(){const[kind,setKind]=useState("VACINA"),[detail,setDetail]=useState(current);updateDetail=setDetail;return <main style={{padding:12}}><button onClick={()=>setKind("VERMIFUGO")}>Vermífugos</button><ClinicalApplications key={kind} kind={kind} detail={detail} companyId={company.id} orgId="ci-org" canEdit refresh={async()=>{}}/></main>}
+createRoot(document.getElementById("root")).render(<MemoryRouter><QueryClientProvider client={qc}><AuthProvider><Fixture/></AuthProvider></QueryClientProvider></MemoryRouter>);
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const until=async(fn,label)=>{for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error("Timeout: "+label+" "+document.body.innerText.slice(0,1500))};
+const button=(label,root=document)=>[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===label);
+const field=(label,root=document)=>[...root.querySelectorAll(".form-field")].find(x=>x.querySelector(".form-field__label")?.textContent===label)?.querySelector("input,textarea");
+const fill=(label,value,root=document)=>{const el=field(label,root);assert(el,"missing field "+label);const prototype=el.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));};
+const select=async(label,option)=>{const el=await until(()=>[...document.querySelectorAll("[role=combobox]")].find(x=>x.getAttribute("aria-label")===label),"select "+label);el.scrollIntoView({block:"center"});el.click();const target=await until(()=>[...document.querySelectorAll("[role=option]")].find(x=>x.textContent.includes(option)),"option "+option);target.click();};
+const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow");
+const fail=e=>{document.documentElement.dataset.applicationTest="fail";document.documentElement.dataset.applicationError=String(e?.stack||e)};
+window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));
+async function run(){
+ (await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"open")).click();
+ await select("Produto · vacina *","Vacina CI");await until(()=>field("Número do lote *"),"lot fields");layout();
+ assert(button("Registrar aplicação").disabled,"tracked product without lot enabled");
+ await select("Lote do estoque *","LOTE CI");
+ await until(()=>field("Número do lote *")?.value==="LOTE CI","lot filled");
+ assert(field("Validade *").value==="2099-12-31"&&field("Validade *").readOnly,"lot validity not authoritative");
+ assert(writes.length===0,"draft wrote data");button("Registrar aplicação").click();
+ await until(()=>document.body.innerText.includes("Aplicação registrada com sucesso."),"applied");assert(writes[0].body.loteProdutoId==="lot-ci"&&writes[0].body.consumirEstoque&&writes[0].body.responsavelId==="vet","bad application payload");
+ button("Nova aplicação").click();document.querySelectorAll('input[name="modo-aplicacao"]')[1].click();await select("Produto · vacina *","Vacina CI");assert(!field("Número do lote *"),"schedule requires stock lot");button("Agendar aplicação").click();
+ await until(()=>document.body.innerText.includes("Aplicação agendada."),"scheduled");assert(writes[1].p.endsWith("/aplicacoes/agendar")&&!("consumirEstoque" in writes[1].body),"schedule consumed stock");
+ button("Vermífugos").click();(await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"worming")).click();
+ await until(()=>document.body.innerText.includes("Nenhum produto ativo da categoria vermífugo"),"empty category");
+ document.querySelector('[aria-label="Cadastrar vermífugo"]').click();await until(()=>button("Criar categoria"),"category shortcut");
+ button("Criar categoria").click();await until(()=>!button("Criar categoria"),"category created");
+ fill("Nome do produto *","Vermífugo CI");fill("Custo (R$) *","10");fill("Preço de venda (R$) *","20");await until(()=>button("Cadastrar produto")&&!button("Cadastrar produto").disabled,"quick product ready");button("Cadastrar produto").click();
+ await until(()=>document.querySelector('[aria-label="Produto · vermífugo *"]')?.textContent.includes("Vermífugo CI"),"new product selected");assert(writes[2].body.nome==="Vermífugo"&&writes[3].body.categoriaId==="worm","wrong quick category");layout();
+ document.documentElement.dataset.applicationTest="pass";
+}run().catch(fail);

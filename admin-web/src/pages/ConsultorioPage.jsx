@@ -26,6 +26,7 @@ import QuickTutorPet from "../components/QuickTutorPet.jsx";
 import {getSelectedCompanyId} from "../lib/storage.js";
 import ClinicalRichEditor,{emptyClinicalRecord} from "../components/ClinicalRichEditor.jsx";
 import ClinicalAttachments from "../components/ClinicalAttachments.jsx";
+import ClinicalApplications from "../components/ClinicalApplications.jsx";
 import ClinicalIssuance from "../components/ClinicalIssuance.jsx";
 import "../operations-redesign.css";
 import "../clinical-workspace.css";
@@ -264,7 +265,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   }
 
   function openDetail(id){navigate(`/consultorio/atendimentos/${id}`);}
-  function setTab(value){if(value===tab)return;if(issuanceDraft&&!window.confirm("Sair da edição sem emitir o documento?"))return;setIssuanceDraft(false);navigate(`/consultorio/atendimentos/${detailId}/${value}`,{replace:true});}
+  function setTab(value){if(value===tab)return;if(issuanceDraft&&!window.confirm("Sair da edição sem confirmar o registro?"))return;setIssuanceDraft(false);navigate(`/consultorio/atendimentos/${detailId}/${value}`,{replace:true});}
   function editForm(update){
     const next=typeof update==="function"?update(formRef.current):update;
     formRef.current=next;setRecordForm(next);
@@ -314,13 +315,13 @@ function ConsultorioWorkspace({detailId,tab}) {
   async function startRecord(){if(dirtyRef.current&&!(await perform("save")))return;await perform("iniciar");}
   function finishRecord(){
     if(pending||attachmentBusy)return;
-    if(issuanceDraft){window.alert("Conclua ou descarte o documento em edição antes de finalizar.");return;}
+    if(issuanceDraft){window.alert("Conclua ou descarte o registro em edição antes de finalizar.");return;}
     if(!window.confirm("Finalizar o atendimento? As alterações do prontuário serão salvas, o registro ficará somente para leitura e o recebimento permanece no PDV."))return;
     void perform("finalizar");
   }
   function closeDetail(){
     if(pending||attachmentBusy)return;
-    if((dirtyRef.current||issuanceDraft)&&!window.confirm("Há alterações ou documentos não emitidos. Deseja sair sem salvá-los?"))return;
+    if((dirtyRef.current||issuanceDraft)&&!window.confirm("Há alterações ou registros não confirmados. Deseja sair sem salvá-los?"))return;
     navigate("/consultorio");
   }
   if(detailId)return <div className="page-stack clinic-page pv-clinical-workspace pv-operation-page">
@@ -339,8 +340,8 @@ function ConsultorioWorkspace({detailId,tab}) {
       {tab==="prontuario"&&<><ProntuarioTab form={recordForm} setForm={editForm} detail={detail} readOnly={!canWriteRecord||Boolean(activeAction&&activeAction!=="save")}/><ClinicalAttachments key={detail.id} detail={detail} orgId={orgId} companyId={companyId} canEdit={canWriteRecord&&!pending} onBusy={setAttachmentBusy}/></>}
       {tab==="historico"&&<PetClinicalHistory petId={detail.pet?.id} currentId={detail.id}/>}
       {tab==="prescricoes"&&<ClinicalIssuance key="receita" kind="RECEITA" detail={detail} products={products} companyId={companyId} orgId={orgId} canEdit={canPrescribe} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
-      {tab==="vacinas"&&<VacinasTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
-      {tab==="vermifugos"&&<VermifugosTab detail={detail} products={products} canEdit={canVaccinate} refresh={refreshClinic}/>}
+      {tab==="vacinas"&&<ClinicalApplications key="VACINA" kind="VACINA" detail={detail} orgId={orgId} companyId={companyId} canEdit={canVaccinate} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
+      {tab==="vermifugos"&&<ClinicalApplications key="VERMIFUGO" kind="VERMIFUGO" detail={detail} orgId={orgId} companyId={companyId} canEdit={canVaccinate} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="exames"&&<ExamesTab detail={detail} services={services} canEdit={canExams} refresh={refreshClinic}/>}
       {tab==="procedimentos"&&<ProcedimentosTab detail={detail} items={catalogQuery.data||[]} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic}/>}
       {tab==="documentos"&&<ClinicalIssuance key="documento" kind="DOCUMENTO" detail={detail} companyId={companyId} orgId={orgId} canEdit={canDocuments} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
@@ -482,39 +483,6 @@ function PetClinicalHistory({petId,currentId}){
  </article>)}</div>}
  {query.data&&<div className="pv-clinical-pagination"><span>Página {page} de {Math.max(1,Math.ceil(query.data.total/query.data.limite))}</span><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setSelected(null);}}><ChevronLeft size={16}/> Anterior</button><button className="secondary-button" disabled={page*query.data.limite>=query.data.total} onClick={()=>{setPage(p=>p+1);setSelected(null);}}>Próxima <ChevronRight size={16}/></button></div>}
  </section>;
-}
-
-function VacinasTab({ detail, products, canEdit, refresh }) {
-  const [form, setForm] = useState({ itemCatalogoId: "", nomeVacina: "", fabricante: "", numeroLote: "", dataValidade: "", dose: "", via: "SC", local: "", proximaDose: "", observacoes: "", consumirEstoque: false, quantidadeEstoque: 1 });
-  const [error, setError] = useState("");
-  const mutation = useMutation({ mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/vacinas`, form)).data, onSuccess: async () => { setForm({ itemCatalogoId: "", nomeVacina: "", fabricante: "", numeroLote: "", dataValidade: "", dose: "", via: "SC", local: "", proximaDose: "", observacoes: "", consumirEstoque: false, quantidadeEstoque: 1 }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  return <SimpleClinicalTab title="Registrar vacina" canEdit={canEdit} error={error} action={<button className="primary-button" disabled={mutation.isPending || !form.nomeVacina.trim()} onClick={() => mutation.mutate()}>Registrar aplicação</button>} editor={<div className="form-grid form-grid--3">
-    <FormField label="Produto do estoque"><StyledSelect className="form-control" value={form.itemCatalogoId} onChange={(e) => { const p = products.find((i) => i.id === e.target.value); setForm((f) => ({ ...f, itemCatalogoId: e.target.value, nomeVacina: p?.nome || f.nomeVacina })); }}><option value="">Sem vínculo</option>{products.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></FormField>
-    <FormField label="Vacina"><input className="form-control" value={form.nomeVacina} onChange={(e) => setForm({ ...form, nomeVacina: e.target.value })}/></FormField>
-    <FormField label="Fabricante"><input className="form-control" value={form.fabricante} onChange={(e) => setForm({ ...form, fabricante: e.target.value })}/></FormField>
-    <FormField label="Lote"><input className="form-control" value={form.numeroLote} onChange={(e) => setForm({ ...form, numeroLote: e.target.value })}/></FormField>
-    <FormField label="Validade"><input className="form-control" type="date" value={form.dataValidade} onChange={(e) => setForm({ ...form, dataValidade: e.target.value })}/></FormField>
-    <FormField label="Dose"><input className="form-control" value={form.dose} onChange={(e) => setForm({ ...form, dose: e.target.value })}/></FormField>
-    <FormField label="Via"><input className="form-control" value={form.via} onChange={(e) => setForm({ ...form, via: e.target.value })}/></FormField>
-    <FormField label="Local"><input className="form-control" value={form.local} onChange={(e) => setForm({ ...form, local: e.target.value })}/></FormField>
-    <FormField label="Próxima dose"><input className="form-control" type="date" value={form.proximaDose} onChange={(e) => setForm({ ...form, proximaDose: e.target.value })}/></FormField>
-    <label className="check-card clinic-stock-check"><input type="checkbox" checked={form.consumirEstoque} onChange={(e) => setForm({ ...form, consumirEstoque: e.target.checked })}/><span><strong>Baixar estoque</strong><small>FEFO automático quando houver lote.</small></span></label>
-  </div>} list={detail.vacinas?.length ? detail.vacinas.map((v) => <article className="clinic-history-card" key={v.id}><header><strong>{v.nomeVacina}</strong><span>{formatDateTime(v.aplicadaEm)}</span></header><div className="clinic-history-line"><b>Lote {v.numeroLote || "—"}</b><span>Val. {formatDate(v.dataValidade)} · Próxima {formatDate(v.proximaDose)}</span></div></article>) : <div className="mini-empty">Nenhuma vacina registrada.</div>} />;
-}
-
-function VermifugosTab({ detail, products, canEdit, refresh }) {
-  const [form, setForm] = useState({ itemCatalogoId: "", produto: "", principioAtivo: "", dose: "", numeroLote: "", dataValidade: "", proximaDose: "", observacoes: "", consumirEstoque: false, quantidadeEstoque: 1 });
-  const [error, setError] = useState("");
-  const mutation = useMutation({ mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/vermifugacoes`, form)).data, onSuccess: async () => { setForm({ itemCatalogoId: "", produto: "", principioAtivo: "", dose: "", numeroLote: "", dataValidade: "", proximaDose: "", observacoes: "", consumirEstoque: false, quantidadeEstoque: 1 }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  return <SimpleClinicalTab title="Registrar vermifugação" canEdit={canEdit} error={error} action={<button className="primary-button" disabled={mutation.isPending || !form.produto.trim()} onClick={() => mutation.mutate()}>Registrar</button>} editor={<div className="form-grid form-grid--3">
-    <FormField label="Produto do estoque"><StyledSelect className="form-control" value={form.itemCatalogoId} onChange={(e) => { const p = products.find((i) => i.id === e.target.value); setForm((f) => ({ ...f, itemCatalogoId: e.target.value, produto: p?.nome || f.produto })); }}><option value="">Sem vínculo</option>{products.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></FormField>
-    <FormField label="Produto"><input className="form-control" value={form.produto} onChange={(e) => setForm({ ...form, produto: e.target.value })}/></FormField>
-    <FormField label="Princípio ativo"><input className="form-control" value={form.principioAtivo} onChange={(e) => setForm({ ...form, principioAtivo: e.target.value })}/></FormField>
-    <FormField label="Dose"><input className="form-control" value={form.dose} onChange={(e) => setForm({ ...form, dose: e.target.value })}/></FormField>
-    <FormField label="Lote"><input className="form-control" value={form.numeroLote} onChange={(e) => setForm({ ...form, numeroLote: e.target.value })}/></FormField>
-    <FormField label="Próxima dose"><input className="form-control" type="date" value={form.proximaDose} onChange={(e) => setForm({ ...form, proximaDose: e.target.value })}/></FormField>
-    <label className="check-card clinic-stock-check"><input type="checkbox" checked={form.consumirEstoque} onChange={(e) => setForm({ ...form, consumirEstoque: e.target.checked })}/><span><strong>Baixar estoque</strong><small>Registra consumo interno.</small></span></label>
-  </div>} list={detail.vermifugacoes?.length ? detail.vermifugacoes.map((v) => <article className="clinic-history-card" key={v.id}><header><strong>{v.produto}</strong><span>{formatDateTime(v.aplicadaEm)}</span></header><div className="clinic-history-line"><b>{v.dose || "Dose não informada"}</b><span>Próxima {formatDate(v.proximaDose)}</span></div></article>) : <div className="mini-empty">Nenhuma vermifugação registrada.</div>} />;
 }
 
 function ExamesTab({ detail, services, canEdit, refresh }) {
