@@ -605,6 +605,8 @@ model Empresa {
   fluxosFiscaisUnificadosCi FluxoFiscalUnificadoCi[]
   documentosFiscais DocumentoFiscal[]
   atendimentosClinicos AtendimentoClinico[]
+  agendaClinica AgendaClinicaConfiguracao?
+  bloqueiosClinicos AgendaClinicaBloqueio[]
   tiposDocumentoClinico TipoDocumentoClinicoPersonalizado[]
   agendamentosBanhoTosa AgendamentoBanhoTosa[]
   ordensBanhoTosa       OrdemServicoBanhoTosa[]
@@ -2603,6 +2605,28 @@ model AnexoBanhoTosa {
 // CONSULTÓRIO VETERINÁRIO
 // ======================================================
 
+model AgendaClinicaConfiguracao {
+  empresaId String @id
+  horarios Json
+  updatedAt DateTime @updatedAt
+  empresa Empresa @relation(fields:[empresaId],references:[id],onDelete:Restrict)
+  @@map("agenda_clinica_configuracoes")
+}
+model AgendaClinicaBloqueio {
+  id String @id @default(cuid())
+  empresaId String
+  veterinarioId String?
+  inicio DateTime
+  fim DateTime
+  motivo String
+  canceladoEm DateTime?
+  createdAt DateTime @default(now())
+  empresa Empresa @relation(fields:[empresaId],references:[id],onDelete:Restrict)
+  @@index([empresaId,inicio,fim])
+  @@index([veterinarioId,inicio,fim])
+  @@map("agenda_clinica_bloqueios")
+}
+
 model AtendimentoClinico {
   id            String @id @default(cuid())
   empresaId     String
@@ -2613,6 +2637,8 @@ model AtendimentoClinico {
   itemAgendadoId String?
   retornoOrigemId String?
   chaveRetorno String?
+  chaveAgenda String?
+  confirmadoEm DateTime?
 
   status StatusAtendimentoClinico @default(AGUARDANDO)
   origem OrigemAgendamentoConsultorio @default(INTERNO)
@@ -2667,6 +2693,7 @@ model AtendimentoClinico {
   @@index([itemAgendadoId])
   @@index([retornoOrigemId])
   @@unique([retornoOrigemId,chaveRetorno], map:"atendimento_retorno_chave_key")
+  @@unique([empresaId,chaveAgenda],map:"atendimento_agenda_chave_key")
   @@map("atendimentos_clinicos")
 }
 

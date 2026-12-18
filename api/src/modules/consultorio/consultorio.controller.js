@@ -1,5 +1,5 @@
 import {
-  atendimentoSchema,
+  atendimentoSchema,agendaCreateSchema,agendaMoveSchema,agendaConfirmSchema,agendaConfigSchema,agendaBlockSchema,
   retornoSchema,
   anexoClinicoSchema,
   atendimentoAtualizarSchema,
@@ -84,6 +84,13 @@ function mapError(error, res, next) {
     LANCAMENTO_CLINICO_CHAVE_CONFLITO:[409,"Esta operação já foi registrada com dados diferentes. Confira a lista antes de tentar novamente."],
     LANCAMENTO_CLINICO_OBRIGATORIO:[400,"O serviço deve ser lançado na comanda."],
     PRECO_CLINICO_ALTERADO:[409,"O preço do serviço mudou. Atualize a lista e confira o valor."],
+    AGENDA_CHAVE_CONFLITO:[409,"O agendamento já foi registrado com dados diferentes. Confira a agenda."],
+    AGENDA_APLICACAO_RESPONSAVEL:[409,"Mantenha o responsável da aplicação programada."],
+    AGENDA_HORARIOS_INVALIDOS:[400,"Confira as faixas de horário; início deve anteceder o fim e não pode haver sobreposição."],
+    AGENDA_CONFIG_DESATUALIZADA:[409,"Os horários foram atualizados por outra sessão. Reabra as configurações."],
+    AGENDA_BLOQUEIO_OCUPADO:[409,"Há agendamento neste período. Reagende ou cancele antes de bloquear."],
+    AGENDA_BLOQUEIO_NAO_ENCONTRADO:[404,"Bloqueio não encontrado."],
+    AGENDA_PERIODO_EXTENSO:[400,"Selecione um período menor."],
     RETORNO_ATENDIMENTO_NAO_FINALIZADO:[409,"Finalize a consulta antes de marcar o retorno."],
     RETORNO_DATA_INVALIDA:[400,"Selecione uma data e horário futuros."],
     RETORNO_JA_AGENDADO:[409,"Esta consulta já possui um retorno. Confira o vínculo no prontuário."],
@@ -312,3 +319,24 @@ async function emitirRegistro(req,res,next,kind,schema){
 }
 export const emitirReceita=(req,res,next)=>emitirRegistro(req,res,next,"RECEITA",emitirReceitaSchema);
 export const emitirDocumento=(req,res,next)=>emitirRegistro(req,res,next,"DOCUMENTO",emitirDocumentoSchema);
+
+
+const agendaCtx=req=>({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,id:req.params.id});
+export async function agenda(req,res,next){
+ try{const dados=await service.consultarAgenda({...agendaCtx(req),inicio:req.query.inicio,fim:req.query.fim,veterinarioId:typeof req.query.veterinarioId==="string"?req.query.veterinarioId:undefined});res.json({success:true,dados});}
+ catch(e){mapError(e,res,next);}
+}
+function agendaWrite(schema,fn,acao,entidade="AtendimentoClinico"){
+ return async(req,res,next)=>{try{
+  const dados=schema?parse(schema,req.body,res):{};if(!dados)return;
+  const row=await fn(agendaCtx(req),dados);
+  await auditar(req,acao,entidade,row.id||req.empresa.id,{agenda:true});
+  res.json({success:true,dados:row});
+ }catch(e){mapError(e,res,next);}};
+}
+export const criarAgendamento=agendaWrite(agendaCreateSchema,service.novoAgendamentoClinico,"AGENDAR_CONSULTA");
+export const confirmarAgendamento=agendaWrite(agendaConfirmSchema,service.confirmarAgendamentoClinico,"CONFIRMAR_AGENDAMENTO");
+export const reagendar=agendaWrite(agendaMoveSchema,service.reagendarClinico,"REAGENDAR_ATENDIMENTO");
+export const configurarAgenda=agendaWrite(agendaConfigSchema,service.configurarAgendaClinica,"CONFIGURAR_AGENDA","AgendaClinicaConfiguracao");
+export const bloquearAgenda=agendaWrite(agendaBlockSchema,service.bloquearAgendaClinica,"BLOQUEAR_AGENDA","AgendaClinicaBloqueio");
+export const desbloquearAgenda=agendaWrite(null,service.desbloquearAgendaClinica,"DESBLOQUEAR_AGENDA","AgendaClinicaBloqueio");

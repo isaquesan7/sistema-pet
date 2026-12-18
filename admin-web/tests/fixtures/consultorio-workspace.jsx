@@ -20,6 +20,7 @@ api.defaults.adapter=async config=>{
  if(m==="get"){
   if(p==="/clientes")data={dados:[client]};
   else if(p==="/catalogo/itens")data={dados:[]};
+  else if(p==="/consultorio/agenda")data={dados:{atendimentos:[],config:null,bloqueios:[],ocupacoesExternas:[]}};
   else if(p==="/consultorio/profissionais")data={dados:[{id:"vet-ci",nome:"Responsável CI"}]};
   else if(p==="/consultorio/resumo")data={dados:{total:1}};
   else if(p==="/consultorio/atendimentos")data={dados:[current]};
@@ -51,6 +52,7 @@ const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"hori
 const fail=e=>{document.documentElement.dataset.clinicTest="fail";document.documentElement.dataset.clinicError=String(e?.stack||e)};
 window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));window.confirm=()=>true;
 async function run(){
+ await until(()=>button("Atendimentos"),"tabs");button("Atendimentos").click();
  await until(()=>button("Abrir"),"attendance list");button("Abrir").click();
  await until(()=>editor()&&button("Iniciar atendimento"),"full page");assert(!document.querySelector('[role="dialog"]'),"attendance remained modal");layout();
  button("Iniciar atendimento").click();await until(()=>button("Finalizar atendimento")&&!button("Finalizar atendimento").disabled,"start");

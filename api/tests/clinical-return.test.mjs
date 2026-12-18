@@ -10,7 +10,7 @@ test("return requires request key, timezone-aware date, and responsible professi
 });
 test("locks company and professional agendas, and checks overlap in either company or assigned professional",async()=>{
  const locks=[];let where;
- const tx={$queryRaw:async(_,...params)=>locks.push(...params),atendimentoClinico:{findFirst:async q=>{where=q.where;return {id:"occupied"};}}};
+ const tx={$queryRaw:async(_,...params)=>locks.push(...params),agendaClinicaConfiguracao:{findUnique:async()=>null},agendaClinicaBloqueio:{findFirst:async()=>null},atendimentoClinico:{findFirst:async q=>{where=q.where;return {id:"occupied"};}}};
  const inicio=new Date("2027-01-01T12:00:00Z"),fim=fimHorarioClinico(inicio,30);
  await assert.rejects(reservarHorarioClinico(tx,{empresaId:"co",organizacaoId:"org",veterinarioId:"vet",inicio,fim}),/HORARIO_INDISPONIVEL/);
  assert.deepEqual(locks,["pointvet-clinic-agenda:co","pointvet-clinic-vet:org:vet"]);assert.deepEqual(where.AND,[{OR:[{empresaId:"co"},{veterinarioId:"vet",empresa:{organizacaoId:"org"}}]}]);assert.equal(+fim-+inicio,1800000);

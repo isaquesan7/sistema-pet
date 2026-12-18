@@ -1,0 +1,40 @@
+.pv-clinical-list-tabs{display:inline-flex;align-self:flex-start;gap:5px;background:#fff;border:1px solid #e1e5ee;border-radius:13px;padding:5px}
+.pv-clinical-list-tabs button,.pv-agenda-modes button{display:flex;align-items:center;gap:8px;border:0;background:transparent;color:#59657a;font-size:13px;font-weight:650;padding:10px 15px;border-radius:9px;cursor:pointer;white-space:nowrap}
+.pv-clinical-list-tabs button.is-active,.pv-agenda-modes button.is-active{color:#5048c4;background:#eeecfc}
+.pv-agenda{padding:0!important;overflow:hidden;border-radius:17px;background:#fff}
+.pv-agenda-heading,.pv-agenda-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:20px;border-bottom:1px solid #edf0f4}
+.pv-agenda-title{display:flex;align-items:center;gap:12px;min-width:0}.pv-agenda-title h2{margin:0;color:#17243b;font-size:18px;letter-spacing:-.25px}.pv-agenda-title p{margin:5px 0 0;color:#69768a;font-size:12px}
+.pv-agenda-icon{width:44px;height:44px;flex:none;border-radius:13px;background:#eeecfc;color:#5b52cf;display:grid;place-items:center}
+.pv-agenda-actions,.pv-agenda-filters,.pv-agenda-period{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pv-agenda-controls{padding:14px 20px}.pv-agenda-period-label{display:grid;gap:4px;min-width:145px;align-items:center;text-align:center}.pv-agenda-period-label strong{text-transform:capitalize;font-weight:750;font-size:13px;color:#233047}.pv-agenda-period-label input{border:0;background:transparent;font:inherit;color:#64748b;font-size:11px;text-align:center;width:100%;min-height:20px}
+.pv-agenda-filters .pv-select{min-width:180px}.pv-agenda-modes{display:flex;gap:2px;background:#f6f7fb;border:1px solid #e6e8ef;border-radius:10px;padding:3px}.pv-agenda-modes button{padding:8px 12px;font-size:12px}
+.pv-agenda-legend{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;padding:14px 20px;color:#65748b;font-size:11px;border-bottom:1px solid #edf0f4}
+.pv-agenda-legend>span,.pv-agenda-legend small{display:inline-flex;gap:6px;align-items:center}.pv-agenda-legend small{margin-left:auto}
+.tone-consulta{--tone:#5b51c8;--tint:#f0edff;--line:#dcd6fb}.tone-retorno{--tone:#08785e;--tint:#e9f8f1;--line:#bde9d5}.tone-vacina{--tone:#1e6da9;--tint:#e9f4ff;--line:#c9e0f7}.tone-vermifugo{--tone:#9a5905;--tint:#fff5dd;--line:#f3deb0}.tone-exame{--tone:#8a4397;--tint:#f9eefc;--line:#eed6f3}.tone-procedimento{--tone:#b04f35;--tint:#fff1ea;--line:#f6d5c8}
+.pv-agenda-legend i,.pv-agenda-month-event i{width:8px;height:8px;display:inline-block;flex:none;border-radius:50%;background:var(--tone,#5b51c8)}
+.pv-agenda-grid-scroll{overflow-x:auto;max-height:780px;overflow-y:auto;overscroll-behavior:contain}
+.pv-agenda-grid{display:grid;min-width:0}.pv-agenda-grid.is-week{min-width:1120px}
+.pv-agenda-colhead{position:sticky;top:0;z-index:2;background:#f7f9fc;border-bottom:1px solid #e4e8ee;font-size:12px;font-weight:700;padding:13px 10px;white-space:nowrap;color:#617086;text-align:center}
+.pv-agenda-colhead.is-today{background:#eeecfc;color:#5146c9}
+.pv-agenda-time,.pv-agenda-cell{border-bottom:1px solid #eef1f5;min-height:48px;min-width:0;padding:7px}
+.pv-agenda-time{display:flex;align-items:flex-start;justify-content:center;background:#fafbfc;padding-top:14px;font-size:12px;font-weight:600;color:#66758a;position:sticky;left:0;z-index:1}
+.pv-agenda-cell{border-left:1px solid #eef1f5;display:grid;gap:5px;align-content:center;background:#fff}.pv-agenda-cell.is-closed{background:repeating-linear-gradient(135deg,#f8f9fa,#f8f9fa 6px,#f3f5f8 6px,#f3f5f8 7px)}
+.pv-agenda-cell.is-busy{background-color:#f7f8fb}
+.pv-agenda-event,.pv-agenda-block{width:100%;display:flex;align-items:flex-start;gap:8px;text-align:left;background:var(--tint,#f0edff);color:var(--tone,#5b51c8);border:1px solid var(--line,#dcd6fb);border-left:3px solid var(--tone,#5b51c8);padding:9px 11px;border-radius:8px;cursor:pointer;min-width:0;font:inherit}
+.pv-agenda-event>svg,.pv-agenda-block>svg{flex-shrink:0;margin-top:2px}
+.pv-agenda-event>div,.pv-agenda-block>span{display:grid;gap:3px;min-width:0}.pv-agenda-event strong,.pv-agenda-block strong{font-size:13px;overflow-wrap:anywhere}.pv-agenda-event small,.pv-agenda-block small{font-size:11px;color:var(--tone,#526075);overflow-wrap:anywhere}
+.pv-agenda-event.is-other{opacity:.65}.pv-agenda-event.is-cancelled{opacity:.55;border-left-color:#8490a0;text-decoration:line-through}.pv-agenda-state{margin-left:auto;flex:none}
+.pv-agenda-block{--tone:#657389;--tint:#f0f2f5;--line:#d6dce5}
+.pv-agenda-free{min-height:32px;display:flex;align-items:center;gap:6px;padding:5px 10px;text-align:left;color:#65758a;border:1px dashed transparent;background:transparent;border-radius:7px;font-size:11px;cursor:pointer}
+.pv-agenda-free:not(:disabled):hover,.pv-agenda-free:focus-visible{border-color:#a8a1ed;color:#5547c9;background:#f4f2ff}.pv-agenda-free:disabled{opacity:.48;cursor:default}
+.pv-agenda-slot-text{font-size:11px;color:#8290a1;display:flex;align-items:center;gap:5px;padding:5px 10px}
+.pv-agenda-month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
+.pv-agenda-weekday{padding:12px 5px;background:#f7f9fc;text-align:center;color:#64748b;font-size:12px;border-bottom:1px solid #e4e8ee}
+.pv-agenda-month-day{text-align:left;border:0;border-right:1px solid #edf0f4;border-bottom:1px solid #edf0f4;background:white;min-height:105px;padding:9px;display:flex;flex-direction:column;align-items:stretch;gap:5px;font:inherit;cursor:pointer;min-width:0}
+.pv-agenda-month-day:hover{background:#f8f7ff}.pv-agenda-month-day>strong{font-size:14px;color:#233047}.pv-agenda-month-day.is-outside{background:#f7f8fa;color:#a0a8b6}.pv-agenda-month-day.is-today>strong{background:#6155d5;color:white;border-radius:50%;width:25px;height:25px;display:grid;place-items:center}.pv-agenda-month-day small{font-size:10px;color:#66758a;display:flex;align-items:center;gap:3px}
+.pv-agenda-month-event{display:flex;gap:4px;align-items:center;background:var(--tint);color:var(--tone);border-radius:4px;font-size:10px;padding:3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-agenda-event-detail{display:grid;gap:12px;padding:4px 0 14px;color:#26344b}.pv-agenda-event-detail h3,.pv-agenda-event-detail p{margin:0}.pv-agenda-event-detail h3{font-size:22px}.pv-agenda-event-detail p{color:#66758a;font-size:13px}.pv-agenda-event-detail>div{display:flex;align-items:center;gap:8px;color:#526075;font-size:13px}
+.pv-agenda-type-pill{display:inline-flex;justify-self:start;background:var(--tint);color:var(--tone);font-size:12px;font-weight:700;border-radius:8px;padding:6px 10px}
+.pv-agenda-detail-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #e6e9ef;padding-top:14px}
+.pv-agenda-hours{display:grid;gap:8px;margin-top:15px}.pv-agenda-hours-row{display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px;align-items:start;border:1px solid #e4e8ef;border-radius:10px;padding:10px}.pv-agenda-hours-row>label{display:flex;align-items:center;gap:8px;font-size:13px;padding:9px 0}.pv-agenda-hours-times{display:flex;align-items:center;gap:5px;margin-bottom:5px}.pv-agenda-hours-times input{min-width:0;flex:1}.pv-agenda-hours-row small{color:#64748b;font-size:12px}.pv-agenda-hours-row .ghost-button{font-size:12px;padding:5px}
+@media(max-width:720px){.pv-agenda-heading,.pv-agenda-controls{padding:12px;gap:10px}.pv-agenda-actions{width:100%}.pv-agenda-actions button{flex:1;font-size:12px;padding:8px;white-space:normal;justify-content:center}.pv-agenda-period,.pv-agenda-filters{width:100%;justify-content:space-between}.pv-agenda-period-label{flex:1;min-width:0}.pv-agenda-filters .pv-select{flex:1;min-width:140px}.pv-agenda-modes button{padding:8px 7px}.pv-agenda-legend{padding:10px 12px;gap:7px 12px}.pv-agenda-legend small{margin-left:0}.pv-agenda-month-day{min-height:70px;padding:5px}.pv-agenda-month-event{display:none}.pv-agenda-month-day small{font-size:9px;overflow-wrap:anywhere}.pv-agenda-hours-row{grid-template-columns:1fr;gap:3px}.pv-agenda-hours-row>label{padding:0}.pv-agenda-grid-scroll{max-height:650px}}
