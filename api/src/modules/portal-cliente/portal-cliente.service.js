@@ -389,7 +389,11 @@ export async function blockedIntervals({ organizationId, kind, start, end }) {
       OR:[{agendamentoFim:{gt:from}},{agendamentoFim:null,agendadoPara:{gt:new Date(from.getTime()-30*60000)}}] },
     select: { agendadoPara: true, agendamentoFim: true, status: true },
   });
-  return { empresa: company, capacidade: 1, bloqueios: appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim||fimHorarioClinico(a.agendadoPara,30), status: a.status })) };
+  const [config,blocks]=await Promise.all([
+    prisma.agendaClinicaConfiguracao.findUnique({where:{empresaId:company.id},select:{horarios:true}}),
+    prisma.agendaClinicaBloqueio.findMany({where:{empresaId:company.id,canceladoEm:null,inicio:{lt:to},fim:{gt:from}},select:{inicio:true,fim:true}}),
+  ]);
+  return { empresa: company, capacidade: 1, horarios:config?.horarios??null, bloqueios: [...appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim||fimHorarioClinico(a.agendadoPara,30), status: a.status })),...blocks.map(b=>({...b,status:"BLOQUEADO"}))] };
 }
 
 export async function scheduleClinic({ account, petId, itemCatalogoId, inicio, complaint }) {

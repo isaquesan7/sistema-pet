@@ -118,3 +118,15 @@ export const anexoClinicoSchema = z.object({
   mimeType: z.enum(["image/jpeg","image/png","image/webp","application/pdf"]),
   base64: z.string().min(4).max(13981016),
 });
+
+const agendaDate=z.string().datetime({offset:true});
+const agendaVet=z.string().trim().min(1);
+export const agendaCreateSchema=z.object({
+ chaveAgenda:z.string().uuid(),clienteId:z.string().min(1),petId:z.string().min(1),
+ itemCatalogoId:z.string().min(1),veterinarioId:agendaVet,agendadoPara:agendaDate,
+ queixaPrincipal:z.string().trim().max(2000).optional().nullable(),
+});
+export const agendaMoveSchema=z.object({agendadoPara:agendaDate,veterinarioId:agendaVet,versao:z.string().datetime({offset:true})});
+export const agendaConfirmSchema=z.object({versao:z.string().datetime({offset:true})});
+export const agendaConfigSchema=z.object({horarios:z.array(z.object({dia:z.number().int().min(0).max(6),inicio:z.string(),fim:z.string()})).max(14),versao:z.string().datetime({offset:true}).nullable()});
+export const agendaBlockSchema=z.object({inicio:agendaDate,fim:agendaDate,veterinarioId:agendaVet.optional().nullable(),motivo:z.string().trim().min(1).max(200)});

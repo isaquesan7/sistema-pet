@@ -28,6 +28,13 @@ router.post("/atendimentos/:id/documentos/emitir", exigirPermissao("consultorio.
 router.post("/tipos-documento", exigirPermissao("consultorio.documentos"), controller.tipoDocumento);
 router.get("/profissionais", exigirPermissao("consultorio.acessar"), controller.profissionais);
 router.post("/atendimentos/:id/retornos", exigirPermissao("consultorio.prontuario"), controller.retorno);
+router.get("/agenda", exigirPermissao("consultorio.acessar"), controller.agenda);
+router.post("/agenda/agendamentos", exigirPermissao("consultorio.prontuario"), controller.criarAgendamento);
+router.post("/agenda/agendamentos/:id/confirmar", exigirPermissao("consultorio.prontuario"), controller.confirmarAgendamento);
+router.patch("/agenda/agendamentos/:id", exigirPermissao("consultorio.prontuario"), controller.reagendar);
+router.put("/agenda/configuracao", exigirPermissao("consultorio.prontuario"), controller.configurarAgenda);
+router.post("/agenda/bloqueios", exigirPermissao("consultorio.prontuario"), controller.bloquearAgenda);
+router.delete("/agenda/bloqueios/:id", exigirPermissao("consultorio.prontuario"), controller.desbloquearAgenda);
 router.get("/resumo", exigirPermissao("consultorio.acessar"), controller.resumo);
 router.get("/atendimentos", exigirPermissao("consultorio.acessar"), controller.listar);
 router.post("/atendimentos", exigirPermissao("consultorio.prontuario"), controller.criar);

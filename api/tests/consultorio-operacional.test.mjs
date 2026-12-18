@@ -15,7 +15,7 @@ test("fila clínica usa dia agendado ou criação para espontâneo; intervalos e
 test("agenda adquire trava por empresa ANTES de conferir sobreposição",async()=>{
  const eventos=[];const inicio=new Date("2026-12-16T12:00Z"),fim=fimHorarioClinico(inicio,30);
  let conflito=false;
- const tx={$queryRaw:async(...args)=>eventos.push(["lock",args[1]]),atendimentoClinico:{findFirst:async q=>{eventos.push(["read",q.where]);return conflito?{id:"ocupado"}:null;}}};
+ const tx={$queryRaw:async(...args)=>eventos.push(["lock",args[1]]),agendaClinicaConfiguracao:{findUnique:async()=>null},agendaClinicaBloqueio:{findFirst:async()=>null},atendimentoClinico:{findFirst:async q=>{eventos.push(["read",q.where]);return conflito?{id:"ocupado"}:null;}}};
  await reservarHorarioClinico(tx,{empresaId:"CI",inicio,fim,ignorarId:"self"});
  assert.deepEqual(eventos[0],["lock","pointvet-clinic-agenda:CI"]);
  assert.equal(eventos[1][1].empresaId,"CI");assert.deepEqual(eventos[1][1].id,{not:"self"});
@@ -39,3 +39,4 @@ test("lote deve pertencer ao produto; atendimento cancelado não recebe registro
  assert.throws(()=>exigirAtendimentoNaoCancelado({status:"CANCELADO"}),/ATENDIMENTO_ENCERRADO/);
  assert.doesNotThrow(()=>exigirAtendimentoNaoCancelado({status:"FINALIZADO"}));
 });
+

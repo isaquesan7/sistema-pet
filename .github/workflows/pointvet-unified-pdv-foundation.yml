@@ -533,7 +533,7 @@ jobs:
           npm ci
           npx prisma validate
           node --test tests/grooming-checklist.test.mjs
-          node --test tests/consultorio-operacional.test.mjs tests/clinical-record.test.mjs tests/clinical-issuance.test.mjs tests/clinical-application.test.mjs tests/clinical-service.test.mjs tests/clinical-return.test.mjs
+          node --test tests/consultorio-operacional.test.mjs tests/clinical-record.test.mjs tests/clinical-issuance.test.mjs tests/clinical-application.test.mjs tests/clinical-service.test.mjs tests/clinical-return.test.mjs tests/clinical-agenda.test.mjs
           node --test tests/clientes-cadastro.test.mjs
           node --test tests/catalogo-identificacao.test.mjs tests/funcionarios-matricula.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
@@ -651,7 +651,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.

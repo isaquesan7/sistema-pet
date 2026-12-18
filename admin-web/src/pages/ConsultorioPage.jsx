@@ -28,6 +28,7 @@ import ClinicalRichEditor,{emptyClinicalRecord} from "../components/ClinicalRich
 import ClinicalAttachments from "../components/ClinicalAttachments.jsx";
 import ClinicalApplications from "../components/ClinicalApplications.jsx";
 import ClinicalServices from "../components/ClinicalServices.jsx";
+import ClinicalAgenda from "../components/ClinicalAgenda.jsx";
 import ClinicalIssuance from "../components/ClinicalIssuance.jsx";
 import {ClinicalReturnSummary,ClinicalReturnModal,canScheduleReturn,useClinicProfessionals} from "../components/ClinicalReturns.jsx";
 import "../operations-redesign.css";
@@ -141,6 +142,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   const companyId=selectedCompany?.id;const orgId=selectedOrganization?.id;
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [listView,setListView]=useState("agenda");
   const [status, setStatus] = useState("");
   const [vetFilter,setVetFilter]=useState("");
   const [returnOpen,setReturnOpen]=useState(false);
@@ -213,6 +215,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   const refreshClinic = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["clinic-summary"] }),
+      queryClient.invalidateQueries({ queryKey: ["clinic-agenda"] }),
       queryClient.invalidateQueries({ queryKey: ["clinic-list"] }),
       queryClient.invalidateQueries({ queryKey: ["clinic-detail"] }),
       queryClient.invalidateQueries({ queryKey: ["clinic-pet-history"] }),
@@ -367,7 +370,8 @@ function ConsultorioWorkspace({detailId,tab}) {
         <Summary icon={Activity} label="Total hoje" value={summaryQuery.isLoading||summaryQuery.isError?"—":summaryQuery.data?.total??0} />
       </section>
 
-      <section className="panel table-panel">
+      <nav className="pv-clinical-list-tabs" aria-label="Consultório"><button type="button" className={listView==="agenda"?"is-active":""} aria-pressed={listView==="agenda"} onClick={()=>setListView("agenda")}><CalendarDays size={17}/> Agenda</button><button type="button" className={listView==="atendimentos"?"is-active":""} aria-pressed={listView==="atendimentos"} onClick={()=>setListView("atendimentos")}><ClipboardList size={17}/> Atendimentos</button></nav>
+      {listView==="agenda"?<ClinicalAgenda orgId={orgId} companyId={companyId} clients={clients} services={services} professionals={professionalsQuery.data||[]} canEdit={canEdit} onOpenVisit={openDetail} refreshClinic={refreshClinic}/>:<section className="panel table-panel">
         <div className="clinic-toolbar">
           <label className="search-box clinic-search">
             <Search size={17} />
@@ -404,7 +408,7 @@ function ConsultorioWorkspace({detailId,tab}) {
               ))}</tbody>
             </table>
           </div>}
-      </section>
+      </section>}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Novo atendimento" subtitle="Abra a ficha e, se desejar, já lance a consulta na comanda." size="lg" footer={<><button className="secondary-button" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="primary-button" disabled={createMutation.isPending||!attendanceForm.clienteId||!attendanceForm.petId||!commandOptions.valid} onClick={() => createMutation.mutate()}>{createMutation.isPending ? "Abrindo..." : "Abrir atendimento"}</button></>}>
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
