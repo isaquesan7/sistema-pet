@@ -64,3 +64,5 @@ test("time clock: desktop daily punches, monthly detail and adjustment approval"
 test("time clock: mobile daily punches, monthly detail and adjustment approval", {timeout:90000}, t=>runBrowser(t,{fixture:"timeclock-redesign",dataset:"pointTest",errorKey:"pointError",timezone:"America/Sao_Paulo",width:390,height:844}));
 test("clinical workspace: desktop route, autosave, legacy notes, attachments, history and finalization", {timeout:90000}, t=>runBrowser(t,{fixture:"consultorio-workspace",dataset:"clinicTest",errorKey:"clinicError"}));
 test("clinical workspace: mobile no overflow and clinical write flow", {timeout:90000}, t=>runBrowser(t,{fixture:"consultorio-workspace",dataset:"clinicTest",errorKey:"clinicError",width:390,height:844}));
+test("clinical issuance: desktop preview, edit, issue, two print copies and custom type", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError"}));
+test("clinical issuance: mobile preview and document modal without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError",width:390,height:844}));

@@ -36,7 +36,7 @@ export function serializeClinicalEditor(root){
 const commands=[
  ["undo","Desfazer",Undo2],["redo","Refazer",Redo2],["formatBlock","Título",Heading2,"h2"],["formatBlock","Subtítulo",Heading3,"h3"],["bold","Negrito",Bold],["italic","Itálico",Italic],["underline","Sublinhado",Underline],["strikeThrough","Tachado",Strikethrough],["insertUnorderedList","Lista com marcadores",List],["insertOrderedList","Lista numerada",ListOrdered],["formatBlock","Citação",Quote,"blockquote"],["removeFormat","Limpar formatação",RemoveFormatting]
 ];
-export default function ClinicalRichEditor({value,onChange,readOnly=false}){
+export default function ClinicalRichEditor({value,onChange,readOnly=false,label="Registro clínico",placeholder,showSoap=true}){
  const editor=useRef(null),last=useRef(null),range=useRef(null);
  useEffect(()=>{
   const serialized=JSON.stringify(value||emptyClinicalRecord());
@@ -60,8 +60,8 @@ export default function ClinicalRichEditor({value,onChange,readOnly=false}){
  <button type="button" aria-label="Inserir tabela" title="Inserir tabela" onMouseDown={e=>e.preventDefault()} onClick={table}><Table size={17}/></button>
  <button type="button" aria-label="Inserir link" title="Inserir link" onMouseDown={e=>e.preventDefault()} onClick={link}><Link2 size={17}/></button>
  <button type="button" aria-label="Parágrafo" title="Parágrafo" onMouseDown={e=>e.preventDefault()} onClick={()=>execute("formatBlock","p")}>¶</button>
- <button type="button" className="pv-clinical-template" title="Inserir estrutura SOAP" onMouseDown={e=>e.preventDefault()} onClick={()=>execute("insertHTML","<h3>Subjetivo / Anamnese</h3><p><br></p><h3>Objetivo / Exame físico</h3><p><br></p><h3>Avaliação / Diagnóstico</h3><p><br></p><h3>Plano / Conduta</h3><p><br></p>")}>Modelo SOAP</button>
+ {showSoap&&<button type="button" className="pv-clinical-template" title="Inserir estrutura SOAP" onMouseDown={e=>e.preventDefault()} onClick={()=>execute("insertHTML","<h3>Subjetivo / Anamnese</h3><p><br></p><h3>Objetivo / Exame físico</h3><p><br></p><h3>Avaliação / Diagnóstico</h3><p><br></p><h3>Plano / Conduta</h3><p><br></p>")}>Modelo SOAP</button>}
  </div>}
- <div ref={editor} className="pv-clinical-editor-body" role="textbox" aria-label="Registro clínico" aria-multiline="true" aria-readonly={readOnly} contentEditable={!readOnly} suppressContentEditableWarning data-placeholder={readOnly?"Nenhum registro neste editor.":"Descreva o atendimento, a anamnese, o exame físico, o diagnóstico e a conduta..."} onInput={emit} onKeyUp={remember} onMouseUp={remember} onBlur={remember} onClick={e=>{if(!readOnly&&e.target.closest("a"))e.preventDefault();}} onPaste={e=>{if(readOnly)return;e.preventDefault();execute("insertText",e.clipboardData.getData("text/plain"));}} onDrop={e=>e.preventDefault()}/>
+ <div ref={editor} className="pv-clinical-editor-body" role="textbox" aria-label={label} aria-multiline="true" aria-readonly={readOnly} contentEditable={!readOnly} suppressContentEditableWarning data-placeholder={readOnly?"Nenhum registro neste editor.":placeholder||"Descreva o atendimento, a anamnese, o exame físico, o diagnóstico e a conduta..."} onInput={emit} onKeyUp={remember} onMouseUp={remember} onBlur={remember} onClick={e=>{if(!readOnly&&e.target.closest("a"))e.preventDefault();}} onPaste={e=>{if(readOnly)return;e.preventDefault();execute("insertText",e.clipboardData.getData("text/plain"));}} onDrop={e=>e.preventDefault()}/>
  </div>;
 }

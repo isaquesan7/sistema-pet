@@ -11,6 +11,8 @@ import {
   documentoSchema,
 } from "./consultorio.schema.js";
 import * as service from "./consultorio.service.js";
+import * as issuance from "./clinical-issuance.service.js";
+import {emitirReceitaSchema,emitirDocumentoSchema,tipoDocumentoSchema} from "./clinical-issuance.schema.js";
 import * as attachments from "./clinical-attachments.js";
 import { registrarAuditoria } from "../../utils/auditoria.js";
 
@@ -34,6 +36,13 @@ function mapError(error, res, next) {
   }
 
   const mapa = {
+    EMISSAO_IDENTIFICACAO_INCOMPLETA:[400,"Confira CRMV, identificação do estabelecimento, tutor, paciente e contato profissional."],
+    EMISSAO_CONTEXTO_ALTERADO:[409,"Os dados do atendimento foram alterados. Atualize a identificação e confira novamente a prévia."],
+    EMISSAO_CHAVE_CONFLITO:[409,"Esta chave já foi usada em outra emissão. Não tente sobrescrever o documento."],
+    EMISSAO_CONTEUDO_INVALIDO:[400,"Preencha o título e conteúdo do documento."],
+    EMISSAO_PROFISSIONAL_INVALIDO:[403,"Profissional indisponível."],
+    EMISSAO_MODALIDADE_INVALIDA:[400,"Somente receituário simples disponível."],
+    TIPO_DOCUMENTO_INVALIDO:[400,"Tipo de documento inválido ou indisponível neste CNPJ."],
     COMANDA_VINCULO_SEM_ACESSO: [403, "Comanda indisponível para este tutor ou operador."],
     COMANDA_VINCULO_INDISPONIVEL: [409, "Selecione uma comanda aberta e sem histórico financeiro."],
     ATENDIMENTO_NAO_ENCONTRADO: [404, "Atendimento clínico não encontrado."],
@@ -231,3 +240,15 @@ export async function urlAnexo(req,res,next){
 export async function removerAnexo(req,res,next){
  try{await attachments.removerAnexoClinico(attachmentContext(req),req.params.anexoId);await auditar(req,"REMOVER_ANEXO_CLINICO","ArquivoPetRise",req.params.anexoId,{atendimentoId:req.params.id});res.json({success:true});}catch(error){mapError(error,res,next);}
 }
+
+
+const issuanceContext=req=>({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,atendimentoId:req.params.id});
+export async function contextoReceita(req,res,next){try{res.json({success:true,...await issuance.consultarContexto(issuanceContext(req))});}catch(error){mapError(error,res,next);}}
+export async function contextoDocumento(req,res,next){try{res.json({success:true,...await issuance.consultarContexto(issuanceContext(req),true)});}catch(error){mapError(error,res,next);}}
+export async function tipoDocumento(req,res,next){try{const dados=parse(tipoDocumentoSchema,req.body,res);if(!dados)return;const tipo=await issuance.criarTipo(issuanceContext(req),dados.nome);await auditar(req,"CADASTRAR_TIPO_DOCUMENTO_CLINICO","TipoDocumentoClinicoPersonalizado",tipo.id);res.status(201).json({success:true,tipo});}catch(error){mapError(error,res,next);}}
+async function emitirRegistro(req,res,next,kind,schema){
+ try{const dados=parse(schema,req.body,res);if(!dados)return;const {registro,repetida}=await issuance.emitir(issuanceContext(req),kind,dados);if(!repetida)await auditar(req,kind==="RECEITA"?"EMITIR_RECEITA_CLINICA":"EMITIR_DOCUMENTO_CLINICO",kind==="RECEITA"?"PrescricaoClinica":"DocumentoClinico",registro.id);res.status(repetida?200:201).json({success:true,registro,repetida});}
+ catch(error){if(error?.code==="P2002")return res.status(409).json({success:false,message:"Chave de emissão já utilizada. Confira o histórico."});mapError(error,res,next);}
+}
+export const emitirReceita=(req,res,next)=>emitirRegistro(req,res,next,"RECEITA",emitirReceitaSchema);
+export const emitirDocumento=(req,res,next)=>emitirRegistro(req,res,next,"DOCUMENTO",emitirDocumentoSchema);
