@@ -76,8 +76,8 @@ export default function ClinicalIssuance({kind,detail,products=[],companyId,orgI
   if(rx&&itens.some(i=>!i.medicamento||!i.quantidade||!i.via||!i.orientacao)){setError("Preencha medicamento, quantidade, via e instruções de uso de todos os itens.");return;}
   const titulo=rx?"Receituário simples":typeId==="OUTRO"?title.trim():label;
   if(!rx&&(!titulo||!textOf(content))){setError("Preencha o título e o conteúdo do documento.");return;}
-  setPreview({version:1,tipo:kind,titulo,identificacao,emitidoEm:query.data.dataPrevia,...(rx?{itens,orientacoes:content}:{tipoId,conteudo:content})});
-  requestRef.current={chaveEmissao:requestRef.current?.chaveEmissao||crypto.randomUUID(),contextoHash:query.data.contextoHash,identificacao:{...fields},...(rx?{modalidade:"SIMPLES",itens,orientacoes:content}:{tipoId,tituloOutro:title,conteudo:content,visivelCliente:visible})};setStep("preview");
+  setPreview({version:1,tipo:kind,titulo,identificacao,emitidoEm:query.data.dataPrevia,...(rx?{itens,orientacoes:content}:{tipoId:typeId,conteudo:content})});
+  requestRef.current={chaveEmissao:requestRef.current?.chaveEmissao||crypto.randomUUID(),contextoHash:query.data.contextoHash,identificacao:{...fields},...(rx?{modalidade:"SIMPLES",itens,orientacoes:content}:{tipoId:typeId,tituloOutro:title,conteudo:content,visivelCliente:visible})};setStep("preview");
  }
  function edit(){setError("");setStep("edit");}
  const id=preview?.identificacao;
