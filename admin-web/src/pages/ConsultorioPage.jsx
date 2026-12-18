@@ -1,6 +1,6 @@
 import StyledSelect from "../components/StyledSelect.jsx";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, useLocation, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -138,6 +138,7 @@ function diffRecord(current,baseline){
 }
 function ConsultorioWorkspace({detailId,tab}) {
   const navigate=useNavigate();
+  const location=useLocation();
   const { hasPermission,selectedCompany,selectedOrganization } = useAuth();
   const companyId=selectedCompany?.id;const orgId=selectedOrganization?.id;
   const queryClient = useQueryClient();
@@ -148,6 +149,13 @@ function ConsultorioWorkspace({detailId,tab}) {
   const [returnOpen,setReturnOpen]=useState(false);
   const [date, setDate] = useState(todayInput());
   const [createOpen, setCreateOpen] = useState(false);
+  // A pet-hub launch is a one-time intent, validated against the current
+  // company and the server before presenting the original creation dialog.
+  const [prefill]=useState(()=>{
+    const request=location.state?.clinicalPet;
+    return !detailId&&request?.orgId===orgId&&request?.companyId===companyId&&request?.petId&&request?.clienteId?request:null;
+  });
+  const [prefillHandled,setPrefillHandled]=useState(false);
   const [attendanceForm, setAttendanceForm] = useState({ ...blankAttendance });
   const [issuanceDraft,setIssuanceDraft]=useState(false);
   const [pending,setPending]=useState(false),[activeAction,setActiveAction]=useState(null),[attachmentBusy,setAttachmentBusy]=useState(false);
@@ -164,6 +172,15 @@ function ConsultorioWorkspace({detailId,tab}) {
     enabled: !detailId,
     queryFn: async () => (await api.get("/clientes", { params: { limite: 100 } })).data.dados || [],
   });
+
+  const prefillQuery=useQuery({
+    queryKey:["clinic-prefill-pet",orgId,companyId,prefill?.petId],
+    enabled:Boolean(prefill&&hasPermission("consultorio.prontuario")&&!detailId),
+    queryFn:async()=>(await api.get(`/pets/${prefill.petId}`)).data.pet,
+    retry:false,
+  });
+  const prefillPet=prefillQuery.data;
+  const validPrefill=Boolean(prefillPet&&prefillPet.id===prefill?.petId&&prefillPet.clienteId===prefill.clienteId&&prefillPet.cliente?.id===prefill.clienteId&&prefillPet.ativo!==false&&prefillPet.cliente.ativo!==false);
 
   const catalogQuery = useQuery({
     queryKey: ["clinic-catalog",orgId,companyId],
@@ -210,7 +227,13 @@ function ConsultorioWorkspace({detailId,tab}) {
   },[detailId,recordDirty,pending,attachmentBusy,issuanceDraft]);
   const services = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "SERVICO"), [catalogQuery.data]);
   const products = useMemo(() => (catalogQuery.data || []).filter((item) => item.tipo === "PRODUTO"), [catalogQuery.data]);
-  const clients = clientsQuery.data || [];
+  const clients=useMemo(()=>{
+    const list=clientsQuery.data||[];
+    if(!validPrefill)return list;
+    const old=list.find(c=>c.id===prefillPet.clienteId);
+    const tutor={...prefillPet.cliente,...old,pets:[...(old?.pets||[]).filter(p=>p.id!==prefillPet.id),prefillPet]};
+    return old?list.map(c=>c.id===tutor.id?tutor:c):[tutor,...list];
+  },[clientsQuery.data,validPrefill,prefillPet]);
 
   const refreshClinic = async () => {
     await Promise.all([
@@ -219,6 +242,8 @@ function ConsultorioWorkspace({detailId,tab}) {
       queryClient.invalidateQueries({ queryKey: ["clinic-list"] }),
       queryClient.invalidateQueries({ queryKey: ["clinic-detail"] }),
       queryClient.invalidateQueries({ queryKey: ["clinic-pet-history"] }),
+      queryClient.invalidateQueries({ queryKey: ["pet-service-hub"] }),
+      queryClient.invalidateQueries({ queryKey: ["pet-hub"] }),
       queryClient.invalidateQueries({ queryKey: ["pets"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv-commands"] }),
@@ -251,6 +276,14 @@ function ConsultorioWorkspace({detailId,tab}) {
 
   const detail = detailQuery.data;
   const canEdit = hasPermission("consultorio.prontuario");
+  useEffect(()=>{
+    if(!prefill||prefillHandled||detailId||!canEdit||prefillQuery.isFetching||(!prefillQuery.isSuccess&&!prefillQuery.isError))return;
+    setPrefillHandled(true);
+    setAttendanceForm(validPrefill?{...blankAttendance,clienteId:prefill.clienteId,petId:prefill.petId}:{...blankAttendance});
+    setError(validPrefill?"":"Não foi possível confirmar o tutor e o pet. Confira a seleção.");
+    setCreateOpen(true);
+    navigate(location.pathname,{replace:true,state:null});
+  },[prefill,prefillHandled,detailId,canEdit,prefillQuery.isFetching,prefillQuery.isSuccess,prefillQuery.isError,validPrefill,navigate,location.pathname]);
   const canWriteDetail=detail?.status!=="CANCELADO";
   const canWriteRecord=Boolean(detail&&canEdit&&!["CANCELADO","FINALIZADO"].includes(detail.status));
   const canPrescribe = canWriteDetail&&hasPermission("consultorio.prescrever");
@@ -300,9 +333,10 @@ function ConsultorioWorkspace({detailId,tab}) {
       dirtyRef.current=dirty;setRecordDirty(dirty);setRecordForm(next);setSavedAt(new Date());queryClient.setQueryData(["clinic-detail",orgId,companyId,detailId],updated);
       // Avoid a refetch/reset cycle on every keystroke; update relevant lists on saves.
       void queryClient.invalidateQueries({queryKey:["clinic-pet-history"]});
+      void queryClient.invalidateQueries({queryKey:["pet-service-hub"]});
       void queryClient.invalidateQueries({queryKey:["clinic-list"]});
       if(action!=="save"){await refreshClinic();}
-      else if(Object.hasOwn(delta,"peso"))void queryClient.invalidateQueries({queryKey:["pets"]});
+      else if(Object.hasOwn(delta,"peso")){void queryClient.invalidateQueries({queryKey:["pets"]});void queryClient.invalidateQueries({queryKey:["pet-hub"]});}
       return true;
     }catch(e){const message=getApiErrorMessage(e);if(action==="save"||action==="finalizar")setSaveError(message);else setError(message);return false;}
     finally{pendingRef.current=false;setPending(false);setActiveAction(null);}
