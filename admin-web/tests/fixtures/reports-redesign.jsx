@@ -27,11 +27,28 @@ const button=label=>[...document.querySelectorAll("button")].find(b=>b.textConte
 const click=async label=>(await until(()=>{const b=button(label);return b&&!b.disabled&&b;},label)).click();
 const has=str=>document.body.innerText.toLocaleLowerCase("pt-BR").includes(str.toLocaleLowerCase("pt-BR"));
 const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow "+document.documentElement.scrollWidth+" vs "+innerWidth);
+const periodLayout=()=>{
+ const panel=document.querySelector(".reports-filter-panel"), heading=panel.querySelector(".reports-filter-heading"), fields=panel.querySelector(".reports-filter-fields");
+ const style=getComputedStyle(panel), p=panel.getBoundingClientRect(), h=heading.getBoundingClientRect(), f=fields.getBoundingClientRect();
+ const left=p.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft),right=p.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight);
+ assert(Math.abs(h.left-left)<3&&Math.abs(h.right-right)<3,"period heading must fill the panel");
+ assert(Math.abs(f.left-left)<3&&Math.abs(f.right-right)<3,"period fields must fill the panel");
+ const presets=heading.querySelector(".reports-filter-presets").getBoundingClientRect(), refresh=fields.querySelector(".reports-refresh").getBoundingClientRect();
+ assert(Math.abs(presets.right-right)<3,"presets align to right padding");
+ assert(Math.abs(refresh.right-right)<3,"refresh aligns to right padding");
+ const columns=getComputedStyle(fields).gridTemplateColumns.split(" ").filter(Boolean).length;
+ const expected=f.width<=420?1:f.width<=690?2:4;
+ assert(columns===expected,"period grid columns "+columns+" expected "+expected);
+ const controls=[...fields.querySelectorAll('input[type="date"],.pv-select-trigger,.reports-refresh')].map(el=>el.getBoundingClientRect());
+ assert(controls.every(c=>c.width>0&&c.right<=right+2&&c.left>=left-2),"period controls fit");
+ if(expected===4)assert(controls.every(c=>Math.abs(c.bottom-controls[0].bottom)<3),"period controls align vertically");
+};
 const input=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));};
 const error=e=>{document.documentElement.dataset.reportTest="fail";document.documentElement.dataset.reportError=String(e?.stack||e);};
 window.addEventListener("error",e=>error(e.error||e.message));window.addEventListener("unhandledrejection",e=>error(e.reason));
 (async()=>{
- await until(()=>has("Evolução no período"),"overview");assert(document.querySelector(".pv-operation-hero .pv-care-title-icon"),"shared header");layout();
+ await until(()=>has("Evolução no período"),"overview");assert(document.querySelector(".pv-operation-hero .pv-care-title-icon"),"shared header");layout();periodLayout();
+ const reportPage=document.querySelector(".pv-reports");if(reportPage.getBoundingClientRect().width>740){reportPage.style.maxWidth="640px";periodLayout();reportPage.style.maxWidth="";periodLayout();}
  const scope=document.querySelector('[role="combobox"]');scope.click();(await until(()=>[...document.querySelectorAll('[role="option"]')].find(e=>e.textContent.includes("Organização consolidada")),"consolidated option")).click();
  await until(()=>has("Faturamento por empresa"),"consolidated chart");assert([...document.querySelectorAll(".report-bar__label strong")].some(el=>el.textContent.includes("200,00")),"correct company revenue");
  await click("Vendas");await until(()=>has("Item 01"),"sales");layout();assert(!has("Item 12"),"pagination");await click("Próxima página");await until(()=>has("Item 12"),"second page");
