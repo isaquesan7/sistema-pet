@@ -14,6 +14,7 @@ import UnifiedCardReceivablesPanel from "../components/UnifiedCardReceivablesPan
 import FinanceOverview,{FinanceMetrics} from "../components/FinanceOverview.jsx";
 import FinanceReferenceModal,{FinanceSection,QuickField,categoryLabels,accountLabels,categoryForTitle} from "../components/FinanceReferenceModal.jsx";
 import "../finance-redesign.css";
+import "../operations-redesign.css";
 
 const paymentLabels={DINHEIRO:"Dinheiro",PIX:"PIX",CARTAO_DEBITO:"Cartão de débito",CARTAO_CREDITO:"Cartão de crédito",TRANSFERENCIA:"Transferência",CREDITO_CLIENTE:"Fiado",OUTRO:"Outro",CARTAO:"Cartão"};
 const forms=["DINHEIRO","PIX","CARTAO_DEBITO","CARTAO_CREDITO","TRANSFERENCIA","OUTRO"];
@@ -150,7 +151,12 @@ function FinanceWorkspace(){
  const modalNotice=modalError&&<InlineNotice tone="error">{modalError}</InlineNotice>;
  const accountOptions=<><option value="">Conciliar depois</option>{activeAccounts.map(a=><option key={a.id} value={a.id}>{a.nome}</option>)}</>;
  return <div className="page-stack finance-page">
-  <header className="page-heading pv-fin-heading"><div className="pv-fin-title"><span className="pv-fin-title-icon"><WalletCards size={28}/></span><div><span className="page-kicker">Gestão financeira</span><h1>Financeiro</h1><p>Receitas, despesas, contas e resultados da empresa.</p></div></div>{canManage&&<div className="page-actions"><button className="secondary-button" type="button" onClick={()=>openTitle("PAGAR")}><ArrowUpCircle size={18}/> Nova despesa</button><Primary onClick={()=>openTitle("RECEBER")}>Nova conta a receber</Primary></div>}</header>
+  <div className="pv-operation-page">
+   <section className="page-heading pv-operation-hero">
+    <div className="pv-care-title"><span className="pv-care-title-icon"><WalletCards size={27}/></span><div><h1>Financeiro</h1><p>Receitas, despesas, contas e resultados da empresa.</p></div></div>
+    {canManage&&<div className="pv-fin-hero-actions"><button className="secondary-button" type="button" onClick={()=>openTitle("PAGAR")}><ArrowUpCircle size={17}/> Nova despesa</button><button className="primary-button" type="button" onClick={()=>openTitle("RECEBER")}><Plus size={17}/> Nova conta a receber</button></div>}
+   </section>
+  </div>
   {error&&<InlineNotice tone="error">{error}</InlineNotice>}
   <nav className="settings-tabs finance-tabs" aria-label="Seções financeiras">{tabs.map(([value,label,Icon])=><button type="button" key={value} aria-pressed={tab===value} className={`settings-tab ${tab===value?"settings-tab--active":""}`} onClick={()=>{setTab(value);setSearch("");setStatusFilter("");setPage(0);setError("");}}><Icon size={18}/>{label}</button>)}</nav>
   {tab==="RESUMO"?<><section className="panel finance-filterbar"><div className="pv-fin-filter-group"><span className="pv-fin-filter-label"><Building2 size={16}/> Abrangência</span><div className="finance-scope"><button type="button" aria-pressed={effectiveScope==="empresa"} className={effectiveScope==="empresa"?"is-active":""} onClick={()=>setScope("empresa")}><Building2 size={16}/>{selectedCompany?.nomeFantasia||"CNPJ atual"}</button>{canConsolidate&&<button type="button" aria-pressed={effectiveScope==="organizacao"} className={effectiveScope==="organizacao"?"is-active":""} onClick={()=>setScope("organizacao")}><Landmark size={16}/>Consolidado</button>}</div></div><div className="pv-fin-filter-group"><span className="pv-fin-filter-label"><CalendarDays size={16}/> Período de análise</span><div className="finance-period"><FormField label="De"><input className="form-control" type="date" value={period.dataInicio} onChange={e=>setPeriod(p=>({...p,dataInicio:e.target.value}))}/></FormField><FormField label="Até"><input className="form-control" type="date" value={period.dataFim} onChange={e=>setPeriod(p=>({...p,dataFim:e.target.value}))}/></FormField><button type="button" className="secondary-button" onClick={()=>setPeriod({dataInicio:monthStart(),dataFim:monthEnd()})}><CalendarDays size={16}/> Este mês</button></div></div></section>

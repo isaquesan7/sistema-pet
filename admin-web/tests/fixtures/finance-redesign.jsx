@@ -64,6 +64,12 @@ const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"hori
 const fail=e=>{document.documentElement.dataset.financeTest="fail";document.documentElement.dataset.financeError=String(e?.stack||e);};window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));
 async function run(){
  await until(()=>document.body.innerText.includes("Faturamento"),"overview");layout();
+ const hero=document.querySelector(".finance-page .pv-operation-hero");assert(hero?.closest(".pv-operation-page")&&hero.querySelector(".pv-care-title-icon svg"),"shared clinic hero and icon");assert(!hero.querySelector(".page-kicker"),"no redundant kicker");
+ const hs=getComputedStyle(hero);assert(hs.borderRadius==="18px"&&hs.backgroundImage.includes("linear-gradient"),"shared rounded gradient hero");
+ assert(getComputedStyle(hero.querySelector("h1")).fontSize===(innerWidth<=760?"25px":"29px"),"shared title hierarchy");
+ for(const label of ["Nova despesa","Nova conta a receber"]){const b=button(label,hero);assert(b&&getComputedStyle(b).minHeight==="42px","shared hero action "+label);const hr=hero.getBoundingClientRect(),br=b.getBoundingClientRect();assert(br.left>=hr.left&&br.right<=hr.right+1,"action remains inside hero "+label);}
+ await open("Nova despesa");assert(dialog().getAttribute("aria-label")==="Nova conta a pagar","header expense modal");await click("Cancelar",dialog());await until(()=>!dialog(),"close expense draft");
+ await open("Nova conta a receber");assert(dialog().getAttribute("aria-label")==="Nova conta a receber","header revenue modal");await click("Cancelar",dialog());await until(()=>!dialog(),"close revenue draft");
  await click("Consolidado");await until(()=>reads.some(r=>r.p==="/financeiro/resumo"&&r.params.escopo==="organizacao"),"consolidated");
  await click("A receber");await until(()=>document.body.innerText.includes("Consulta antiga"),"receivables");layout();
  await open("Novo lançamento");assert(options("Categoria").includes("rec")&&options("Categoria").includes("both")&&!options("Categoria").includes("pay"),"revenue category filter");
