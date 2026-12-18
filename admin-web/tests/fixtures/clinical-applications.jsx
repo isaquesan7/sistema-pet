@@ -53,12 +53,15 @@ async function run(){
  assert(field("Validade *").value==="2099-12-31"&&field("Validade *").readOnly,"lot validity not authoritative");
  assert(writes.length===0,"draft wrote data");button("Registrar aplicação").click();
  await until(()=>document.body.innerText.includes("Aplicação registrada com sucesso."),"applied");assert(writes[0].body.loteProdutoId==="lot-ci"&&writes[0].body.consumirEstoque&&writes[0].body.responsavelId==="vet","bad application payload");
- button("Nova aplicação").click();document.querySelectorAll('input[name="modo-aplicacao"]')[1].click();await select("Produto · vacina *","Vacina CI");assert(!field("Número do lote *"),"schedule requires stock lot");button("Agendar aplicação").click();
+ (await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"reopen after refresh")).click();
+ (await until(()=>document.querySelectorAll('input[name="modo-aplicacao"]')[1],"schedule mode")).click();
+ await until(()=>button("Agendar aplicação"),"schedule editor");await select("Produto · vacina *","Vacina CI");assert(!field("Número do lote *"),"schedule requires stock lot");
+ (await until(()=>button("Agendar aplicação")&&!button("Agendar aplicação").disabled&&button("Agendar aplicação"),"schedule ready")).click();
  await until(()=>document.body.innerText.includes("Aplicação agendada."),"scheduled");assert(writes[1].p.endsWith("/aplicacoes/agendar")&&!("consumirEstoque" in writes[1].body),"schedule consumed stock");
- button("Vermífugos").click();(await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"worming")).click();
+ await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled,"schedule refresh");button("Vermífugos").click();(await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"worming")).click();
  await until(()=>document.body.innerText.includes("Nenhum produto ativo da categoria vermífugo"),"empty category");
  document.querySelector('[aria-label="Cadastrar vermífugo"]').click();await until(()=>button("Criar categoria"),"category shortcut");
- button("Criar categoria").click();await until(()=>!button("Criar categoria"),"category created");
+ (await until(()=>button("Criar categoria")&&!button("Criar categoria").disabled&&button("Criar categoria"),"create category ready")).click();await until(()=>!button("Criar categoria")&&field("Nome do produto *")&&!field("Nome do produto *").disabled,"category created");
  fill("Nome do produto *","Vermífugo CI");fill("Custo (R$) *","10");fill("Preço de venda (R$) *","20");await until(()=>button("Cadastrar produto")&&!button("Cadastrar produto").disabled,"quick product ready");button("Cadastrar produto").click();
  await until(()=>document.querySelector('[aria-label="Produto · vermífugo *"]')?.textContent.includes("Vermífugo CI"),"new product selected");assert(writes[2].body.nome==="Vermífugo"&&writes[3].body.categoriaId==="worm","wrong quick category");layout();
  document.documentElement.dataset.applicationTest="pass";
