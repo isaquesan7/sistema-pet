@@ -308,6 +308,8 @@ on:
       - "admin-web/src/pages/SettingsPage.jsx"
       - "admin-web/src/pages/FinancePage.jsx"
       - "admin-web/src/components/FinanceOverview.jsx"
+      - "admin-web/src/components/FinanceReferenceModal.jsx"
+      - "admin-web/tests/fixtures/finance-redesign.*"
       - "admin-web/src/finance-redesign.css"
       - "admin-web/src/lib/finance-overview.js"
       - "admin-web/tests/finance-overview.test.mjs"
@@ -695,6 +697,7 @@ jobs:
       - name: M.5.73 apply 22 then 30 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 
 
