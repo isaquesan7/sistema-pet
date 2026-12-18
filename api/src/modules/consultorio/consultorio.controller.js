@@ -79,6 +79,10 @@ function mapError(error, res, next) {
     ARQUIVO_BASE64_INVALIDO: [400,"Conteúdo do arquivo inválido."],
     ARQUIVO_VAZIO: [400,"Arquivo vazio."],
     ARQUIVO_MUITO_GRANDE: [413,"Arquivo maior que o limite de 10 MB."],
+    CATEGORIA_SERVICO_CLINICO_INVALIDA:[400,"Selecione um serviço ativo da categoria correspondente neste CNPJ."],
+    LANCAMENTO_CLINICO_CHAVE_CONFLITO:[409,"Esta operação já foi registrada com dados diferentes. Confira a lista antes de tentar novamente."],
+    LANCAMENTO_CLINICO_OBRIGATORIO:[400,"O serviço deve ser lançado na comanda."],
+    PRECO_CLINICO_ALTERADO:[409,"O preço do serviço mudou. Atualize a lista e confira o valor."],
     EXAME_NAO_ENCONTRADO: [404, "Exame não encontrado neste atendimento."],
   };
   if(String(error?.message||"").startsWith("STORAGE_")&&!mapa[error.message])return res.status(502).json({success:false,message:"Falha no armazenamento de arquivos."});
@@ -209,6 +213,13 @@ export async function vermifugar(req, res, next) {
   } catch (error) { mapError(error, res, next); }
 }
 
+export const contextoExames=(req,res,next)=>contextoServicosClinicos(req,res,next,"EXAME");
+export const contextoProcedimentos=(req,res,next)=>contextoServicosClinicos(req,res,next,"PROCEDIMENTO");
+async function contextoServicosClinicos(req,res,next,kind){
+  try{res.json({success:true,dados:await service.contextoServicosClinicos(applicationContext(req),kind)});}
+  catch(error){mapError(error,res,next);}
+}
+
 export async function solicitarExame(req, res, next) {
   try {
     const dados = parse(exameSchema, req.body, res); if (!dados) return;
@@ -232,7 +243,8 @@ export async function procedimento(req, res, next) {
     const dados = parse(procedimentoSchema, req.body, res); if (!dados) return;
     const procedimento = await service.adicionarProcedimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, atendimentoId: req.params.id, dados });
     await auditar(req, "ADICIONAR_PROCEDIMENTO", "ProcedimentoClinico", procedimento.id);
-    res.status(201).json({ success: true, procedimento });
+    const {chaveLancamento,hashLancamento,...registro}=procedimento;
+    res.status(201).json({ success: true, procedimento:registro });
   } catch (error) { mapError(error, res, next); }
 }
 

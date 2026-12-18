@@ -27,6 +27,7 @@ import {getSelectedCompanyId} from "../lib/storage.js";
 import ClinicalRichEditor,{emptyClinicalRecord} from "../components/ClinicalRichEditor.jsx";
 import ClinicalAttachments from "../components/ClinicalAttachments.jsx";
 import ClinicalApplications from "../components/ClinicalApplications.jsx";
+import ClinicalServices from "../components/ClinicalServices.jsx";
 import ClinicalIssuance from "../components/ClinicalIssuance.jsx";
 import "../operations-redesign.css";
 import "../clinical-workspace.css";
@@ -43,14 +44,6 @@ const statusBadge = {
   EM_ATENDIMENTO: "badge--success",
   FINALIZADO: "badge--muted",
   CANCELADO: "badge--danger",
-};
-
-const exameLabels = {
-  SOLICITADO: "Solicitado",
-  COLETADO: "Coletado",
-  EM_PROCESSAMENTO: "Em processamento",
-  RESULTADO_DISPONIVEL: "Resultado disponível",
-  CANCELADO: "Cancelado",
 };
 
 function parseLocaleNumber(value) {
@@ -342,8 +335,8 @@ function ConsultorioWorkspace({detailId,tab}) {
       {tab==="prescricoes"&&<ClinicalIssuance key="receita" kind="RECEITA" detail={detail} products={products} companyId={companyId} orgId={orgId} canEdit={canPrescribe} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="vacinas"&&<ClinicalApplications key="VACINA" kind="VACINA" detail={detail} orgId={orgId} companyId={companyId} canEdit={canVaccinate} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="vermifugos"&&<ClinicalApplications key="VERMIFUGO" kind="VERMIFUGO" detail={detail} orgId={orgId} companyId={companyId} canEdit={canVaccinate} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
-      {tab==="exames"&&<ExamesTab detail={detail} services={services} canEdit={canExams} refresh={refreshClinic}/>}
-      {tab==="procedimentos"&&<ProcedimentosTab detail={detail} items={catalogQuery.data||[]} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic}/>}
+      {tab==="exames"&&<ClinicalServices key="EXAME" kind="EXAME" detail={detail} orgId={orgId} companyId={companyId} canEdit={canExams} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
+      {tab==="procedimentos"&&<ClinicalServices key="PROCEDIMENTO" kind="PROCEDIMENTO" detail={detail} orgId={orgId} companyId={companyId} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="documentos"&&<ClinicalIssuance key="documento" kind="DOCUMENTO" detail={detail} companyId={companyId} orgId={orgId} canEdit={canDocuments} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
     </section>
     <footer className="pv-clinical-footer"><div className="pv-clinical-save-status" role="status">{pending?<><Clock3 size={17}/> Salvando...</>:saveError?<><AlertCircle size={17}/> Alterações não salvas</>:recordDirty?<><Clock3 size={17}/> Rascunho pendente</>:<><CheckCircle2 size={17}/> {savedAt?"Alterações salvas":detail.status==="FINALIZADO"?"Prontuário finalizado":"Prontuário atualizado"}</>}</div><div className="pv-clinical-footer-actions"><DetailFooter detail={detail} canEdit={canEdit} pending={pending||attachmentBusy} onStart={startRecord} onFinish={finishRecord} onSave={()=>perform("save")} onCancel={()=>{if(window.confirm("Cancelar este agendamento sem cobrança?"))void perform("cancelar");}}/></div></footer>
@@ -483,33 +476,5 @@ function PetClinicalHistory({petId,currentId}){
  </article>)}</div>}
  {query.data&&<div className="pv-clinical-pagination"><span>Página {page} de {Math.max(1,Math.ceil(query.data.total/query.data.limite))}</span><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setSelected(null);}}><ChevronLeft size={16}/> Anterior</button><button className="secondary-button" disabled={page*query.data.limite>=query.data.total} onClick={()=>{setPage(p=>p+1);setSelected(null);}}>Próxima <ChevronRight size={16}/></button></div>}
  </section>;
-}
-
-function ExamesTab({ detail, services, canEdit, refresh }) {
-  const [form, setForm] = useState({ itemCatalogoId: "", nome: "", observacoes: "", lancarComanda: true });
-  const [selected, setSelected] = useState(null);
-  const [result, setResult] = useState({ status: "RESULTADO_DISPONIVEL", resultadoTexto: "", arquivoUrl: "" });
-  const [error, setError] = useState("");
-  const create = useMutation({ mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/exames`, form)).data, onSuccess: async () => { setForm({ itemCatalogoId: "", nome: "", observacoes: "", lancarComanda: true }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  const update = useMutation({ mutationFn: async () => (await api.patch(`/consultorio/atendimentos/${detail.id}/exames/${selected.id}`, result)).data, onSuccess: async () => { setSelected(null); setResult({ status: "RESULTADO_DISPONIVEL", resultadoTexto: "", arquivoUrl: "" }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  return <div className="clinic-tab-content">
-    {canEdit ? <section className="clinic-editor-card"><div className="clinic-editor-title"><strong>Solicitar exame</strong><span>O serviço pode ser lançado automaticamente na comanda.</span></div>{error ? <InlineNotice tone="error">{error}</InlineNotice> : null}<div className="form-grid form-grid--2"><FormField label="Serviço do catálogo"><StyledSelect className="form-control" value={form.itemCatalogoId} onChange={(e) => { const item = services.find((s) => s.id === e.target.value); setForm((f) => ({ ...f, itemCatalogoId: e.target.value, nome: item?.nome || f.nome })); }}><option value="">Sem vínculo</option>{services.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</StyledSelect></FormField><FormField label="Exame"><input className="form-control" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })}/></FormField></div><label className="check-card check-card--compact"><input type="checkbox" checked={form.lancarComanda} onChange={(e) => setForm({ ...form, lancarComanda: e.target.checked })}/><span><strong>Lançar na comanda</strong><small>Usa o preço atual do serviço selecionado.</small></span></label><div className="clinic-editor-actions"><button className="primary-button" disabled={create.isPending || !form.nome.trim()} onClick={() => create.mutate()}>Solicitar exame</button></div></section> : null}
-    {selected ? <section className="clinic-editor-card clinic-result-card"><div className="clinic-editor-title"><strong>Atualizar exame: {selected.nome}</strong><span>Registre andamento e resultado.</span></div><div className="form-grid form-grid--2"><FormField label="Status"><StyledSelect className="form-control" value={result.status} onChange={(e) => setResult({ ...result, status: e.target.value })}>{Object.entries(exameLabels).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</StyledSelect></FormField><FormField label="Arquivo / URL"><input className="form-control" value={result.arquivoUrl} onChange={(e) => setResult({ ...result, arquivoUrl: e.target.value })}/></FormField><FormField label="Resultado" className="form-field--span-2"><textarea className="form-control" rows="5" value={result.resultadoTexto} onChange={(e) => setResult({ ...result, resultadoTexto: e.target.value })}/></FormField></div><div className="clinic-editor-actions"><button className="secondary-button" onClick={() => setSelected(null)}>Cancelar</button><button className="primary-button" onClick={() => update.mutate()}>Salvar resultado</button></div></section> : null}
-    <div className="clinic-history-list">{detail.exames?.length ? detail.exames.map((exam) => <article className="clinic-history-card" key={exam.id}><header><strong>{exam.nome}</strong><span>{exameLabels[exam.status] || exam.status}</span></header><div className="clinic-history-line"><b>{formatDateTime(exam.solicitadoEm)}</b><span>{exam.resultadoTexto || "Sem resultado informado"}</span></div>{canEdit ? <button className="ghost-button" onClick={() => { setSelected(exam); setResult({ status: exam.status, resultadoTexto: exam.resultadoTexto || "", arquivoUrl: exam.arquivoUrl || "" }); }}>Atualizar</button> : null}</article>) : <div className="mini-empty">Nenhum exame solicitado.</div>}</div>
-  </div>;
-}
-
-function ProcedimentosTab({ detail, items, canEdit, refresh }) {
-  const [form, setForm] = useState({ itemCatalogoId: "", quantidade: 1, observacoes: "", lancarComanda: true });
-  const [error, setError] = useState("");
-  const mutation = useMutation({ mutationFn: async () => (await api.post(`/consultorio/atendimentos/${detail.id}/procedimentos`, { ...form, quantidade: Number(form.quantidade) })).data, onSuccess: async () => { setForm({ itemCatalogoId: "", quantidade: 1, observacoes: "", lancarComanda: true }); await refresh(); }, onError: (e) => setError(getApiErrorMessage(e)) });
-  const servico=items.find(i=>i.id===form.itemCatalogoId)?.tipo==="SERVICO";
-  const qtd=Number(form.quantidade);
-  const qtdValida=Number.isFinite(qtd)&&qtd>0&&(!servico||Number.isInteger(qtd));
-  return <SimpleClinicalTab title="Adicionar procedimento" canEdit={canEdit} error={error} action={<button className="primary-button" disabled={mutation.isPending || !form.itemCatalogoId || !qtdValida} onClick={() => mutation.mutate()}>Adicionar</button>} editor={<div className="form-grid form-grid--2"><FormField label="Produto/serviço"><StyledSelect className="form-control" value={form.itemCatalogoId} onChange={(e) => {const id=e.target.value;setForm({...form,itemCatalogoId:id,quantidade:items.find(i=>i.id===id)?.tipo==="SERVICO"?1:form.quantidade});}}><option value="">Selecione...</option>{items.map((i) => <option key={i.id} value={i.id}>{i.nome} · {formatCurrency(i.precoVenda)}</option>)}</StyledSelect></FormField><FormField label="Quantidade"><input className="form-control" type="number" min={servico?1:0.001} step={servico?1:0.001} value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value })}/></FormField><label className="check-card check-card--compact"><input type="checkbox" checked={form.lancarComanda} onChange={(e) => setForm({ ...form, lancarComanda: e.target.checked })}/><span><strong>Lançar na comanda</strong><small>Será cobrado no PDV depois.</small></span></label></div>} list={detail.procedimentos?.length ? detail.procedimentos.map((p) => <article className="clinic-history-card" key={p.id}><header><strong>{p.itemCatalogo?.nome}</strong><span>{formatDateTime(p.realizadoEm)}</span></header><div className="clinic-history-line"><b>{p.quantidade} × {formatCurrency(p.valorUnitario)}</b><span>{p.comandaItem?.status==="CANCELADO"?"Lançamento cancelado no PDV":p.comandaItemId ? "Lançado na comanda" : "Sem cobrança vinculada"}</span></div></article>) : <div className="mini-empty">Nenhum procedimento registrado.</div>} />;
-}
-
-function SimpleClinicalTab({ title, canEdit, error, editor, action, list }) {
-  return <div className="clinic-tab-content">{canEdit ? <section className="clinic-editor-card"><div className="clinic-editor-title"><strong>{title}</strong></div>{error ? <InlineNotice tone="error">{error}</InlineNotice> : null}{editor}<div className="clinic-editor-actions">{action}</div></section> : null}<div className="clinic-history-list">{list}</div></div>;
 }
 

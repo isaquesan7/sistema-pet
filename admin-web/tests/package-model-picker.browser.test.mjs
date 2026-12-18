@@ -68,3 +68,5 @@ test("clinical issuance: desktop preview, edit, issue, two print copies and cust
 test("clinical issuance: mobile preview and document modal without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError",width:390,height:844}));
 test("clinical applications: desktop lot selection, scheduling and quick product category", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError"}));
 test("clinical applications: mobile modal and quick registration without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError",width:390,height:844}));
+test("clinical services: desktop service filtering, lost-response retry, exam results and procedure quantity", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-services",dataset:"serviceTest",errorKey:"serviceError"}));
+test("clinical services: mobile catalog and modals without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-services",dataset:"serviceTest",errorKey:"serviceError",width:390,height:844}));

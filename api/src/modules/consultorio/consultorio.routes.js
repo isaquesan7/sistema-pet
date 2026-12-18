@@ -39,6 +39,8 @@ router.get("/atendimentos/:id/aplicacoes/:tipo/contexto", exigirPermissao("consu
 router.post("/atendimentos/:id/aplicacoes/agendar", exigirPermissao("consultorio.vacinas"), controller.agendarAplicacao);
 router.post("/atendimentos/:id/vacinas", exigirPermissao("consultorio.vacinas"), controller.vacinar);
 router.post("/atendimentos/:id/vermifugacoes", exigirPermissao("consultorio.vacinas"), controller.vermifugar);
+router.get("/atendimentos/:id/exames/contexto", exigirPermissao("consultorio.exames"), controller.contextoExames);
+router.get("/atendimentos/:id/procedimentos/contexto", exigirPermissao("consultorio.prontuario"), controller.contextoProcedimentos);
 router.post("/atendimentos/:id/exames", exigirPermissao("consultorio.exames"), controller.solicitarExame);
 router.patch("/atendimentos/:id/exames/:exameId", exigirPermissao("consultorio.exames"), controller.atualizarExame);
 router.post("/atendimentos/:id/procedimentos", exigirPermissao("consultorio.prontuario"), controller.procedimento);
