@@ -1,5 +1,6 @@
 import {
   atendimentoSchema,
+  retornoSchema,
   anexoClinicoSchema,
   atendimentoAtualizarSchema,
   prescricaoSchema,
@@ -83,6 +84,13 @@ function mapError(error, res, next) {
     LANCAMENTO_CLINICO_CHAVE_CONFLITO:[409,"Esta operação já foi registrada com dados diferentes. Confira a lista antes de tentar novamente."],
     LANCAMENTO_CLINICO_OBRIGATORIO:[400,"O serviço deve ser lançado na comanda."],
     PRECO_CLINICO_ALTERADO:[409,"O preço do serviço mudou. Atualize a lista e confira o valor."],
+    RETORNO_ATENDIMENTO_NAO_FINALIZADO:[409,"Finalize a consulta antes de marcar o retorno."],
+    RETORNO_DATA_INVALIDA:[400,"Selecione uma data e horário futuros."],
+    RETORNO_JA_AGENDADO:[409,"Esta consulta já possui um retorno. Confira o vínculo no prontuário."],
+    RETORNO_CHAVE_CONFLITO:[409,"O retorno já foi registrado com outros dados. Consulte o prontuário."],
+    RETORNO_PROFISSIONAL_INVALIDO:[400,"Selecione um profissional ativo e autorizado neste CNPJ."],
+    RETORNO_PROFISSIONAL_DIVERGENTE:[409,"O retorno deve ser iniciado pelo profissional agendado. Para trocar, cancele e marque outro horário."],
+    RETORNO_REAGENDAMENTO_CANCELAR:[409,"Cancele o retorno e marque outro pela consulta original."],
     EXAME_NAO_ENCONTRADO: [404, "Exame não encontrado neste atendimento."],
   };
   if(String(error?.message||"").startsWith("STORAGE_")&&!mapa[error.message])return res.status(502).json({success:false,message:"Falha no armazenamento de arquivos."});
@@ -113,7 +121,7 @@ export async function resumo(req, res, next) {
 
 export async function listar(req, res, next) {
   try {
-    const dados = await service.listarAtendimentos({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, busca: req.query.busca?.trim(), status: req.query.status, inicio: req.query.inicio, fim: req.query.fim });
+    const dados = await service.listarAtendimentos({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, busca: req.query.busca?.trim(), status: req.query.status, inicio: req.query.inicio, fim: req.query.fim,veterinarioId:typeof req.query.veterinarioId==="string"?req.query.veterinarioId:undefined });
     res.json({ success: true, dados });
   } catch (error) { mapError(error, res, next); }
 }
@@ -158,6 +166,19 @@ export async function finalizar(req, res, next) {
     await auditar(req, "FINALIZAR_ATENDIMENTO", "AtendimentoClinico", atendimento.id);
     res.json({ success: true, atendimento });
   } catch (error) { mapError(error, res, next); }
+}
+
+export async function profissionais(req,res,next){
+  try{res.json({success:true,dados:await service.listarProfissionaisClinicos({empresaId:req.empresa.id,organizacaoId:req.organizacao.id})});}
+  catch(error){mapError(error,res,next);}
+}
+export async function retorno(req,res,next){
+  try{
+    const dados=parse(retornoSchema,req.body,res);if(!dados)return;
+    const retorno=await service.agendarRetorno({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,id:req.params.id,dados});
+    await auditar(req,"AGENDAR_RETORNO","AtendimentoClinico",retorno.id,{atendimentoOrigemId:req.params.id,agendadoPara:retorno.agendadoPara,veterinarioId:retorno.veterinarioId});
+    res.status(201).json({success:true,retorno});
+  }catch(error){mapError(error,res,next);}
 }
 
 export async function cancelar(req, res, next) {

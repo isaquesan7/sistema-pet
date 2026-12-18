@@ -17,6 +17,12 @@ export const atendimentoSchema = z.object({
   lancarComanda: z.boolean().optional().default(true),
 });
 
+export const retornoSchema = z.object({
+  chaveRetorno:z.string().uuid(),
+  agendadoPara:z.string().datetime({offset:true}),
+  veterinarioId:z.string().trim().min(1),
+});
+
 export const atendimentoAtualizarSchema = z.object({
   registroClinico: z.custom(validClinicalRecord, "Registro clínico inválido ou muito extenso.").optional(),
   versaoProntuario: z.string().datetime({offset:true}).optional(),

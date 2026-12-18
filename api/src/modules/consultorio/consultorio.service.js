@@ -181,7 +181,10 @@ async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProd
   return lote;
 }
 
+const retornoSelect={id:true,status:true,agendadoPara:true,agendamentoFim:true,createdAt:true,finalizadoEm:true,veterinarioId:true,veterinario:{select:{id:true,nome:true}}};
 const atendimentoInclude = empresaId => ({
+  retornoOrigem:{select:retornoSelect},
+  retornos:{select:retornoSelect,orderBy:{createdAt:"desc"}},
   cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
   pet: {
     include: {
@@ -222,12 +225,13 @@ export async function resumo({ empresaId, inicio, fim }) {
   return { aguardando, emAtendimento, finalizados, cancelados, total };
 }
 
-export async function listarAtendimentos({ empresaId, organizacaoId, busca, status, inicio, fim }) {
+export async function listarAtendimentos({ empresaId, organizacaoId, busca, status, inicio, fim, veterinarioId }) {
   return prisma.atendimentoClinico.findMany({
     where: {
       empresaId,
       empresa: { organizacaoId },
       ...(status ? { status } : {}),
+      ...(veterinarioId?{veterinarioId}:{}),
       AND: [periodoAtendimento(inicio, fim), ...(busca ? [{
         OR: [
           { cliente: { nome: { contains: busca, mode: "insensitive" } } },
@@ -324,10 +328,11 @@ async function atualizarProntuarioNoTx(tx, atual, dados) {
   for (const [chave, valor] of Object.entries(campos)) if (valor !== undefined) update[chave] = valor;
   if(agendadoPara !== undefined) {
     if(atual.status!=="AGUARDANDO")throw Error("ATENDIMENTO_ENCERRADO");
+    if(atual.retornoOrigemId)throw Error("RETORNO_REAGENDAMENTO_CANCELAR");
     const inicio=agendadoPara?new Date(agendadoPara):null;
     const duracao=atual.agendamentoFim&&atual.agendadoPara?(atual.agendamentoFim-atual.agendadoPara)/60_000:30;
     const fim=inicio?fimHorarioClinico(inicio,duracao):null;
-    if(inicio)await reservarHorarioClinico(tx,{empresaId:atual.empresaId,inicio,fim,ignorarId:atual.id});
+    if(inicio){const company=atual.veterinarioId?await tx.empresa.findUnique({where:{id:atual.empresaId},select:{organizacaoId:true}}):null;await reservarHorarioClinico(tx,{empresaId:atual.empresaId,organizacaoId:company?.organizacaoId,veterinarioId:atual.veterinarioId,inicio,fim,ignorarId:atual.id});}
     update.agendadoPara=inicio;update.agendamentoFim=fim;
   }
   if (Object.keys(update).length || peso) await tx.atendimentoClinico.update({ where: { id:atual.id }, data: {...update,updatedAt:new Date(Math.max(Date.now(),atual.updatedAt.getTime()+1))} });
@@ -348,9 +353,10 @@ export async function iniciarAtendimento({ empresaId, organizacaoId, usuarioId, 
     if (atendimento.status === "EM_ATENDIMENTO")
       return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
     if (atendimento.status !== "AGUARDANDO") throw Error("ATENDIMENTO_ENCERRADO");
+    if(atendimento.retornoOrigemId&&atendimento.veterinarioId!==usuarioId)throw Error("RETORNO_PROFISSIONAL_DIVERGENTE");
     // Portal registra apenas a reserva. Na primeira entrada, materializar o
     // serviço agendado, sem cobrar duas vezes se o operador já o registrou.
-    if(atendimento.itemAgendadoId){
+    if(atendimento.itemAgendadoId&&!atendimento.retornoOrigemId){
       const existente=await tx.procedimentoClinico.findFirst({where:{atendimentoId:id,itemCatalogoId:atendimento.itemAgendadoId},select:{id:true}});
       if(!existente){
         const agendado=await validarItem(tx,{empresaId,organizacaoId,itemCatalogoId:atendimento.itemAgendadoId});
@@ -380,6 +386,42 @@ export async function finalizarAtendimento({ empresaId, organizacaoId, usuarioId
       include: atendimentoInclude(empresaId),
     });
   });
+}
+
+// A return is its own clinical record. The original attendance remains closed,
+ // and no item, payment, stock movement or command is created here.
+const professionalWhere=({empresaId,organizacaoId})=>({
+  empresaId,ativo:true,empresa:{organizacaoId,ativo:true},
+  cargo:{ativo:true,permissoes:{some:{permissao:{codigo:"consultorio.prontuario"}}}},
+  usuario:{status:"ATIVO",organizacoes:{some:{organizacaoId,ativo:true}}}
+});
+export async function listarProfissionaisClinicos(ctx){
+  const rows=await prisma.usuarioEmpresa.findMany({where:professionalWhere(ctx),select:{usuario:{select:{id:true,nome:true}}},orderBy:{usuario:{nome:"asc"}}});
+  return rows.map(x=>x.usuario);
+}
+export async function agendarRetorno({empresaId,organizacaoId,usuarioId,id,dados}){
+  return prisma.$transaction(async tx=>{
+    const original=await validarAtendimento(tx,{id,empresaId,organizacaoId,lock:true});
+    const previous=await tx.atendimentoClinico.findUnique({where:{retornoOrigemId_chaveRetorno:{retornoOrigemId:id,chaveRetorno:dados.chaveRetorno}},select:retornoSelect});
+    const start=new Date(dados.agendadoPara);
+    if(previous){
+      if(+previous.agendadoPara!==+start||previous.veterinarioId!==dados.veterinarioId)throw Error("RETORNO_CHAVE_CONFLITO");
+      return previous;
+    }
+    if(original.status!=="FINALIZADO")throw Error("RETORNO_ATENDIMENTO_NAO_FINALIZADO");
+    if(!Number.isFinite(+start)||start<=new Date())throw Error("RETORNO_DATA_INVALIDA");
+    if(await tx.atendimentoClinico.findFirst({where:{retornoOrigemId:id,status:{not:"CANCELADO"}},select:{id:true}}))throw Error("RETORNO_JA_AGENDADO");
+    await validarClientePet(tx,{organizacaoId,clienteId:original.clienteId,petId:original.petId});
+    const professional=await tx.usuarioEmpresa.findFirst({where:{...professionalWhere({empresaId,organizacaoId}),usuarioId:dados.veterinarioId},select:{usuarioId:true}});
+    if(!professional)throw Error("RETORNO_PROFISSIONAL_INVALIDO");
+    const end=fimHorarioClinico(start,30);
+    await reservarHorarioClinico(tx,{empresaId,organizacaoId,veterinarioId:professional.usuarioId,inicio:start,fim:end});
+    return tx.atendimentoClinico.create({
+      data:{empresaId,clienteId:original.clienteId,petId:original.petId,veterinarioId:professional.usuarioId,
+        retornoOrigemId:id,chaveRetorno:dados.chaveRetorno,agendadoPara:start,agendamentoFim:end,origem:"INTERNO"},
+      select:retornoSelect
+    });
+  },{maxWait:10000,timeout:30000});
 }
 
 export async function cancelarAtendimento({ empresaId, organizacaoId, id }) {
@@ -467,7 +509,7 @@ export async function agendarAplicacao(ctx,dados) {
   const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,dados.tipo);
   const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
   const end=fimHorarioClinico(start,30);
-  await reservarHorarioClinico(tx,{empresaId:ctx.empresaId,inicio:start,fim:end});
+  await reservarHorarioClinico(tx,{empresaId:ctx.empresaId,organizacaoId:ctx.organizacaoId,veterinarioId:responsible.id,inicio:start,fim:end});
   const appointment=await tx.atendimentoClinico.create({data:{empresaId:a.empresaId,clienteId:a.clienteId,petId:a.petId,veterinarioId:responsible.id,agendadoPara:start,agendamentoFim:end,queixaPrincipal:"Aplicação programada: "+item.nome}});
   return tx.agendamentoAplicacaoClinica.create({data:{chave:dados.chaveAplicacao,hash,origemId:a.id,atendimentoId:appointment.id,itemCatalogoId:item.id,tipo:dados.tipo,nomeProduto:item.nome,responsavelId:responsible.id,responsavelNome:responsible.nome,observacoes:dados.observacoes||null},include:{atendimento:{select:{id:true,agendadoPara:true,status:true}}}});
  },{maxWait:10000,timeout:30000});

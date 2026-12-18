@@ -21,13 +21,14 @@ export function fimHorarioClinico(inicio, duracaoMinutos) {
 
 // Capacidade atual do consultório no portal é um horário por CNPJ.
 // Serializa todos os agendamentos (portal/admin) antes de conferir sobreposição.
-export async function reservarHorarioClinico(tx, { empresaId, inicio, fim, ignorarId }) {
+export async function reservarHorarioClinico(tx, { empresaId, inicio, fim, ignorarId, veterinarioId, organizacaoId }) {
   if (!Number.isFinite(inicio?.getTime()) || !Number.isFinite(fim?.getTime()) || fim <= inicio)
     throw Error("HORARIO_INVALIDO");
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"pointvet-clinic-agenda:"+empresaId},0))::text`;
+  if(veterinarioId&&organizacaoId)await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"pointvet-clinic-vet:"+organizacaoId+":"+veterinarioId},0))::text`;
   const conflito = await tx.atendimentoClinico.findFirst({
     where: {
-      empresaId,
+      ...(veterinarioId&&organizacaoId?{AND:[{OR:[{empresaId},{veterinarioId,empresa:{organizacaoId}}]}]}:{empresaId}),
       ...(ignorarId ? { id: { not: ignorarId } } : {}),
       status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] },
       agendadoPara: { lt: fim },
@@ -41,3 +42,4 @@ export async function reservarHorarioClinico(tx, { empresaId, inicio, fim, ignor
   });
   if (conflito) throw Error("HORARIO_INDISPONIVEL");
 }
+

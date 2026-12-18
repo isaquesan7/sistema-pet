@@ -467,8 +467,7 @@ export async function listAppointments({ account }) {
     prisma.atendimentoClinico.findMany({
       where: { clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, agendadoPara: { not: null } },
       orderBy: { agendadoPara: "desc" }, take: 100,
-      omit:{registroClinico:true},
-      include: { pet: true, empresa: true, itemAgendado: true },
+      select:{id:true,empresaId:true,clienteId:true,petId:true,status:true,origem:true,agendadoPara:true,agendamentoFim:true,retornoOrigemId:true,pet:{select:{id:true,nome:true}},empresa:{select:{id:true,nomeFantasia:true}},itemAgendado:{select:{id:true,nome:true}},veterinario:{select:{nome:true}}},
     }),
     prisma.agendamentoBanhoTosa.findMany({
       where: { clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } },
@@ -476,7 +475,7 @@ export async function listAppointments({ account }) {
       include: { pet: true, empresa: true, itens: { include: { itemCatalogo: true } }, ordem: true, transacoes: { orderBy: { createdAt: "desc" }, take: 1 } },
     }),
   ]);
-  return { consultorio: clinic, banhoTosa: grooming };
+  return { consultorio: clinic.map(({retornoOrigemId,...row})=>({...row,retorno:Boolean(retornoOrigemId)})), banhoTosa: grooming };
 }
 
 export async function cancelAppointment({ account, type, id }) {

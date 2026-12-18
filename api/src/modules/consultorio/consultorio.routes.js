@@ -26,6 +26,8 @@ router.post("/atendimentos/:id/prescricoes/emitir", exigirPermissao("consultorio
 router.get("/atendimentos/:id/documentos/contexto", exigirPermissao("consultorio.documentos"), controller.contextoDocumento);
 router.post("/atendimentos/:id/documentos/emitir", exigirPermissao("consultorio.documentos"), controller.emitirDocumento);
 router.post("/tipos-documento", exigirPermissao("consultorio.documentos"), controller.tipoDocumento);
+router.get("/profissionais", exigirPermissao("consultorio.acessar"), controller.profissionais);
+router.post("/atendimentos/:id/retornos", exigirPermissao("consultorio.prontuario"), controller.retorno);
 router.get("/resumo", exigirPermissao("consultorio.acessar"), controller.resumo);
 router.get("/atendimentos", exigirPermissao("consultorio.acessar"), controller.listar);
 router.post("/atendimentos", exigirPermissao("consultorio.prontuario"), controller.criar);
