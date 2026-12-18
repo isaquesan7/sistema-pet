@@ -35,6 +35,8 @@ router.post("/atendimentos/:id/iniciar", exigirPermissao("consultorio.prontuario
 router.post("/atendimentos/:id/finalizar", exigirPermissao("consultorio.prontuario"), controller.finalizar);
 router.post("/atendimentos/:id/cancelar", exigirPermissao("consultorio.prontuario"), controller.cancelar);
 router.post("/atendimentos/:id/prescricoes", exigirPermissao("consultorio.prescrever"), controller.prescrever);
+router.get("/atendimentos/:id/aplicacoes/:tipo/contexto", exigirPermissao("consultorio.vacinas"), controller.contextoAplicacoes);
+router.post("/atendimentos/:id/aplicacoes/agendar", exigirPermissao("consultorio.vacinas"), controller.agendarAplicacao);
 router.post("/atendimentos/:id/vacinas", exigirPermissao("consultorio.vacinas"), controller.vacinar);
 router.post("/atendimentos/:id/vermifugacoes", exigirPermissao("consultorio.vacinas"), controller.vermifugar);
 router.post("/atendimentos/:id/exames", exigirPermissao("consultorio.exames"), controller.solicitarExame);

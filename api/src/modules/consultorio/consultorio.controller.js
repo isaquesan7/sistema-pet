@@ -4,6 +4,7 @@ import {
   atendimentoAtualizarSchema,
   prescricaoSchema,
   vacinaSchema,
+  agendarAplicacaoSchema,
   vermifugacaoSchema,
   exameSchema,
   exameAtualizarSchema,
@@ -56,6 +57,14 @@ function mapError(error, res, next) {
     ESTOQUE_INSUFICIENTE: [409, "Estoque insuficiente para registrar este consumo."],
     QUANTIDADE_INVALIDA: [400, "Quantidade inválida."],
     QUANTIDADE_SERVICO_INTEIRA: [400, "Serviços exigem quantidade inteira, a partir de 1."],
+    CATEGORIA_APLICACAO_INVALIDA:[400,"Selecione um produto ativo da categoria correspondente."],
+    RESPONSAVEL_APLICACAO_INVALIDO:[403,"Responsável sem permissão de aplicação neste CNPJ."],
+    DATA_APLICACAO_INVALIDA:[400,"Confira a data da aplicação, a validade e a próxima dose."],
+    LOTE_APLICACAO_OBRIGATORIO:[400,"Informe o lote correto; para baixar estoque, selecione um lote cadastrado."],
+    VALIDADE_APLICACAO_OBRIGATORIA:[400,"Informe a validade do produto."],
+    LOTE_VENCIDO:[409,"O lote está vencido para esta aplicação ou baixa de estoque."],
+    APLICACAO_CHAVE_CONFLITO:[409,"Esta operação já foi registrada com outros dados. Atualize antes de tentar novamente."],
+    AGENDAMENTO_APLICACAO_INVALIDO:[409,"Inicie o atendimento agendado e confirme a aplicação correspondente uma única vez."],
     LOTE_INVALIDO: [400, "Lote não pertence ao produto selecionado."],
     HORARIO_INVALIDO: [400,"Horário de atendimento inválido."],
     PERIODO_INVALIDO: [400,"Período inválido."],
@@ -162,6 +171,24 @@ export async function prescrever(req, res, next) {
     await auditar(req, "CRIAR_PRESCRICAO", "PrescricaoClinica", prescricao.id);
     res.status(201).json({ success: true, prescricao });
   } catch (error) { mapError(error, res, next); }
+}
+
+const applicationContext=req=>({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,atendimentoId:req.params.id});
+export async function contextoAplicacoes(req,res,next){
+ try{
+  const kind=req.params.tipo==="vacinas"?"VACINA":req.params.tipo==="vermifugacoes"?"VERMIFUGO":null;
+  if(!kind)return res.status(400).json({success:false,message:"Tipo de aplicação inválido."});
+  const dados=await service.contextoAplicacoes(applicationContext(req),kind);
+  res.json({success:true,dados});
+ }catch(error){mapError(error,res,next);}
+}
+export async function agendarAplicacao(req,res,next){
+ try{
+  const dados=parse(agendarAplicacaoSchema,req.body,res);if(!dados)return;
+  const agendamento=await service.agendarAplicacao(applicationContext(req),dados);
+  await auditar(req,"AGENDAR_APLICACAO","AgendamentoAplicacaoClinica",agendamento.id);
+  res.status(201).json({success:true,agendamento});
+ }catch(error){mapError(error,res,next);}
 }
 
 export async function vacinar(req, res, next) {

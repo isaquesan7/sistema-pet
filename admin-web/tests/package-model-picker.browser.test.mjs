@@ -24,7 +24,7 @@ async function runBrowser(t, {fixture, dataset, errorKey, width=1280, height=760
   while(Date.now()<end){try{const value=await fn();if(value)return value;}catch{}await delay(150);}
   throw Error("Timeout: "+label+" "+stderr);
  };
- const debugPort=await waitFor(async()=>Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome DevTools");
+ const debugPort=await waitFor(async()=>Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome DevTools",35000);
  const page=await waitFor(async()=> (await (await fetch("http://127.0.0.1:"+debugPort+"/json/list")).json()).find(p=>p.type==="page"),"Chrome tab");
  const socket=new WebSocket(page.webSocketDebuggerUrl);
  t.after(()=>socket.close());
@@ -66,3 +66,5 @@ test("clinical workspace: desktop route, autosave, legacy notes, attachments, hi
 test("clinical workspace: mobile no overflow and clinical write flow", {timeout:90000}, t=>runBrowser(t,{fixture:"consultorio-workspace",dataset:"clinicTest",errorKey:"clinicError",width:390,height:844}));
 test("clinical issuance: desktop preview, edit, issue, two print copies and custom type", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError"}));
 test("clinical issuance: mobile preview and document modal without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-issuance",dataset:"issueTest",errorKey:"issueError",width:390,height:844}));
+test("clinical applications: desktop lot selection, scheduling and quick product category", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError"}));
+test("clinical applications: mobile modal and quick registration without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"clinical-applications",dataset:"applicationTest",errorKey:"applicationError",width:390,height:844}));
