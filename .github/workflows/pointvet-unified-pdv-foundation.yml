@@ -309,6 +309,11 @@ on:
       - "admin-web/src/lib/unifiedDraft.js"
       - "admin-web/src/pages/SettingsPage.jsx"
       - "admin-web/src/pages/FinancePage.jsx"
+      - "admin-web/src/pages/ReportsPage.jsx"
+      - "admin-web/src/reports-redesign.css"
+      - "admin-web/tests/fixtures/reports-redesign.*"
+      - "api/src/modules/relatorios/**"
+      - "api/tests/relatorios-integridade.integration.test.mjs"
       - "admin-web/src/components/FinanceOverview.jsx"
       - "admin-web/src/components/FinanceReferenceModal.jsx"
       - "admin-web/tests/fixtures/finance-redesign.*"
@@ -659,7 +664,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs tests/relatorios-integridade.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
