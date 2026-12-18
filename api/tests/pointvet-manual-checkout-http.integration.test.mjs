@@ -3,6 +3,7 @@
  */
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
 import jwt from "jsonwebtoken";
 import app from "../src/app.js";
 import prisma from "../src/config/prisma.js";
@@ -616,7 +617,10 @@ test("checkout/estorno manual HTTP: dois CNPJs, 333 g, pagamentos mistos, replay
  const integrated=(await request("POST","/api/pdv/comandas/"+visit.id+"/continuar-unificado",200)).dados;
  assert.equal(integrated.id,visit.id);
  assert(!(await request("GET",selectorUrl,200,null,auth,service)).dados.some(x=>x.id===visit.id));
- await request("POST","/api/consultorio/atendimentos/"+clinic.id+"/procedimentos",409,{itemCatalogoId:clinicItem,quantidade:1,lancarComanda:true});
+ const procedureCategory=await prisma.categoriaItem.create({data:{organizacaoId:org,tipo:"SERVICO",nome:"Procedimentos"}});
+ const procedureItem=await prisma.itemCatalogo.create({data:{empresaId:store,categoriaId:procedureCategory.id,nome:"Procedimento CI",tipo:"SERVICO",precoVenda:"80.00",servico:{create:{}}}});
+ const rejectedProcedure=await request("POST","/api/consultorio/atendimentos/"+clinic.id+"/procedimentos",409,{itemCatalogoId:procedureItem.id,quantidade:1,lancarComanda:true,precoEsperado:80,chaveLancamento:randomUUID()});
+ assert.match(rejectedProcedure.message,/comanda aberta/i);
  assert.equal(await prisma.procedimentoClinico.count({where:{atendimentoId:clinic.id}}),1,"Procedimento rejeitado não persiste");
  // OS cancellation during checkout must not alter the prepared snapshot.
  const cancelOs=await fetch(base+"/api/banho-tosa/ordens/"+os.id+"/status",{method:"PATCH",headers:{authorization:"Bearer "+auth,"x-empresa-id":service,"content-type":"application/json"},body:JSON.stringify({status:"CANCELADO"})});
