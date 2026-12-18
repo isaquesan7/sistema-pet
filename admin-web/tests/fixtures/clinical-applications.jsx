@@ -58,7 +58,7 @@ async function run(){
  await until(()=>button("Agendar aplicação"),"schedule editor");await select("Produto · vacina *","Vacina CI");assert(!field("Número do lote *"),"schedule requires stock lot");
  (await until(()=>button("Agendar aplicação")&&!button("Agendar aplicação").disabled&&button("Agendar aplicação"),"schedule ready")).click();
  await until(()=>document.body.innerText.includes("Aplicação agendada."),"scheduled");assert(writes[1].p.endsWith("/aplicacoes/agendar")&&!("consumirEstoque" in writes[1].body),"schedule consumed stock");
- await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled,"schedule refresh");button("Vermífugos").click();(await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"worming")).click();
+ await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled,"schedule refresh");button("Vermífugos").click();await until(()=>[...document.querySelectorAll(".pv-ca-panel-heading h2")].some(h=>h.textContent==="Vermífugos"),"worming tab mounted");(await until(()=>button("Nova aplicação")&&!button("Nova aplicação").disabled&&button("Nova aplicação"),"worming")).click();
  await until(()=>document.body.innerText.includes("Nenhum produto ativo da categoria vermífugo"),"empty category");
  document.querySelector('[aria-label="Cadastrar vermífugo"]').click();await until(()=>button("Criar categoria"),"category shortcut");
  (await until(()=>button("Criar categoria")&&!button("Criar categoria").disabled&&button("Criar categoria"),"create category ready")).click();await until(()=>!button("Criar categoria")&&field("Nome do produto *")&&!field("Nome do produto *").disabled,"category created");
