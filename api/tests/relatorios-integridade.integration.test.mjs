@@ -39,7 +39,7 @@ test("reports: exact totals, permitted company scope, cash receipts/reversals, f
   const rec=await title("RECEBER",50),pag=await title("PAGAR",30);
   await prisma.baixaFinanceira.createMany({data:[
    {tituloId:rec.id,usuarioId,forma:"PIX",valor:50,pagoEm:mid},
-   {tituloId:rec.id,usuarioId,forma:"PIX",valor:10,pagoEm:earlier,estornadoEm:mid,motivoEstorno:"CI"},
+   {tituloId:rec.id,usuarioId,forma:"PIX",valor:10,pagoEm:earlier,estornadoEm:mid,estornadoPorId:usuarioId,motivoEstorno:"Estorno de teste CI"},
    {tituloId:pag.id,usuarioId,forma:"DINHEIRO",valor:30,pagoEm:mid}
   ]});
   const catalog=await prisma.itemCatalogo.create({data:{empresaId,tipo:"PRODUTO",nome:"Produto zerado CI",precoVenda:10}});

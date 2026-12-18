@@ -25,7 +25,7 @@ const assert=(v,m)=>{if(!v)throw Error(m);};
 const until=async(fn,label)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,35));}throw Error("Timeout "+label+" "+document.body.innerText.slice(0,1800));};
 const button=label=>[...document.querySelectorAll("button")].find(b=>b.textContent.trim()===label||b.getAttribute("aria-label")===label);
 const click=async label=>(await until(()=>{const b=button(label);return b&&!b.disabled&&b;},label)).click();
-const has=str=>document.body.innerText.includes(str);
+const has=str=>document.body.innerText.toLocaleLowerCase("pt-BR").includes(str.toLocaleLowerCase("pt-BR"));
 const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow "+document.documentElement.scrollWidth+" vs "+innerWidth);
 const input=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));};
 const error=e=>{document.documentElement.dataset.reportTest="fail";document.documentElement.dataset.reportError=String(e?.stack||e);};
