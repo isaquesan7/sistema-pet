@@ -119,7 +119,7 @@ export default function UnifiedCardReceivablesPanel(){
  }
  if(!allowed)return <section className="panel"><h2>Repasses de cartão</h2>
   <p>Somente funcionários com acesso ao PDV e permissão de gestão financeira podem consultar os recebíveis.</p></section>;
- return <section className="panel">
+ return <section className="panel pv-fin-repasses">
   <div className="panel__heading"><div><h2>Repasses de cartão — PDV Unificado</h2>
    <p>Conferência manual por CNPJ selecionado. Esta tela não movimenta caixa, títulos nem saldo de contas.</p></div>
    <ShieldCheck size={20} aria-hidden="true"/>
@@ -132,7 +132,7 @@ export default function UnifiedCardReceivablesPanel(){
    <p><strong>Atenção:</strong> o valor conciliado é uma declaração humana de repasse externo, não comprovante bancário independente. A consulta não recebe dinheiro nem realiza baixa.</p>
    <div className="finance-filterbar">
     <label>Comanda com recebíveis de cartão
-     <StyledSelect className="form-control" value={effectiveId} onChange={e=>setSelectedId(e.target.value)}>
+     <StyledSelect aria-label="Comanda com recebíveis de cartão" className="form-control" value={effectiveId} onChange={e=>setSelectedId(e.target.value)}>
       {!options.length?<option value="">Nenhuma comanda disponível</option>:null}
       {options.map(c=><option key={c.id} value={c.id}>Comanda #{c.numero} · {c.status}</option>)}
      </StyledSelect>
@@ -160,7 +160,7 @@ export default function UnifiedCardReceivablesPanel(){
       <td>Cartão de crédito</td><td>{row.quantidadeParcelas}x</td>
       <td>{money(row.totais.original)}</td><td>{money(row.totais.pendente)}</td>
       <td>{money(row.totais.conciliadoDeclarado)}</td>
-      <td>{textStatus[row.situacao]||row.situacao}</td>
+      <td><span className={`badge badge--${row.situacao==="ESTORNADO"?"danger":row.situacao==="REPASSE_INTEGRAL_DECLARADO"?"success":"warning"}`}>{textStatus[row.situacao]||row.situacao}</span></td>
      </tr>)}</tbody>
     </table></div>
     <p><WalletCards size={14} aria-hidden="true"/> Recebíveis de cartão informados manualmente. O PointVet não se conecta ao banco nem à maquininha.</p>
@@ -312,4 +312,5 @@ export default function UnifiedCardReceivablesPanel(){
   </div>:null}
  </section>;
 }
+
 
