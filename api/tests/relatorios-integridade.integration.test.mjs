@@ -22,6 +22,10 @@ test("reports: exact totals, permitted company scope, cash receipts/reversals, f
    await prisma.usuarioEmpresa.create({data:{empresaId:id,usuarioId,cargoId:cargo.id}});
   }
   const cliente=await prisma.cliente.create({data:{organizacaoId:org,nome:"=CLIENTE CI",createdAt:mid}});
+  const especie=await prisma.especie.create({data:{organizacaoId:org,nome:"Cão CI"}});
+  const pet=await prisma.pet.create({data:{clienteId:cliente.id,especieId:especie.id,nome:"Pet CI"}});
+  await prisma.atendimentoClinico.create({data:{empresaId,clienteId:cliente.id,petId:pet.id,veterinarioId:usuarioId,status:"FINALIZADO",createdAt:mid,iniciadoEm:mid,finalizadoEm:new Date(mid.getTime()+20*60000)}});
+  await prisma.agendamentoBanhoTosa.createMany({data:["CONCLUIDO","FALTOU","CONFIRMADO","EM_ATENDIMENTO"].map((status,i)=>({empresaId,clienteId:cliente.id,petId:pet.id,status,inicio:new Date(mid.getTime()+i*3600000),fim:new Date(mid.getTime()+(i+1)*3600000)}))});
   const conta=await prisma.contaCliente.create({data:{organizacaoId:org,clienteId:cliente.id,senhaHash:"ci-only"}});
   const mkSale=(company,value,status="FINALIZADA",extra={})=>prisma.venda.create({data:{empresaId:company,usuarioId,clienteId:cliente.id,status,subtotal:value,valorTotal:value,createdAt:mid,finalizadaEm:mid,...extra}});
   const sale=await mkSale(empresaId,100);
@@ -50,6 +54,11 @@ test("reports: exact totals, permitted company scope, cash receipts/reversals, f
   assert.equal(result.vendas.ticketMedio,100);
   assert.equal(result.vendas.topItens.length,17);
   assert.equal(result.clientes.compradoresPeriodo,1);
+  assert.equal(result.clientes.petsAtivos,1);
+  assert.equal(result.operacao.consultorio.finalizados,1);
+  assert.equal(result.operacao.consultorio.tempoMedioMinutos,20);
+  assert.equal(result.operacao.banhoTosa.agendamentos,4);
+  assert.equal(result.operacao.banhoTosa.taxaComparecimento,66.67);
   assert.equal(result.estoque.itensZerados,1);
   assert.equal(result.estoque.estoqueBaixo[0].produto,"Produto zerado CI");
   assert.equal(result.financeiro.recebimentos,130);
