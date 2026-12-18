@@ -79,13 +79,15 @@ export const agendarAplicacaoSchema = z.object({
   observacoes:z.string().trim().max(10000).optional().nullable(),
 });
 
-export const exameSchema = z.object({
-  itemCatalogoId: z.string().optional().nullable(),
-  nome: z.string().trim().min(1, "Nome do exame é obrigatório."),
-  observacoes: texto,
-  lancarComanda: z.boolean().optional().default(true),
+const lancamentoClinicoSchema = z.object({
+  chaveLancamento: z.string().uuid(),
+  itemCatalogoId: z.string().trim().min(1,"Selecione um serviço do catálogo."),
+  observacoes: z.string().trim().max(10000).optional().nullable(),
+  precoEsperado: z.number().finite().min(0).max(9999999999.99),
+  lancarComanda: z.literal(true).optional().default(true),
 });
-
+export const exameSchema = lancamentoClinicoSchema;
+ 
 export const exameAtualizarSchema = z.object({
   status: z.enum(["SOLICITADO", "COLETADO", "EM_PROCESSAMENTO", "RESULTADO_DISPONIVEL", "CANCELADO"]).optional(),
   resultadoTexto: texto,
@@ -93,11 +95,8 @@ export const exameAtualizarSchema = z.object({
   observacoes: texto,
 });
 
-export const procedimentoSchema = z.object({
-  itemCatalogoId: z.string().min(1, "Produto/serviço é obrigatório."),
-  quantidade: z.coerce.number().positive().default(1),
-  observacoes: texto,
-  lancarComanda: z.boolean().optional().default(true),
+export const procedimentoSchema = lancamentoClinicoSchema.extend({
+  quantidade: z.coerce.number().int().min(1).max(999999).default(1),
 });
 
 export const documentoSchema = z.object({

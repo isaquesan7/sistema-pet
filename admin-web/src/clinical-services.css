@@ -1,0 +1,8 @@
+.pv-cs-price{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pv-cs-price>div{padding:14px;border:1px solid #d7e8e2;border-radius:12px;background:#f2faf7;min-width:0}
+.pv-cs-price span,.pv-cs-payment small{display:block;font-size:12px;color:#64748b}
+.pv-cs-price strong{display:block;margin-top:4px;font-size:19px;color:#087c61;overflow-wrap:anywhere}
+.pv-cs-payment{display:flex;align-items:center;gap:10px;color:#4f46a5;background:#f5f3ff;border-radius:12px;padding:12px;font-size:13px}
+.pv-cs-payment svg{flex:none}.pv-cs-payment small{margin-top:3px}
+.pv-cs-record{flex-wrap:wrap}.pv-cs-record>.secondary-button{align-self:center}
+@media(max-width:600px){.pv-cs-record>.secondary-button{width:100%;justify-content:center}.pv-cs-price strong{font-size:16px}}

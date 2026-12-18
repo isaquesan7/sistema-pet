@@ -2803,6 +2803,8 @@ model AgendamentoAplicacaoClinica {
 }
 
 model ExameClinico {
+  procedimentoId String? @unique
+  procedimento ProcedimentoClinico? @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
   id             String @id @default(cuid())
   atendimentoId  String
   itemCatalogoId String?
@@ -2831,6 +2833,9 @@ model ExameClinico {
 }
 
 model ProcedimentoClinico {
+  chaveLancamento String?
+  hashLancamento String?
+  exameVinculado ExameClinico?
   id             String @id @default(cuid())
   atendimentoId  String
   itemCatalogoId String
@@ -2850,6 +2855,7 @@ model ProcedimentoClinico {
   @@index([atendimentoId])
   @@index([itemCatalogoId])
   @@index([realizadoEm])
+  @@unique([atendimentoId, chaveLancamento], map: "procedimento_clinico_lancamento_key")
   @@map("procedimentos_clinicos")
 }
 

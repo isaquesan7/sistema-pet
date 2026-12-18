@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import {matchesApplicationCategory,applicationHash,brazilDay,validateAppliedDates} from "./clinical-application.contract.js";
+import {matchesClinicalService,clinicalLaunchHash,assertClinicalLaunch} from "./clinical-service.contract.js";
 import { assertClinicalRevision } from "./clinical-record.js";
 import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
@@ -45,7 +46,7 @@ async function validarItem(tx, { empresaId, organizacaoId, itemCatalogoId }) {
   await travarUnidadesProdutos(tx, [itemCatalogoId]);
   const item = await tx.itemCatalogo.findFirst({
     where: { id: itemCatalogoId, empresaId, ativo: true, empresa: { organizacaoId } },
-    include: { produto: { include: { estoque: true, lotes: true } }, servico: true },
+    include: { produto: { include: { estoque: true, lotes: true } }, servico: true, categoria:true },
   });
   if (!item) throw new Error("ITEM_NAO_ENCONTRADO");
   return item;
@@ -71,11 +72,12 @@ async function garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) {
   return comanda;
 }
 
-async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId, quantidade = 1, observacoes, lancarComanda = true }) {
+async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId, quantidade = 1, observacoes, lancarComanda = true, categoriaClinica, precoEsperado, chaveLancamento, hashLancamento }) {
   exigirAtendimentoNaoCancelado(atendimento);
   const comanda = lancarComanda ? await garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) : null;
   const item = await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId });
   const qtd = validarQuantidadeClinica(item, quantidade);
+  if(categoriaClinica)assertClinicalLaunch(item,categoriaClinica,organizacaoId,qtd,precoEsperado);
 
   const procedimento = await tx.procedimentoClinico.create({
     data: {
@@ -84,6 +86,7 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
       quantidade: qtd,
       valorUnitario: item.precoVenda,
       observacoes: observacoes || null,
+      ...(chaveLancamento?{chaveLancamento,hashLancamento}:{}),
     },
   });
 
@@ -201,8 +204,8 @@ const atendimentoInclude = empresaId => ({
   prescricoes: { include: { veterinario: { select: { id: true, nome: true } }, itens: { include: { itemCatalogo: { select: { id: true, nome: true } } } } }, orderBy: { emitidaEm: "desc" } },
   vacinas: { include: { itemCatalogo: { select: { id: true, nome: true } }, loteProduto: true }, orderBy: { aplicadaEm: "desc" } },
   vermifugacoes: { include: { itemCatalogo: { select: { id: true, nome: true } }, loteProduto: true }, orderBy: { aplicadaEm: "desc" } },
-  exames: { include: { itemCatalogo: { select: { id: true, nome: true } } }, orderBy: { solicitadoEm: "desc" } },
-  procedimentos: { include: { itemCatalogo: { select: { id: true, nome: true, tipo: true } }, comandaItem: true }, orderBy: { realizadoEm: "desc" } },
+  exames: { include: { itemCatalogo: { select: { id: true, nome: true } }, procedimento:{select:{id:true,quantidade:true,valorUnitario:true,comandaItemId:true,comandaItem:{select:{id:true,status:true,valorTotal:true}}}} }, orderBy: { solicitadoEm: "desc" } },
+  procedimentos: { select: { id:true,atendimentoId:true,createdAt:true,itemCatalogoId:true,quantidade:true,valorUnitario:true,observacoes:true,realizadoEm:true,comandaItemId:true,itemCatalogo: { select: { id: true, nome: true, tipo: true } }, comandaItem: true, exameVinculado:{select:{id:true}} }, orderBy: { realizadoEm: "desc" } },
   documentos: { orderBy: { emitidoEm: "desc" } },
 });
 
@@ -241,7 +244,7 @@ export async function listarAtendimentos({ empresaId, organizacaoId, busca, stat
       veterinario: { select: { id: true, nome: true } },
       comanda: { select: { id: true, numero: true, status: true } },
       itemAgendado: { select: { id:true,nome:true } },
-      _count: { select: { prescricoes: true, exames: true, vacinas: true, procedimentos: true } },
+      _count: { select: { prescricoes: true, exames: true, vacinas: true, procedimentos: {where:{exameVinculado:null}} } },
     },
   });
 }
@@ -512,19 +515,44 @@ async function registrarAplicacao(ctx,dados,kind) {
 export const aplicarVacina=ctx=>registrarAplicacao(ctx,ctx.dados,"VACINA");
 export const aplicarVermifugo=ctx=>registrarAplicacao(ctx,ctx.dados,"VERMIFUGO");
 
-export async function solicitarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
-  return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId,lock:true });
-    exigirAtendimentoNaoCancelado(atendimento);
-    const item = dados.itemCatalogoId ? await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId: dados.itemCatalogoId }) : null;
-    if (item && item.tipo !== "SERVICO") throw new Error("ITEM_DEVE_SER_SERVICO");
-    const exame = await tx.exameClinico.create({ data: { atendimentoId, itemCatalogoId: item?.id || null, nome: dados.nome, observacoes: dados.observacoes || null } });
-    if (item && dados.lancarComanda !== false) {
-      await criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, itemCatalogoId: item.id, quantidade: 1, observacoes: `Exame solicitado: ${dados.nome}`, lancarComanda: true });
-    }
-    return exame;
+export async function contextoServicosClinicos(ctx,kind) {
+  await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
+  const items=await prisma.itemCatalogo.findMany({
+    where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"SERVICO",ativo:true,categoria:{organizacaoId:ctx.organizacaoId,tipo:"SERVICO",ativo:true}},
+    select:{id:true,nome:true,tipo:true,ativo:true,codigoInterno:true,precoVenda:true,categoria:{select:{organizacaoId:true,tipo:true,ativo:true,nome:true}}},
+    orderBy:[{nome:"asc"},{id:"asc"}]
   });
+  return {servicos:items.filter(i=>matchesClinicalService(i,kind,ctx.organizacaoId)).map(({categoria,tipo,ativo,...i})=>({...i,categoria:categoria.nome}))};
 }
+
+async function lancarServicoClinico(ctx,kind) {
+  const {empresaId,organizacaoId,usuarioId,atendimentoId,dados}=ctx;
+  if(!dados.chaveLancamento||dados.lancarComanda===false)throw Error("LANCAMENTO_CLINICO_OBRIGATORIO");
+  const quantidade=kind==="EXAME"?1:dados.quantidade??1;
+  const hashLancamento=clinicalLaunchHash(kind,dados,quantidade);
+  return prisma.$transaction(async tx=>{
+    const atendimento=await validarAtendimento(tx,{id:atendimentoId,empresaId,organizacaoId,lock:true});
+    const anterior=await tx.procedimentoClinico.findUnique({
+      where:{atendimentoId_chaveLancamento:{atendimentoId,chaveLancamento:dados.chaveLancamento}},
+      include:{exameVinculado:true}
+    });
+    if(anterior){
+      if(anterior.hashLancamento!==hashLancamento)throw Error("LANCAMENTO_CLINICO_CHAVE_CONFLITO");
+      return kind==="EXAME"?anterior.exameVinculado:anterior;
+    }
+    if(!["AGUARDANDO","EM_ATENDIMENTO"].includes(atendimento.status))throw Error("ATENDIMENTO_ENCERRADO");
+    if(dados.lancarComanda===false)throw Error("LANCAMENTO_CLINICO_OBRIGATORIO");
+    const procedimento=await criarProcedimentoNoTx(tx,{
+      atendimento,empresaId,organizacaoId,usuarioId,itemCatalogoId:dados.itemCatalogoId,quantidade,
+      observacoes:dados.observacoes,lancarComanda:true,categoriaClinica:kind,precoEsperado:dados.precoEsperado,
+      chaveLancamento:dados.chaveLancamento,hashLancamento
+    });
+    if(kind==="PROCEDIMENTO")return procedimento;
+    const item=await tx.itemCatalogo.findUniqueOrThrow({where:{id:procedimento.itemCatalogoId},select:{nome:true}});
+    return tx.exameClinico.create({data:{atendimentoId,itemCatalogoId:procedimento.itemCatalogoId,procedimentoId:procedimento.id,nome:item.nome,observacoes:dados.observacoes||null}});
+  },{maxWait:10000,timeout:30000});
+}
+export const solicitarExame=ctx=>lancarServicoClinico(ctx,"EXAME");
 
 export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, exameId, dados }) {
   return prisma.$transaction(async (tx) => {
@@ -538,12 +566,7 @@ export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, 
   });
 }
 
-export async function adicionarProcedimento({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
-  return prisma.$transaction(async (tx) => {
-    const atendimento = await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId,lock:true });
-    return criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId, usuarioId, ...dados });
-  });
-}
+export const adicionarProcedimento=ctx=>lancarServicoClinico(ctx,"PROCEDIMENTO");
 
 export async function criarDocumento({ empresaId, organizacaoId, atendimentoId, dados }) {
   return prisma.$transaction(async (tx) => {
@@ -567,7 +590,7 @@ export async function historicoPet({ empresaId, organizacaoId, petId, pagina, bu
   const where = { empresaId, petId, empresa:{organizacaoId}, ...(status?{status}:{}), AND:[periodoAtendimento(inicio,fim),...(busca?[{OR:[{queixaPrincipal:{contains:busca,mode:"insensitive"}},{diagnostico:{contains:busca,mode:"insensitive"}},{veterinario:{nome:{contains:busca,mode:"insensitive"}}}]}]:[])] };
   const page = Math.min(Math.max(Number.isSafeInteger(pagina)?pagina:1,1),100000);
   const query = {where,orderBy:[{createdAt:"desc"},{id:"desc"}],take:pagina===undefined?50:15,...(pagina===undefined?{}:{skip:(page-1)*15}),
-     select:{id:true,petId:true,createdAt:true,agendadoPara:true,status:true,queixaPrincipal:true,diagnostico:true,veterinario:{select:{id:true,nome:true}},_count:{select:{prescricoes:true,vacinas:true,exames:true,procedimentos:true,documentos:true}}}};
+     select:{id:true,petId:true,createdAt:true,agendadoPara:true,status:true,queixaPrincipal:true,diagnostico:true,veterinario:{select:{id:true,nome:true}},_count:{select:{prescricoes:true,vacinas:true,exames:true,procedimentos:{where:{exameVinculado:null}},documentos:true}}}};
   // Keep the old API response shape and fields for existing pet-hub clients.
   if(pagina===undefined)return prisma.atendimentoClinico.findMany({where,orderBy:{createdAt:"desc"},take:50,include:{veterinario:{select:{id:true,nome:true}},_count:query.select._count}});
   const [dados,total]=await Promise.all([prisma.atendimentoClinico.findMany(query),prisma.atendimentoClinico.count({where})]);
