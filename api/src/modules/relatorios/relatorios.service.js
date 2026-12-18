@@ -483,8 +483,8 @@ async function inventoryData(companyIds, inicio, fim) {
 async function financeData(companyIds, inicio, fim) {
   const [settlements, titles, conciliations] = await Promise.all([
     prisma.baixaFinanceira.findMany({
-      where: { titulo: { empresaId: { in: companyIds } }, pagoEm: { gte: inicio, lte: fim } },
-      select: { valor: true, desconto: true, juros: true, forma: true, titulo: { select: { tipo: true, categoria: { select: { nome: true } }, empresa: { select: { nomeFantasia: true } } } } },
+      where: { titulo: { empresaId: { in: companyIds } }, OR:[{pagoEm:{gte:inicio,lte:fim}},{estornadoEm:{gte:inicio,lte:fim}}] },
+      select: { valor: true, pagoEm:true, estornadoEm:true, forma: true, titulo: { select: { tipo: true, categoria: { select: { nome: true } }, empresa: { select: { nomeFantasia: true } } } } },
     }),
     prisma.tituloFinanceiro.findMany({
       where: { empresaId: { in: companyIds }, status: { in: ["PENDENTE", "PARCIAL"] } },
@@ -498,7 +498,8 @@ async function financeData(companyIds, inicio, fim) {
   const categoryMap = new Map();
   const formMap = new Map();
   for (const row of settlements) {
-    const value = num(row.valor) + num(row.juros) - num(row.desconto);
+    const isInPeriod=d=>d&&new Date(d)>=inicio&&new Date(d)<=fim;
+    const value = num(row.valor)*((isInPeriod(row.pagoEm)?1:0)-(isInPeriod(row.estornadoEm)?1:0));
     if (row.titulo.tipo === "RECEBER") recebimentos += value;
     else pagamentos += value;
 
@@ -511,7 +512,7 @@ async function financeData(companyIds, inicio, fim) {
     const form = row.forma || "NÃO INFORMADA";
     const formRow = formMap.get(form) || { forma: form, valor: 0, quantidade: 0 };
     formRow.valor += value;
-    formRow.quantidade += 1;
+    formRow.quantidade += (isInPeriod(row.pagoEm)?1:0);
     formMap.set(form, formRow);
   }
 
