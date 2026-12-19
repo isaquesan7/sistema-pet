@@ -72,7 +72,9 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   assert.equal(report.custoTotal,36.5);assert.equal(report.receita,0);assert.equal(report.resultado,-36.5);
   // Insufficient material rolls back the application and the full charge.
   await prisma.estoqueSaldo.update({where:{produtoId:syringe.produto.id},data:{quantidade:0}});
-  await assert.rejects(()=>clinic.aplicarVacina({...appCtx,dados:makePayload()}),/ESTOQUE_INSUFICIENTE/);
+  const freshAttendance=await clinic.criarAtendimento({...ctx,dados:{clienteId,petId}});
+  await assert.rejects(()=>clinic.aplicarVacina({...ctx,atendimentoId:freshAttendance.id,dados:makePayload()}),/ESTOQUE_INSUFICIENTE/);
+  assert.equal((await clinic.buscarAtendimento({...ctx,id:freshAttendance.id})).comandaId,null);
   assert.equal(await balance(vaccine),2);assert.equal(await prisma.vacinaAplicacao.count({where:{petId}}),1);
   assert.equal(await prisma.comandaItem.count({where:{comandaId:command.comandaId}}),1);
   // Ordinary service confirmation operates independently from collection.
@@ -84,6 +86,18 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   const confirm=()=>pdv.confirmarExecucaoComanda({...ctx,comandaId:cmd.id,itemId:line.id});
   const [first,second]=await Promise.all([confirm(),confirm()]);assert.equal(first.id,second.id);assert.equal(await balance(syringe),1);
   await assert.rejects(()=>pdv.cancelarItemComanda({...ctx,comandaId:cmd.id,itemId:line.id}),/EXECUCAO_SERVICO_JA_REGISTRADA/);
+  // Direct POS sale requires explicit physical confirmation as well.
+  await prisma.estoqueSaldo.update({where:{produtoId:syringe.produto.id},data:{quantidade:3}});
+  const direct={clienteId,sessaoCaixaId:sessao.id,itens:[{itemCatalogoId:ordinary.id,petId,quantidade:1,desconto:0}],pagamentos:[{forma:"PIX",valor:20}]};
+  await assert.rejects(()=>pdv.criarVenda({...ctx,dados:direct}),/EXECUCAO_SERVICO_OBRIGATORIA/);
+  assert.equal(await balance(syringe),3);
+  const directSale=await pdv.criarVenda({...ctx,dados:{...direct,itens:[{...direct.itens[0],execucaoConfirmada:true}]}});
+  assert.equal(await balance(syringe),1);
+  await pdv.cancelarVenda({empresaId,usuarioId,id:directSale.id,motivo:"Estorno venda avulsa CI"});
+  assert.equal(await balance(syringe),1);
+  const markupItem=await catalog.criarItem({...ctx,dados:{tipo:"SERVICO",nome:"Markup composição CI",markupPercentual:100,custoReferencia:5,servico:{insumos:[{produtoId:syringe.produto.id,quantidade:2}]}}});
+  assert.equal(Number(markupItem.precoVenda),16);
+  assert.equal(markupItem.custoTotalEstimado,8);
   // The actual grooming finalization consumes stock and package credit once.
   assert.equal((await serviceExecutionReport(prisma,[other],new Date(today.getTime()-1000),new Date(Date.now()+1000))).quantidade,0);
   await prisma.estoqueSaldo.create({data:{produtoId:cross.produto.id,quantidade:3}});
