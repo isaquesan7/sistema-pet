@@ -36,8 +36,8 @@ test("criadores de histórico bloqueiam antes de ler unidade/saldo", () => {
   const packs = source("../src/modules/pacotes/pacotes.service.js");
   const quote = source("../src/modules/clientes/client-quote-pdv-conversion-sandbox.service.js");
   assert.match(unified, /salvarRascunho[\s\S]*?await travarUnidadesProdutos\(tx,args\.itens\.map\(x=>x\.itemCatalogoId\)\);\s*const previa=await simularComanda/);
-  assert.match(stock, /produtoDaEmpresa[\s\S]*?await travarUnidadesProdutos\(tx, \[itemCatalogoId\]\);\s*const item = await tx\.itemCatalogo\.findFirst/);
-  assert.match(stock, /criarEntrada[\s\S]*?await travarUnidadesProdutos\(tx, dados\.itens\.map/);
+  assert.match(stock, /produtoDaEmpresa[\s\S]*?await tx\.\$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=\$\{itemCatalogoId\} FOR UPDATE`;[\s\S]*?FOR UPDATE OF es`;\s*const item = await tx\.itemCatalogo\.findFirst/);
+  assert.match(stock, /criarEntrada[\s\S]*?for\(const itemId of \[\.\.\.new Set\(dados\.itens\.map\(linha=>linha\.itemCatalogoId\)\)\]\.sort\(\)\)await tx\.\$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=\$\{itemId\} FOR UPDATE`/);
   assert.match(stock, /criarInventario[\s\S]*?await travarUnidadesProdutos\(tx, ids\.map/);
   assert.match(legacy, /prepararItens[\s\S]*?await travarUnidadesProdutos\(tx, ids\);\s*const catalogo = await tx\.itemCatalogo\.findMany/);
   assert.match(clinic, /validarItem[\s\S]*?await travarUnidadesProdutos\(tx, \[itemCatalogoId\]\);\s*const item = await tx\.itemCatalogo\.findFirst/);

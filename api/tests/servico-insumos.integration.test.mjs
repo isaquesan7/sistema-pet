@@ -10,7 +10,7 @@ const clinic=await import("../src/modules/consultorio/consultorio.service.js");
 const pdv=await import("../src/modules/pdv/pdv.service.js");
 const {vacinaSchema}=await import("../src/modules/consultorio/consultorio.schema.js");
 const {serviceExecutionReport}=await import("../src/modules/relatorios/servico-execucao-report.js");
-const {executarServicoComInsumos}=await import("../src/modules/estoque/execucao-servico.service.js");
+const grooming=await import("../src/modules/banho-tosa/banho-tosa.service.js");
 
 test("service supply composition, clinic atomic application, lot and invoice reversal, manual execution and historical margin",async()=>{
  const suffix=Date.now().toString(36),org="supply-ci-"+suffix,empresaId=org+"-a",other=org+"-b",usuarioId=org+"-vet",clienteId=org+"-cli",petId=org+"-pet";
@@ -84,12 +84,20 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   const confirm=()=>pdv.confirmarExecucaoComanda({...ctx,comandaId:cmd.id,itemId:line.id});
   const [first,second]=await Promise.all([confirm(),confirm()]);assert.equal(first.id,second.id);assert.equal(await balance(syringe),1);
   await assert.rejects(()=>pdv.cancelarItemComanda({...ctx,comandaId:cmd.id,itemId:line.id}),/EXECUCAO_SERVICO_JA_REGISTRADA/);
-  // Calling a grooming execution event repeatedly uses the immutable source id.
-  await prisma.estoqueSaldo.update({where:{produtoId:syringe.produto.id},data:{quantidade:3}});
-  const args={empresaId,usuarioId,itemCatalogoId:ordinary.id,quantidade:1,origemTipo:"BANHO_TOSA_OS_ITEM",origemId:"synthetic-os-line",valorPrevisto:20};
-  const result=await prisma.$transaction(tx=>executarServicoComInsumos(tx,args));
-  assert.equal((await prisma.$transaction(tx=>executarServicoComInsumos(tx,args))).id,result.id);
-  assert.equal(await balance(syringe),1);
+  // The actual grooming finalization consumes stock and package credit once.
   assert.equal((await serviceExecutionReport(prisma,[other],new Date(today.getTime()-1000),new Date(Date.now()+1000))).quantidade,0);
+  await prisma.estoqueSaldo.create({data:{produtoId:cross.produto.id,quantidade:3}});
+  const groomService=await catalog.criarItem({...ctx,empresaId:other,dados:{nome:"Banho CI",tipo:"SERVICO",precoVenda:40,custoReferencia:2,servico:{insumos:[{produtoId:cross.produto.id,quantidade:2}]}}});
+  const pkg=await prisma.pacoteCliente.create({data:{organizacaoId:org,empresaId:other,clienteId,petId,nome:"Pacote CI",tipo:"FIXO",valorPacote:100,inicioValidade:new Date(Date.now()-86400000),itens:{create:{itemCatalogoId:groomService.id,quantidadeTotal:4}}},include:{itens:true}});
+  const order=await prisma.ordemServicoBanhoTosa.create({data:{empresaId:other,clienteId,petId,status:"EM_BANHO",itens:{create:{itemCatalogoId:groomService.id,quantidade:1,valorUnitario:0,viaPacote:true,creditoPendente:true,pacoteClienteItemId:pkg.itens[0].id}}},include:{itens:true}});
+  const finalize=()=>grooming.atualizarStatusOrdem({...ctx,empresaId:other,id:order.id,dados:{status:"FINALIZADO"}});
+  assert.equal(await balance(cross),3);
+  await finalize();await finalize();
+  assert.equal(await balance(cross),1);
+  assert.equal(Number((await prisma.pacoteClienteItem.findUnique({where:{id:pkg.itens[0].id}})).quantidadeConsumida),1);
+  const result=await prisma.execucaoServico.findUnique({where:{empresaId_origemTipo_origemId:{empresaId:other,origemTipo:"BANHO_TOSA_OS_ITEM",origemId:order.itens[0].id}}});
+  assert.equal(Number(result.custoTotal),4);assert.equal(Number(result.valorPrevisto),25);
+  assert.equal((await serviceExecutionReport(prisma,[other],new Date(today.getTime()-1000),new Date(Date.now()+1000))).quantidade,1);
+
  }finally{await prisma.$disconnect();}
 });

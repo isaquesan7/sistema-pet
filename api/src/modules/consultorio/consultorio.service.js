@@ -692,7 +692,7 @@ export const aplicarVermifugo=ctx=>registrarAplicacao(ctx,ctx.dados,"VERMIFUGO")
 export async function contextoServicosClinicos(ctx,kind) {
   await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
   const items=await prisma.itemCatalogo.findMany({
-    where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"SERVICO",ativo:true,servico:{insumos:{none:{aplicacaoClinica:true}}},categoria:{organizacaoId:ctx.organizacaoId,tipo:"SERVICO",ativo:true}},
+    where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"SERVICO",ativo:true,OR:[{servico:{is:null}},{servico:{is:{insumos:{none:{aplicacaoClinica:true}}}}}],categoria:{organizacaoId:ctx.organizacaoId,tipo:"SERVICO",ativo:true}},
     select:{id:true,nome:true,tipo:true,ativo:true,codigoInterno:true,precoVenda:true,categoria:{select:{organizacaoId:true,tipo:true,ativo:true,nome:true}}},
     orderBy:[{nome:"asc"},{id:"asc"}]
   });

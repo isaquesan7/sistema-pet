@@ -97,7 +97,7 @@ async function validarItensServico(tx, { empresaId, organizacaoId, itens }) {
       id: { in: ids },
       empresaId,
       tipo: "SERVICO",
-      servico:{insumos:{none:{aplicacaoClinica:true}}},
+      OR:[{servico:{is:null}},{servico:{is:{insumos:{none:{aplicacaoClinica:true}}}}}],
       ativo: true,
       empresa: { organizacaoId },
     },
