@@ -1114,6 +1114,7 @@ model Produto {
   custoMedio     Decimal @default(0) @db.Decimal(12, 2)
   estoqueMinimo  Decimal @default(0) @db.Decimal(14, 3)
 
+  somenteInsumo Boolean @default(false)
   controlaEstoque Boolean @default(true)
   controlaLote    Boolean @default(false)
   controlaValidade Boolean @default(false)
@@ -1128,6 +1129,7 @@ model Produto {
   movimentacoes   MovimentacaoEstoque[]
   entradasItens   EntradaEstoqueItem[]
   inventarioItens InventarioEstoqueItem[]
+  insumosServico ServicoInsumo[]
 
   @@map("produtos")
 }
@@ -1150,7 +1152,49 @@ model Servico {
 
   item ItemCatalogo @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
+  insumos ServicoInsumo[]
   @@map("servicos")
+}
+
+// Composição atual; uma execução possui sua própria fotografia histórica.
+model ServicoInsumo {
+  id String @id @default(cuid())
+  servicoId String
+  produtoId String
+  quantidade Decimal @db.Decimal(14, 3)
+  aplicacaoClinica Boolean @default(false)
+
+  servico Servico @relation(fields: [servicoId], references: [id], onDelete: Cascade)
+  produto Produto @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+
+  @@unique([servicoId, produtoId])
+  @@index([produtoId])
+  @@map("servicos_insumos")
+}
+
+// IDs de origem são preservados mesmo se a comanda ou seu faturamento for cancelado.
+model ExecucaoServico {
+  id String @id @default(cuid())
+  empresaId String
+  itemCatalogoId String
+  nomeServico String
+  comandaItemId String? @unique
+  vendaItemId String? @unique
+  pacoteClienteId String?
+  origemTipo String
+  origemId String
+  usuarioId String
+  quantidade Decimal @db.Decimal(12, 3)
+  custoInsumos Decimal @db.Decimal(14, 2)
+  custoAdicional Decimal @db.Decimal(14, 2)
+  custoTotal Decimal @db.Decimal(14, 2)
+  valorPrevisto Decimal @db.Decimal(14, 2)
+  materiais Json
+  executadoEm DateTime @default(now())
+
+  @@unique([empresaId, origemTipo, origemId])
+  @@index([empresaId, executadoEm])
+  @@map("execucoes_servicos")
 }
 
 // ======================================================

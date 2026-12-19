@@ -256,3 +256,12 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 - Configuração explícita de até dois períodos/dia por CNPJ (sugestão editável, nenhuma restrição até confirmar), bloqueios de CNPJ/profissional, agenda em America/Sao_Paulo. Mesma capacidade de um atendimento/CNPJ e bloqueio por profissional entre CNPJs. Agendamentos existentes são preservados; bloqueios não sobrepõem reservas ativas.
 - Reserva portal usa a mesma validação transacional de horários e bloqueios; para reservas sem profissional, bloqueio local individual é conservador. Listagem de disponibilidade não expõe motivo de bloqueio. Portal já mostra data atualizada de retorno/agendamento; interface do portal não é republicada nesta etapa.
 - Reagendamento mantém o ID e vínculo de retorno, limpa confirmação e protege versões; aplicação programada mantém responsável. Cancelamento simples continua impedido se houver cobrança ou registros. Apenas API/painel e migração aditiva 20261218150000; CI com PostgreSQL isolado, testes unitários e navegador mobile/desktop.
+
+### Insumos vinculados a serviços — candidato de 19/12/2026
+
+- Cadastro de produto de uso interno e composição por serviço (quantidades/unidades, custo adicional, custo estimado e vínculo opcional de aplicação clínica).
+- Aplicação clínica confirmada lança somente o serviço na comanda, consome vacina/vermífugo e demais insumos de forma atômica, respeitando lote e saldo. Agendar não consome nem cobra.
+- Serviço em ordem de banho e tosa consome na conclusão, inclusive serviços cobertos por pacote; serviço avulso exige confirmação explícita de execução.
+- Estorno financeiro não repõe insumos efetivamente utilizados; reprocessamento da mesma execução não duplica consumo.
+- Relatórios de serviços e insumos: custo histórico por execução, receita atribuída, margem bruta direta (não lucro líquido), classificação de recebimento e estimativa proporcional dos créditos de pacote. Sem reconstrução retroativa dos custos de serviços anteriores.
+- Migração exclusivamente aditiva; revisão da API e painel administrativo, portal preservado. Publicação condicionada à aprovação expressa e aprovação dos gates de CI, inclusive migração de legado e testes PostgreSQL descartável.

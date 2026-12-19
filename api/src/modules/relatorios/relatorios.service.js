@@ -1,3 +1,4 @@
+import {serviceExecutionReport,summarizeExecutions} from "./servico-execucao-report.js";
 import prisma from "../../config/prisma.js";
 
 function num(value) {
@@ -633,6 +634,8 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
   const vendasRaw = await safeSection("Vendas", () => salesData(companyIds, inicio, fim), [], avisos);
   const vendas = aggregateSales(vendasRaw);
 
+  const servicosExecutados=await safeSection("Serviços e insumos",()=>serviceExecutionReport(prisma,companyIds,inicio,fim),()=>summarizeExecutions([]),avisos);
+
   const clientes = await safeSection(
     "Clientes",
     () => customerData({ organizacaoId, companyIds, inicio, fim, vendas: vendasRaw }),
@@ -705,6 +708,7 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
     escopo: String(escopo).toLowerCase() === "organizacao" ? "organizacao" : "empresa",
     empresas,
     vendas: { ...vendas, canceladas, atividadeDiaria },
+    servicosExecutados,
     clientes,
     operacao,
     estoque,
@@ -729,10 +733,16 @@ function csv(rows) {
 
 export async function exportarCsv({ organizacaoId, empresaId, usuarioId, escopo, dataInicio, dataFim, tipo }) {
   const dados = await gerarPainel({ organizacaoId, empresaId, usuarioId, escopo, dataInicio, dataFim });
-  const requiredSections = { vendas: ["Vendas"], clientes: ["Clientes", "Vendas"], estoque: ["Estoque"], financeiro: ["Financeiro"], fiscal: ["Fiscal"] };
+  const requiredSections = { servicos:["Serviços e insumos"], vendas: ["Vendas"], clientes: ["Clientes", "Vendas"], estoque: ["Estoque"], financeiro: ["Financeiro"], fiscal: ["Fiscal"] };
   if (!Object.hasOwn(requiredSections, tipo)) throw new Error("RELATORIO_EXPORTACAO_INVALIDO");
   if (dados.avisos.some(w => requiredSections[tipo].includes(w.secao))) throw new Error("RELATORIO_EXPORTACAO_INDISPONIVEL");
   const suffix = `${dateKey(dados.periodo.inicio)}_${dateKey(dados.periodo.fim)}`;
+
+  if(tipo==="servicos"){
+    const rows=[["Data execução","Empresa","Serviço","Quantidade","Situação","Receita atribuída (rateio para pacote)","Custo insumos","Custo adicional","Custo total","Resultado bruto direto","Materiais / lotes"]];
+    for(const row of dados.servicosExecutados.detalhes)rows.push([row.executadoEm,row.empresa,row.nomeServico,row.quantidade,row.situacao,row.receita,row.custoInsumos,row.custoAdicional,row.custoTotal,row.resultado,(row.materiais||[]).map(m=>m.nome+" "+m.quantidade+" "+m.unidade+(m.lote?" lote "+m.lote:"")+" @ "+m.custoUnitario).join(" | ")]);
+    return {nome:`pointvet-servicos-insumos-${suffix}.csv`,conteudo:csv(rows)};
+  }
 
   if (tipo === "vendas") {
     const rows = [["Item", "Tipo", "Categoria", "Quantidade", "Faturamento"]];

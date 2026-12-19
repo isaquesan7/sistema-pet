@@ -24,6 +24,12 @@ on:
       - "POINTVET_DECISAO_PAGAMENTOS_MANUAIS.md"
       - "POINTVET_20_1_UNIFIED_PDV_FOUNDATION.md"
       - "api/prisma/schema.prisma"
+      - "api/prisma/migrations/20261218213000_service_supply_execution/**"
+      - "api/tests/servico-insumos.*.test.mjs"
+      - "api/src/modules/catalogo/servico-insumos*.js"
+      - "api/src/modules/estoque/execucao-servico.service.js"
+      - "api/src/modules/pdv/pdv-insumos.service.js"
+      - "api/src/modules/relatorios/servico-execucao-report.js"
       - "api/prisma/migrations/20261013213000_client_quotes_credit_foundation/**"
       - "api/src/modules/clientes/client-finance.service.js"
       - "api/src/modules/fiscal/fiscal-unificado-planejamento.contract.js"
@@ -548,7 +554,7 @@ jobs:
           node --test tests/grooming-checklist.test.mjs
           node --test tests/consultorio-operacional.test.mjs tests/clinical-record.test.mjs tests/clinical-issuance.test.mjs tests/clinical-application.test.mjs tests/clinical-service.test.mjs tests/clinical-return.test.mjs tests/clinical-agenda.test.mjs
           node --test tests/clientes-cadastro.test.mjs
-          node --test tests/catalogo-identificacao.test.mjs tests/funcionarios-matricula.test.mjs
+          node --test tests/catalogo-identificacao.test.mjs tests/funcionarios-matricula.test.mjs tests/servico-insumos.contract.test.mjs
           node --test tests/pdv-unificado-recebimento-manual.contract.test.mjs
           node --test tests/pointvet-m544-declaracao-manual-ui.contract.test.mjs
           node --test tests/pointvet-manual-checkout-gate.contract.test.mjs
@@ -664,7 +670,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs tests/relatorios-integridade.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs tests/relatorios-integridade.integration.test.mjs tests/servico-insumos.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.

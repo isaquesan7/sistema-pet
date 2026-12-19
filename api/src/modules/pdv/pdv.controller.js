@@ -32,6 +32,15 @@ function parse(schema, body, res) {
 
 function mapError(error, res, next) {
   const messages = {
+    PRODUTO_SOMENTE_INSUMO:[409,"Este produto é de uso interno e não pode ser vendido separadamente."],
+    APLICACAO_SERVICO_EXIGE_CONSULTORIO:[409,"Registre esta aplicação pelo consultório."],
+    EXECUCAO_SERVICO_OBRIGATORIA:[409,"Confirme a execução do serviço antes de finalizar a venda avulsa."],
+    EXECUCAO_SERVICO_ORIGEM_OPERACIONAL:[409,"Confirme a execução no módulo de origem do serviço."],
+    EXECUCAO_SERVICO_JA_REGISTRADA:[409,"Serviço executado. O consumo permanece registrado; utilize o fluxo de cancelamento/estorno."],
+    EXECUCAO_SERVICO_SEM_INSUMOS:[409,"O serviço não possui insumos cadastrados."],
+    EXECUCAO_SERVICO_CONFLITO:[409,"Execução já registrada com outros dados."],
+    INSUMO_PRODUTO_INVALIDO:[409,"Há um insumo indisponível na composição."],
+    INSUMO_QUANTIDADE_INVALIDA:[400,"Quantidade incompatível com a unidade do insumo."],
     CLIENTE_OBRIGATORIO: [400, "Selecione um cliente."],
     CLIENTE_OBRIGATORIO_CREDITO: [400, "Para vender no fiado, selecione o cliente responsável pela conta."],
     CLIENTE_NAO_ENCONTRADO: [404, "Cliente não encontrado nesta organização."],
@@ -317,6 +326,14 @@ export async function adicionarItemComanda(req, res, next) {
     });
     return res.status(201).json({ success: true, item });
   } catch (error) { mapError(error, res, next); }
+}
+
+export async function confirmarExecucaoComanda(req,res,next){
+ try{
+  if(req.body?.confirmado!==true)return res.status(400).json({success:false,message:"Confirme que o serviço foi executado e que os materiais foram consumidos."});
+  const dados=await service.confirmarExecucaoComanda({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,pdvUnificadoHabilitado:req.organizacao.configuracao?.pdvUnificadoHabilitado===true,comandaId:req.params.id,itemId:req.params.itemId});
+  res.json({success:true,dados});
+ }catch(error){mapError(error,res,next);}
 }
 
 export async function cancelarItemComanda(req, res, next) {

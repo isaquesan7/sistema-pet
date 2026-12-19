@@ -157,6 +157,7 @@ function ReportsWorkspace() {
   });
   const data = query.data || {};
   const sales = data.vendas || {};
+  const executions=data.servicosExecutados||{};
   const clients = data.clientes || {};
   const operation = data.operacao || {};
   const stock = data.estoque || {};
@@ -164,8 +165,8 @@ function ReportsWorkspace() {
   const fiscal = data.fiscal || {};
   const compare = data.comparativo || {};
   const warnings = data.avisos || [];
-  const section = {VENDAS:["Vendas","Vendas canceladas"], CLIENTES:["Clientes","Vendas"], OPERACAO:["Operação"], ESTOQUE:["Estoque"], FINANCEIRO:["Financeiro"], FISCAL:["Fiscal"]};
-  const unavailable = warnings.some(w => tab === "GERAL" ? w.secao !== "Comparativo" && w.secao !== "Vendas canceladas" : section[tab]?.includes(w.secao));
+  const section = {SERVICOS:["Serviços e insumos"],VENDAS:["Vendas","Vendas canceladas"], CLIENTES:["Clientes","Vendas"], OPERACAO:["Operação"], ESTOQUE:["Estoque"], FINANCEIRO:["Financeiro"], FISCAL:["Fiscal"]};
+  const unavailable = warnings.some(w => tab === "GERAL" ? w.secao !== "Comparativo" && w.secao !== "Vendas canceladas" && w.secao !== "Serviços e insumos" : section[tab]?.includes(w.secao));
   const ready = validPeriod && query.isSuccess && !unavailable;
 
 
@@ -199,7 +200,7 @@ function ReportsWorkspace() {
   }
 
   const tabs = [
-    ["GERAL", "Visão geral", LayoutDashboard], ["VENDAS", "Vendas", ShoppingCart], ["CLIENTES", "Clientes", UsersRound], ["OPERACAO", "Operação", Activity], ["ESTOQUE", "Estoque", Warehouse], ["FINANCEIRO", "Financeiro", WalletCards], ["FISCAL", "Fiscal", FileCheck2],
+    ["GERAL", "Visão geral", LayoutDashboard], ["VENDAS", "Vendas", ShoppingCart], ["SERVICOS","Serviços e insumos",ClipboardList], ["CLIENTES", "Clientes", UsersRound], ["OPERACAO", "Operação", Activity], ["ESTOQUE", "Estoque", Warehouse], ["FINANCEIRO", "Financeiro", WalletCards], ["FISCAL", "Fiscal", FileCheck2],
   ];
 
   return <div className="page-stack reports-page pv-operation-page pv-reports">
@@ -256,6 +257,20 @@ function ReportsWorkspace() {
       </section>
       <section className="reports-main-grid"><article className="panel"><div className="panel__heading"><div className="report-panel-title"><i><CreditCard size={20}/></i><div><h2>Formas de pagamento</h2></div></div></div><div className="report-panel-body"><Bars rows={paymentRows} labelKey="nome"/></div></article><article className="panel"><div className="panel__heading"><div className="report-panel-title"><i><BarChart3 size={20}/></i><div><h2>Por categoria</h2></div></div></div><div className="report-panel-body"><Bars rows={(sales.categorias || []).slice(0, 10).map((x) => ({ ...x, nome: x.categoria }))} labelKey="nome"/></div></article></section>
       <section className="panel report-table-panel"><div className="panel__heading"><div className="report-panel-title"><i><ShoppingCart size={20}/></i><div><h2>Produtos e serviços mais vendidos</h2></div></div><button className="secondary-button" onClick={() => download("vendas")} disabled={Boolean(downloading)}><Download size={14}/>{downloading === "vendas" ? "Exportando..." : "Exportar CSV"}</button></div><Table rows={sales.topItens || []} columns={[{key:"nome",label:"Item"},{key:"tipo",label:"Tipo",render:(r)=>typeLabels[r.tipo]||r.tipo},{key:"categoria",label:"Categoria"},{key:"quantidade",label:"Quantidade",render:(r)=>compactNumber(r.quantidade)},{key:"valor",label:"Faturamento",render:(r)=><strong>{formatCurrency(r.valor)}</strong>}]} /></section>
+    </> : null}
+
+    {ready && tab === "SERVICOS" ? <>
+      <section className="report-metric-grid">
+        <MetricCard icon={ClipboardList} label="Serviços executados" value={compactNumber(executions.quantidade||0)} hint="com composição registrada"/>
+        <MetricCard icon={ReceiptText} label="Receita atribuída" value={formatCurrency(executions.receita||0)} hint="faturamento confirmado e rateio de pacotes"/>
+        <MetricCard icon={Warehouse} label="Custo direto" value={formatCurrency(executions.custoTotal||0)} hint="insumos e custos adicionais históricos"/>
+        <MetricCard icon={TrendingUp} label="Resultado bruto direto" value={formatCurrency(executions.resultado||0)} hint="receita atribuída menos custo direto" tone={executions.resultado<0?"warning":"default"}/>
+      </section>
+      <section className="panel report-table-panel"><div className="panel__heading"><div className="report-panel-title"><i><ClipboardList size={20}/></i><div><h2>Rentabilidade por serviço</h2><p>Período pela data da execução. Estornos mantêm custos; pacotes usam rateio por crédito contratado.</p></div></div><button className="secondary-button" onClick={()=>download("servicos")} disabled={Boolean(downloading)}><Download size={14}/>Exportar CSV detalhado</button></div>
+      <Table rows={executions.resumo||[]} columns={[{key:"nome",label:"Serviço"},{key:"empresa",label:"Empresa"},{key:"quantidade",label:"Execuções"},{key:"receita",label:"Receita atribuída",render:r=>formatCurrency(r.receita)},{key:"custoInsumos",label:"Insumos",render:r=>formatCurrency(r.custoInsumos)},{key:"custoAdicional",label:"Custo adicional",render:r=>formatCurrency(r.custoAdicional)},{key:"resultado",label:"Resultado bruto",render:r=><strong>{formatCurrency(r.resultado)}</strong>},{key:"margem",label:"Margem direta",render:r=>r.margem==null?"—":percent(r.margem)},{key:"pendentes",label:"Sem faturamento"}]}/></section>
+      <section className="panel report-table-panel"><div className="panel__heading"><div className="report-panel-title"><i><Warehouse size={20}/></i><div><h2>Histórico de consumo</h2><p>Os valores de custo não são recalculados após alterações no catálogo.</p></div></div></div>
+      <Table rows={(executions.detalhes||[]).map(row=>({...row,insumos:(row.materiais||[]).map(m=>m.nome+" · "+m.quantidade+" "+m.unidade+(m.lote?" · lote "+m.lote:"")+" · "+formatCurrency(m.custoUnitario)+"/un.").join(" | ")}))} columns={[{key:"executadoEm",label:"Execução",render:r=>new Date(r.executadoEm).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})},{key:"nomeServico",label:"Serviço"},{key:"empresa",label:"Empresa"},{key:"insumos",label:"Insumos e lotes"},{key:"custoTotal",label:"Custo direto",render:r=>formatCurrency(r.custoTotal)},{key:"situacao",label:"Faturamento",render:r=>({FATURADO:"Faturado",PENDENTE:"Pendente",ESTORNADO:"Estornado",RATEIO_PACOTE:"Rateio de pacote",REVISAR:"Revisar"})[r.situacao]||r.situacao}]}/></section>
+      <p className="report-chart-caption">Resultado bruto direto não inclui impostos, comissões, taxas ou despesas fixas que não tenham sido registradas como custo adicional. Serviços anteriores à composição não recebem custos retroativos.</p>
     </> : null}
 
     {ready && tab === "CLIENTES" ? <>

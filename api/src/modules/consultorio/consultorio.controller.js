@@ -55,6 +55,13 @@ function mapError(error, res, next) {
     ITEM_DEVE_SER_SERVICO: [400, "Selecione um serviço do catálogo para esta operação."],
     ITEM_ESTOQUE_OBRIGATORIO: [400, "Selecione um produto do catálogo para consumir estoque."],
     ITEM_NAO_CONTROLA_ESTOQUE: [409, "O item selecionado não possui controle de estoque."],
+    APLICACAO_SERVICO_EXIGE_CONSULTORIO: [409,"Registre este serviço na seção Vacinas ou Vermífugos."],
+    INSUMO_APLICACAO_SEM_SERVICO: [409,"Vincule um serviço de aplicação ativo a este produto no catálogo."],
+    INSUMO_APLICACAO_CONSUMO_OBRIGATORIO: [400,"Confirme a baixa dos insumos para esta aplicação."],
+    INSUMO_APLICACAO_QUANTIDADE: [409,"A quantidade da aplicação precisa corresponder à composição cadastrada."],
+    INSUMO_QUANTIDADE_INVALIDA: [400,"Quantidade incompatível com a unidade do insumo."],
+    INSUMO_PRODUTO_INVALIDO: [409,"A composição do serviço possui um produto indisponível."],
+    EXECUCAO_SERVICO_CONFLITO: [409,"Execução já registrada com dados diferentes."],
     ESTOQUE_INSUFICIENTE: [409, "Estoque insuficiente para registrar este consumo."],
     QUANTIDADE_INVALIDA: [400, "Quantidade inválida."],
     QUANTIDADE_SERVICO_INTEIRA: [400, "Serviços exigem quantidade inteira, a partir de 1."],
@@ -260,7 +267,7 @@ export async function solicitarExame(req, res, next) {
 export async function atualizarExame(req, res, next) {
   try {
     const dados = parse(exameAtualizarSchema, req.body, res); if (!dados) return;
-    const exame = await service.atualizarExame({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, atendimentoId: req.params.id, exameId: req.params.exameId, dados });
+    const exame = await service.atualizarExame({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId:req.usuario.id, atendimentoId: req.params.id, exameId: req.params.exameId, dados });
     await auditar(req, "ATUALIZAR_EXAME", "ExameClinico", exame.id, dados);
     res.json({ success: true, exame });
   } catch (error) { mapError(error, res, next); }

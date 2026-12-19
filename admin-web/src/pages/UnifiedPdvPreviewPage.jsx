@@ -1,3 +1,6 @@
+import Modal from "../components/Modal.jsx";
+import InlineNotice from "../components/InlineNotice.jsx";
+import {getSelectedCompanyId} from "../lib/storage.js";
 import StyledSelect from "../components/StyledSelect.jsx";
 /** PDV Unificado: preparação e fechamento manual restrito por autorização do servidor. */
 import {useEffect,useRef,useState} from "react";
@@ -25,6 +28,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
  const restoredId=useRef(null);
  const paymentSectionRef=useRef(null);
  const [savedNotice,setSavedNotice]=useState("");
+ const [confirmExecution,setConfirmExecution]=useState(null);
  const [saleDone,setSaleDone]=useState(false);
  const [pilotScopeNotice,setPilotScopeNotice]=useState("");
  const [localChanges,setLocalChanges]=useState(false);
@@ -71,14 +75,23 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
  const closingPlan=useQuery({queryKey:scopedKey("unified-close-plan",draft?.id,draft?.versao),enabled:enabled&&Boolean(draft?.id)&&closingReview.data?.pendencias?.length===0,queryFn:async()=>(await api.get(`/pdv-unificado/rascunhos/${draft.id}/plano-fechamento`,{params:{versao:draft.versao}})).data.dados});
  const reservation=useQuery({queryKey:scopedKey("unified-reservation",draft?.id,draft?.versao),enabled:enabled&&Boolean(draft?.id),queryFn:async()=>(await api.get(`/pdv-unificado/rascunhos/${draft.id}/reserva`,{params:{versao:draft.versao}})).data.dados});
  const isReserved=draft?.status==="FECHADA"||reservation.data?.status==="RESERVADA"||Boolean(reservation.data?.operacoes?.some(op=>op.status==="CONCLUIDA"));
+ const savedRows=(draftList.data||[]).find(d=>d.id===draft?.id)?.itens||[];
+ const hasExecuted=savedRows.some(row=>row.insumos?.executado);
+ const pendingExecutions=savedRows.filter(row=>row.insumos?.configurados&&!row.insumos.executado&&!row.insumos.origemOperacional&&!row.insumos.aplicacaoClinica);
+ const editingLocked=isReserved||hasExecuted;
+ const executionMutation=useMutation({retry:false,mutationFn:async()=>{
+  if(!confirmExecution||draft?.id!==confirmExecution.draftId||getSelectedCompanyId()!==confirmExecution.companyId)throw Error("Confira a comanda e o CNPJ.");
+  return (await api.post(`/pdv/comandas/${confirmExecution.draftId}/itens/${confirmExecution.row.id}/executar`,{confirmado:true})).data;
+ },onSuccess:async()=>{setConfirmExecution(null);setSavedNotice("Execução confirmada. Os insumos foram baixados.");await draftList.refetch();await closingReview.refetch();await queryClient.invalidateQueries({queryKey:["unified-close-plan"]});}});
+
  const reserveMutation=useMutation({mutationFn:async()=>(await api.post(`/pdv-unificado/rascunhos/${draft.id}/reservar`,{versao:draft.versao})).data.dados,onSuccess:async()=>{setSavedNotice("Operações reservadas com segurança. Nenhuma cobrança foi realizada.");await queryClient.invalidateQueries({queryKey:["unified-reservation"]});}});
  const cancelReservation=useMutation({mutationFn:async()=>(await api.post(`/pdv-unificado/rascunhos/${draft.id}/cancelar-reserva`,{versao:draft.versao,motivo:motivoCancelar})).data.dados,onSuccess:async()=>{setSavedNotice("Reserva cancelada. Ajuste e salve uma nova versão da comanda.");await queryClient.invalidateQueries({queryKey:["unified-reservation"]});}});
  // A venda inteligente continua com gate na API: este botão apenas avança
  // pelas etapas já implementadas, nunca confirma recebimento diretamente.
  const invalidService=lines.some(row=>row.tipo==="SERVICO"&&(!clientId||!row.petId));
  const needsSave=!draft||localChanges;
- const canReserve=Boolean(draft&&!localChanges&&closingPlan.data&&!reservation.data&&!isReserved);
- const canContinue=!saleDone&&lines.length>0&&hasValidEstimate&&!invalidService&&!save.isPending&&!reserveMutation.isPending&&
+ const canReserve=Boolean(draft&&!localChanges&&closingPlan.data&&!reservation.data&&!isReserved&&!closingReview.isFetching&&closingReview.data?.pendencias?.length===0);
+ const canContinue=!saleDone&&!(draft&&!localChanges&&pendingExecutions.length)&&!executionMutation.isPending&&lines.length>0&&hasValidEstimate&&!invalidService&&!save.isPending&&!reserveMutation.isPending&&
    (isReserved||needsSave||canReserve);
  const checkoutStage=needsSave?"SALVAR":isReserved?"RECEBIMENTOS":canReserve?"RESERVAR":"VALIDAR";
  const checkoutActionLabel=checkoutStage==="SALVAR"?"Salvar e continuar para fechamento":
@@ -158,14 +171,14 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
       item={{...item,valorFormatado:formatCurrency(item.precoVenda)}}
       subtitle={`${item.empresa?.nomeFantasia||"Empresa"} · ${item.categoria?.nome||"Sem categoria"}`}
       extra={`Unidade: ${stockUnitLabel(item.unidade)}`}
-      disabled={isReserved} onAdd={add}/>)}
+      disabled={editingLocked} onAdd={add}/>)}
     </>}
     cartCount={lines.length}
     customerControl={<PdvCustomerPicker
      clients={visibleUnifiedClients(clients.data,selectedClient)}
      label="Cliente"
      emptyLabel="Consumidor não identificado"
-     value={clientId} disabled={isReserved}
+     value={clientId} disabled={editingLocked}
      search={clientSearch} onSearch={value=>{
       setClientSearch(value);setClientId("");setSelectedClient(null);
       setLocalChanges(true);preview.reset();
@@ -182,13 +195,13 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
      </div>
      {isBulkWeightProduct(row)?<div className="pdv-unified-line__extras">
       <div className="pv-unified-bulk">
-       <label>Registrar por<StyledSelect className="form-control" value={row.modoGranel||"PESO"} disabled={isReserved}
+       <label>Registrar por<StyledSelect className="form-control" value={row.modoGranel||"PESO"} disabled={editingLocked}
         onChange={e=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{modoGranel:e.target.value,entradaGranel:null,erroEntradaGranel:null}));setLocalChanges(true);preview.reset();}}>
         <option value="PESO">Peso (gramas)</option><option value="VALOR">Valor (R$)</option>
        </StyledSelect></label>
        <label>{row.modoGranel==="VALOR"?"Valor desejado (R$)":"Peso na balança (g)"}
         <input className="form-control" type="text" inputMode={row.modoGranel==="VALOR"?"decimal":"numeric"}
-         value={row.entradaGranel??(row.modoGranel==="VALOR"?(bulkTotalCents(row)/100).toFixed(2):String(bulkGrams(row)))} disabled={isReserved}
+         value={row.entradaGranel??(row.modoGranel==="VALOR"?(bulkTotalCents(row)/100).toFixed(2):String(bulkGrams(row)))} disabled={editingLocked}
          onChange={e=>editBulk(row,e.target.value)} aria-invalid={Boolean(row.erroEntradaGranel)}/>
        </label>
        <small>{bulkGrams(row)?.toLocaleString("pt-BR")} g · {formatCurrency(bulkTotalCents(row)/100)} (prévia, estoque em {stockUnitLabel(row.unidade)})</small>
@@ -196,16 +209,16 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
        <UnifiedBulkScaleCheck row={row}/>
       </div>
      </div>:<div className="pdv-quantity">
-      <button type="button" aria-label={`Diminuir quantidade de ${row.nome}`} disabled={isReserved}
+      <button type="button" aria-label={`Diminuir quantidade de ${row.nome}`} disabled={editingLocked}
        onClick={()=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{quantidade:stepPdvQuantity(row,row.quantidade,-1)}));setLocalChanges(true);preview.reset();}}><Minus size={13}/></button>
-      <input type="number" min={row.tipo==="SERVICO"?"1":"0.001"} max="10000" step={row.tipo==="SERVICO"?"1":"0.001"} aria-label={`Quantidade de ${row.nome}`} value={row.quantidade} disabled={isReserved}
+      <input type="number" min={row.tipo==="SERVICO"?"1":"0.001"} max="10000" step={row.tipo==="SERVICO"?"1":"0.001"} aria-label={`Quantidade de ${row.nome}`} value={row.quantidade} disabled={editingLocked}
        onChange={e=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{quantidade:sanitizePdvQuantity(row,e.target.value,row.quantidade)}));setLocalChanges(true);preview.reset();}}/>
-      <button type="button" aria-label={`Aumentar quantidade de ${row.nome}`} disabled={isReserved}
+      <button type="button" aria-label={`Aumentar quantidade de ${row.nome}`} disabled={editingLocked}
        onClick={()=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{quantidade:stepPdvQuantity(row,row.quantidade,1)}));setLocalChanges(true);preview.reset();}}><Plus size={13}/></button>
      </div>}
      {row.tipo==="SERVICO"&&<label className="pdv-unified-line__pet">
       <span>Pet obrigatório</span>
-      <StyledSelect className="form-control pdv-line-pet" value={row.petId||""} disabled={isReserved}
+      <StyledSelect className="form-control pdv-line-pet" value={row.petId||""} disabled={editingLocked}
        onChange={e=>{setLines(ls=>updateUnifiedLine(ls,row.lineKey,{petId:e.target.value}));setLocalChanges(true);preview.reset();}}>
        <option value="">Selecione o pet</option>
        {(clientDetails.data?.pets||[]).map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}
@@ -213,7 +226,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
      </label>}
      <strong className="pdv-line-total">{formatCurrency(isBulkWeightProduct(row)?bulkTotalCents(row)/100:Number(row.preco)*Number(row.quantidade))}</strong>
      <button type="button" className="icon-button table-action pdv-delete-action" title="Remover" aria-label={`Remover ${row.nome} da comanda`}
-      disabled={isReserved} onClick={()=>{setLines(ls=>removeUnifiedLine(ls,row.lineKey));setLocalChanges(true);preview.reset();}}>
+      disabled={editingLocked} onClick={()=>{setLines(ls=>removeUnifiedLine(ls,row.lineKey));setLocalChanges(true);preview.reset();}}>
       <Trash2 size={15}/>
      </button>
     </div>):<PdvEmptyCart description="Adicione produtos ou serviços à comanda. Tutor e pet são obrigatórios para serviços."/>}
@@ -229,10 +242,12 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
         checkoutEnabled={manualCheckoutEnabled} reversalEnabled={manualReversalEnabled}
         onFinished={()=>{setSaleDone(true);setSavedNotice("");}}
         onReturn={onReturn||startNewDraft}
-        onEstorno={()=>setSavedNotice("Estorno integral registrado; estoque e lote recompostos. A devolução externa foi apenas declarada, não processada pelo PointVet.")}/>
+        onEstorno={()=>setSavedNotice("Estorno integral registrado; produtos vendidos foram devolvidos ao estoque. Insumos já utilizados permanecem consumidos. A devolução externa foi apenas declarada, não processada pelo PointVet.")}/>
       :<div className="pdv-payment-pending"><p className="pdv-payment-pending__notice">Para registrar os recebimentos, salve a comanda e reserve as operações por CNPJ. Nenhum valor é movimentado antes da confirmação manual e autorizada.</p></div>}
     </PdvPaymentSection></div>}
     noticesContent={<>
+     {draft&&!localChanges&&pendingExecutions.length>0&&<section className="panel" style={{padding:12}}><strong>Confirmar execução dos serviços</strong><p>Registre somente os serviços já realizados; a baixa não depende do pagamento.</p>{pendingExecutions.map(row=><div key={row.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginTop:8}}><span>{row.descricao} · {row.quantidade}×</span><button className="secondary-button" type="button" disabled={executionMutation.isPending||draftList.isFetching} onClick={()=>{executionMutation.reset();setConfirmExecution({row,draftId:draft.id,companyId:selectedCompany?.id});}}><ShieldCheck size={16}/> Confirmar execução</button></div>)}</section>}
+     {hasExecuted&&<InlineNotice tone="info">Há serviços executados nesta comanda. Seus materiais e itens permanecem registrados.</InlineNotice>}
      {save.isError&&<p className="alert alert--error">{getApiErrorMessage(save.error)}</p>}
      {savedNotice&&<p className="alert alert--success">{savedNotice}</p>}
      {preview.isError&&<p className="alert alert--error">{getApiErrorMessage(preview.error)}</p>}
@@ -245,10 +260,10 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
        ?"Para concluir a venda, confirme manualmente os recebimentos de cada CNPJ na próxima etapa. Nenhuma integração bancária ou fiscal será executada."
        :"O registro da venda inteligente está bloqueado na API para este contexto. Você pode salvar, reservar e conferir como teste, sem gerar venda ou movimentar estoque."}/>
      <button className="ghost-button" type="button"
-      disabled={!lines.length||hasBulkErrors||preview.isPending||isReserved||lines.some(r=>r.tipo==="SERVICO"&&(!clientId||!r.petId))}
+      disabled={!lines.length||hasBulkErrors||preview.isPending||editingLocked||lines.some(r=>r.tipo==="SERVICO"&&(!clientId||!r.petId))}
       onClick={()=>preview.mutate()}><ShieldCheck size={17}/> Validar e calcular sem cobrar</button>
      <button className="ghost-button" type="button"
-      disabled={!lines.length||hasBulkErrors||save.isPending||isReserved||lines.some(r=>r.tipo==="SERVICO"&&(!clientId||!r.petId))}
+      disabled={!lines.length||hasBulkErrors||save.isPending||editingLocked||lines.some(r=>r.tipo==="SERVICO"&&(!clientId||!r.petId))}
       onClick={()=>{setSavedNotice("");save.mutate();}}>
       {save.isPending?"Salvando...":draft?"Atualizar rascunho":"Salvar rascunho"}
      </button>
@@ -282,7 +297,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
       <button className="ghost-button" type="button" onClick={copyPilotScope}>Copiar IDs para configurar o piloto</button>
       {pilotScopeNotice&&<small role="status">{pilotScopeNotice}</small>}
      </div>}
-     {draft&&<p className="pdv-unified-draft-label">Comanda em atendimento: {draft.id.slice(0,8)} · {isReserved?"Edição bloqueada":localChanges?"Alterações não salvas":"Salva"}</p>}
+     {draft&&<p className="pdv-unified-draft-label">Comanda em atendimento: {draft.id.slice(0,8)} · {editingLocked?"Edição bloqueada":localChanges?"Alterações não salvas":"Salva"}</p>}
          {save.isError&&<p className="alert alert--error">{getApiErrorMessage(save.error)}</p>}{savedNotice&&<p className="alert alert--success">{savedNotice}</p>}{closingReview.isError&&<p className="alert alert--error">{getApiErrorMessage(closingReview.error)}</p>}{closingPlan.isError&&<p className="alert alert--error">{getApiErrorMessage(closingPlan.error)}</p>}
     {closingPlan.data&&!localChanges&&<div className="pv-unified-total"><h3>Planejamento por empresa — sem executar</h3>{closingPlan.data.operacoes.map(op=><div key={op.empresaId}><span>{op.empresa} · {op.cnpj}</span><strong>{formatCurrency(Number(op.total))}</strong></div>)}<p>Operações apenas planejadas. O sistema não cria vendas, não movimenta caixa e não emite notas fiscais.</p></div>}{reservation.isError&&<p className="alert alert--error">{getApiErrorMessage(reservation.error)}</p>}
  {reserveMutation.isError&&<p className="alert alert--error">{getApiErrorMessage(reserveMutation.error)}</p>}
@@ -302,6 +317,9 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
    </details>
 
   </>}
+  <Modal open={Boolean(confirmExecution)} title="Confirmar execução do serviço" subtitle="Esta confirmação não registra pagamento." size="md" onClose={()=>{if(!executionMutation.isPending)setConfirmExecution(null);}} footer={<><button className="ghost-button" type="button" disabled={executionMutation.isPending} onClick={()=>setConfirmExecution(null)}>Cancelar</button><button className="primary-button" type="button" disabled={executionMutation.isPending} onClick={()=>executionMutation.mutate()}>{executionMutation.isPending?"Registrando...":"Confirmar execução"}</button></>}>
+   {confirmExecution&&<><strong>{confirmExecution.row.descricao}</strong><InlineNotice tone="warning">Confirme apenas após a execução. Os insumos serão baixados fisicamente e não serão devolvidos pelo estorno financeiro.</InlineNotice>{executionMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(executionMutation.error)}</InlineNotice>}</>}
+  </Modal>
  </div>;
 }
 

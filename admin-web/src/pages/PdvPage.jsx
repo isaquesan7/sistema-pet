@@ -123,6 +123,7 @@ function CartLine({ line, client, onUpdate, onRemove, canDiscount }) {
             {pets.map((pet) => <option value={pet.id} key={pet.id}>{pet.nome}</option>)}
           </StyledSelect>
         ) : null}
+        {line.item.servico?._count?.insumos>0&&<label className="pdv-modal-confirm"><input type="checkbox" checked={line.execucaoConfirmada===true} onChange={e=>onUpdate({execucaoConfirmada:e.target.checked})}/> Serviço executado; confirmar baixa de insumos</label>}
       </div>
       <div className="pdv-quantity">
         <button type="button" onClick={() => onUpdate({ quantidade: stepPdvQuantity(line.item,line.quantidade,-1) })}><Minus size={13} /></button>
@@ -296,6 +297,7 @@ export default function PdvPage() {
   const [commandPetId, setCommandPetId] = useState("");
   const [commandPayments, setCommandPayments] = useState([{ forma: "PIX", valor: 0, parcelas: 1 }]);
   const [commandCloseError, setCommandCloseError] = useState("");
+  const [executionConfirm,setExecutionConfirm]=useState(null);
 
   const [packageReceive, setPackageReceive] = useState(null);
   const [packagePayments, setPackagePayments] = useState([{ forma: "PIX", valor: 0, parcelas: 1 }]);
@@ -522,6 +524,7 @@ export default function PdvPage() {
         petId: line.petId || null,
         quantidade: line.quantidade,
         desconto: line.desconto || 0,
+        ...(line.execucaoConfirmada?{execucaoConfirmada:true}:{}),
       })),
       pagamentos: payments,
       desconto: saleDiscount || 0,
@@ -598,6 +601,12 @@ export default function PdvPage() {
     },
     onError: (error) => setCommandCloseError(getApiErrorMessage(error)),
   });
+
+  const executionMutation=useMutation({retry:false,mutationFn:async()=>{
+    if(!executionConfirm||getSelectedCompanyId()!==executionConfirm.companyId)throw Error("Confira o CNPJ selecionado.");
+    return (await api.post(`/pdv/comandas/${executionConfirm.commandId}/itens/${executionConfirm.item.id}/executar`,{confirmado:true})).data;
+  },onSuccess:()=>{setExecutionConfirm(null);invalidatePdv();void queryClient.invalidateQueries({queryKey:["pdv-resume-order"]});void queryClient.invalidateQueries({queryKey:["stock-products"]});},onError:error=>setCommandCloseError(getApiErrorMessage(error))});
+  function startExecution(commandId,item){executionMutation.reset();setExecutionConfirm({commandId,item,companyId:selectedCompany?.id});}
 
   const removeCommandItemMutation = useMutation({
     mutationFn: async (itemId) => (await api.delete(`/pdv/comandas/${commandDetailId}/itens/${itemId}`)).data,
@@ -797,6 +806,7 @@ export default function PdvPage() {
 
   function updateCart(index, patch) {
     setCart((current) => current.map((line, i) => i === index ? { ...line, ...patch,
+      ...((patch.petId!==undefined||patch.quantidade!==undefined)?{execucaoConfirmada:false}:{}),
       quantidade:patch.quantidade===undefined?line.quantidade:sanitizePdvQuantity(line.item,patch.quantidade,line.quantidade)
     } : line));
   }
@@ -807,7 +817,7 @@ export default function PdvPage() {
 
   function changeClient(value) {
     setClientId(value);
-    setCart((current) => current.map((line) => ({ ...line, petId: null })));
+    setCart((current) => current.map((line) => ({ ...line, petId: null, execucaoConfirmada:false })));
   }
 
   function useSinglePaymentTotal(nextTotal = total) {
@@ -824,6 +834,7 @@ export default function PdvPage() {
     if(hasService&&!clientId)return setSaleError("Para lançar serviços, selecione o tutor e o pet.");
     const missingPet=cart.some(line=>serviceNeedsTutorAndPet(line.item)&&!line.petId);
     if(missingPet)return setSaleError("Para lançar serviços, selecione o tutor e o pet.");
+    if(cart.some(line=>line.item.servico?._count?.insumos>0&&!line.execucaoConfirmada))return setSaleError("Confirme a execução dos serviços que utilizam insumos.");
     saleMutation.mutate();
   }
 
@@ -1117,9 +1128,11 @@ export default function PdvPage() {
              <CommandItemIcon item={item} size={17}/>
              <div className="pdv-command-line__name">
               <strong>{item.descricao}</strong><small>{item.empresa?.nomeFantasia||"Empresa"}{item.pet?.nome?` · ${item.pet.nome}`:""} · {item.status==="ATIVO"?"Pendente":item.status==="FATURADO"?"Faturado":item.status}</small>
+              {item.insumos?.executado?<small style={{color:"#087f5b"}}><ShieldCheck size={13}/> Execução registrada · insumos baixados</small>:item.insumos?.configurados&&(item.insumos.origemOperacional?<small>Baixa pelo módulo de origem</small>:item.status==="ATIVO"&&!item.insumos.aplicacaoClinica&&(item.empresaId===selectedCompany?.id||(intelligentPreference&&centralAllowedCompanies.has(item.empresaId)))&&<button className="secondary-button" type="button" onClick={()=>startExecution(commandDetailId,item)}><ListChecks size={15}/> Confirmar execução</button>)}
+
              </div>
              <div className="pdv-command-line__value"><strong>{formatCurrency(item.valorTotal)}</strong><small>{money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
-             {(item.empresaId===selectedCompany?.id||(intelligentPreference&&centralAllowedCompanies.has(item.empresaId)))&&item.status==="ATIVO"?
+             {(item.empresaId===selectedCompany?.id||(intelligentPreference&&centralAllowedCompanies.has(item.empresaId)))&&item.status==="ATIVO"&&!item.insumos?.executado?
               <button type="button" className="icon-button table-action pdv-delete-action" aria-label={`Remover ${item.descricao}`} title="Cancelar item pendente"
                disabled={removeCommandItemMutation.isPending} onClick={()=>removeCommandItemMutation.mutate(item.id)}><Trash2 size={15}/></button>:
               <span className="pdv-command-line__locked" title="Item de outra empresa ou já processado">—</span>}
@@ -1154,6 +1167,7 @@ export default function PdvPage() {
                <div><span>Saldo pendente dos CNPJs</span><strong>{formatCurrency(jointPendingTotal)}</strong></div>
                {Boolean((commandDetail.vendas||[]).length)&&<div><span>Já faturado e registrado</span><strong>{formatCurrency(jointAlreadyBilledTotal)}</strong></div>}
              </div>}
+             {activeCommandItems.some(i=>i.status==="ATIVO"&&i.insumos?.configurados&&!i.insumos.executado&&!i.insumos.origemOperacional)&&<InlineNotice tone="warning">Confirme a execução dos serviços avulsos que têm insumos antes de receber.</InlineNotice>}
              {jointCommandEligible&&<div className="pdv-command-unified-checkout" role="region"
                aria-label="Fechamento conjunto da comanda">
                <strong><WalletCards size={19}/> Fechamento conjunto</strong>
@@ -1166,7 +1180,7 @@ export default function PdvPage() {
                <div className="pdv-command-unified-total"><span>Total dos CNPJs</span>
                 <strong>{formatCurrency(commandCompanyVisibleTotal)}</strong></div>
                <button className="primary-button pdv-command-unified-action" type="button"
-                 disabled={groomingWaiting||convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
+                 disabled={groomingWaiting||activeCommandItems.some(i=>i.status==="ATIVO"&&i.insumos?.configurados&&!i.insumos.executado&&!i.insumos.origemOperacional)||convertCommandMutation.isPending||commandDetailQuery.isFetching||addCommandItemMutation.isPending||removeCommandItemMutation.isPending} onClick={()=>{setCheckoutNotice("");setReviewedCommand(commandDetail);}}>
                 <ListChecks size={18}/> {convertCommandMutation.isPending?"Preparando...":"Revisar e finalizar"}
                </button>
                <small><ShieldCheck size={14}/> Recebimentos informados manualmente.</small>
@@ -1191,7 +1205,7 @@ export default function PdvPage() {
                {openSession?<><PaymentEditor payments={commandPayments} total={currentCompanyCommandTotal} onChange={setCommandPayments}/>
                 {commandPayments.length===1&&commandPaymentsTotal!==currentCompanyCommandTotal&&<button className="ghost-button" type="button"
                  onClick={()=>setCommandPayments([{...commandPayments[0],valor:currentCompanyCommandTotal}])}>Preencher pagamento</button>}
-                <button className="primary-button pdv-command-confirm" type="button" disabled={!commandReadyToClose||closeCommandMutation.isPending}
+                <button className="primary-button pdv-command-confirm" type="button" disabled={!commandReadyToClose||currentCompanyCommandItems.some(i=>i.insumos?.configurados&&!i.insumos.executado&&!i.insumos.origemOperacional)||closeCommandMutation.isPending}
                  onClick={()=>closeCommandMutation.mutate()}>{closeCommandMutation.isPending?"Registrando...":`Registrar pagamento e fechar este CNPJ · ${formatCurrency(currentCompanyCommandTotal)}`}</button>
                 {!commandReadyToClose&&<small>Informe valores positivos que somem exatamente o total pendente deste CNPJ.</small>}
                </>:<InlineNotice>Abra o caixa deste CNPJ antes de fechar seus itens da comanda.</InlineNotice>}
@@ -1204,6 +1218,9 @@ export default function PdvPage() {
 
 
 
+      <Modal open={Boolean(executionConfirm)} title="Confirmar execução do serviço" subtitle="A baixa representa consumo físico dos materiais." size="md" onClose={()=>{if(!executionMutation.isPending)setExecutionConfirm(null);}} footer={<><button className="ghost-button" type="button" disabled={executionMutation.isPending} onClick={()=>setExecutionConfirm(null)}>Cancelar</button><button className="primary-button" type="button" disabled={executionMutation.isPending} onClick={()=>executionMutation.mutate()}><ListChecks size={18}/> {executionMutation.isPending?"Registrando...":"Confirmar execução"}</button></>}>
+        {executionConfirm&&<div className="form-stack"><strong>{executionConfirm.item.descricao} · {money(executionConfirm.item.quantidade)} serviço(s)</strong><InlineNotice tone="warning">Confirme somente se o atendimento já foi realizado. O consumo dos insumos será registrado agora e não será desfeito por estorno do pagamento.</InlineNotice>{executionMutation.isError&&<InlineNotice tone="error">{getApiErrorMessage(executionMutation.error)}</InlineNotice>}</div>}
+      </Modal>
       <Modal open={Boolean(reviewedCommand)&&tab==="COMANDAS"} title="Revisar comanda" size="lg" subtitle={reviewedCommand?`Comanda #${reviewedCommand.numero} · ${reviewedCommand.cliente?.nome||"Consumidor não identificado"}`:""}
        onClose={()=>{if(!reviewLock.current)setReviewedCommand(null);}}
        footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={convertCommandMutation.isPending} onClick={()=>setReviewedCommand(null)}><ArrowLeft size={16}/> Voltar e editar</button>
@@ -1226,11 +1243,11 @@ export default function PdvPage() {
       <Modal open={Boolean(resumeOrder)} title="Retomar pagamento" size="lg"
        subtitle={resumeOrder?`Comanda #${resumeOrder.numero}`:""}
        onClose={()=>{if(!resumeLock.current&&!cancelUnpaidLock.current){setCancelUnpaid(false);setResumeOrder(null);}}}
-       footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={resumeMutation.isPending||cancelUnpaidMutation.isPending} onClick={()=>{setCancelUnpaid(false);setResumeOrder(null);}}><ArrowLeft size={17}/> Voltar às comandas</button>{!cancelUnpaid&&canCancelUnpaid&&<button className="ghost-button pdv-delete-action pdv-reversal-button" type="button" disabled={resumeMutation.isPending} onClick={()=>setCancelUnpaid(true)}><XCircle size={17}/> Cancelar comanda</button>}{cancelUnpaid?<><button className="ghost-button" type="button" disabled={cancelUnpaidMutation.isPending} onClick={()=>{setCancelUnpaid(false);setCancelUnpaidConfirmed(false);}}>Voltar à revisão</button><button className="primary-button pdv-reversal-primary" type="button" disabled={!canCancelUnpaid||!cancelUnpaidConfirmed||cancelUnpaidReason.trim().length<5||cancelUnpaidMutation.isPending||cancelUnpaidMutation.isError} onClick={confirmCancelUnpaid}><XCircle size={18}/> {cancelUnpaidMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></>:<button className="primary-button" type="button" disabled={!resumed||resumeBlocked||resumeOrderQuery.isFetching||resumeOrderQuery.isError||resumeMutation.isPending||cancelUnpaidMutation.isError||!intelligentCheckoutEnabled} onClick={continueResumedOrder}><WalletCards size={18}/>{resumeMutation.isPending?"Conferindo reserva...":"Continuar para pagamento"}</button>}</div>}>
+       footer={<div className="pdv-polish-footer"><button className="ghost-button" type="button" disabled={resumeMutation.isPending||cancelUnpaidMutation.isPending} onClick={()=>{setCancelUnpaid(false);setResumeOrder(null);}}><ArrowLeft size={17}/> Voltar às comandas</button>{!cancelUnpaid&&canCancelUnpaid&&<button className="ghost-button pdv-delete-action pdv-reversal-button" type="button" disabled={resumeMutation.isPending} onClick={()=>setCancelUnpaid(true)}><XCircle size={17}/> Cancelar comanda</button>}{cancelUnpaid?<><button className="ghost-button" type="button" disabled={cancelUnpaidMutation.isPending} onClick={()=>{setCancelUnpaid(false);setCancelUnpaidConfirmed(false);}}>Voltar à revisão</button><button className="primary-button pdv-reversal-primary" type="button" disabled={!canCancelUnpaid||!cancelUnpaidConfirmed||cancelUnpaidReason.trim().length<5||cancelUnpaidMutation.isPending||cancelUnpaidMutation.isError} onClick={confirmCancelUnpaid}><XCircle size={18}/> {cancelUnpaidMutation.isPending?"Cancelando...":"Confirmar cancelamento"}</button></>:<button className="primary-button" type="button" disabled={!resumed||resumed?.saved.itens.some(i=>i.insumos?.configurados&&!i.insumos.executado&&!i.insumos.origemOperacional)||resumeBlocked||resumeOrderQuery.isFetching||resumeOrderQuery.isError||resumeMutation.isPending||cancelUnpaidMutation.isError||!intelligentCheckoutEnabled} onClick={continueResumedOrder}><WalletCards size={18}/>{resumeMutation.isPending?"Conferindo reserva...":"Continuar para pagamento"}</button>}</div>}>
        {resumeOrderQuery.isFetching?<div className="loading-state">Consultando comanda e reserva...</div>:resumeOrderQuery.isError?<InlineNotice tone="error">{getApiErrorMessage(resumeOrderQuery.error)}</InlineNotice>:resumed&&<div className="pdv-review-polish">
         <section className="pdv-review-hero"><div className="pdv-review-hero__title"><span className="pdv-review-icon"><WalletCards size={25}/></span><div><small>PAGAMENTO PENDENTE</small><h3>Comanda #{resumed.saved.numero}</h3></div></div><div className="pdv-review-metrics"><div><UserRound size={18}/><span>Tutor<strong>{resumed.saved.cliente?.nome||"Consumidor não identificado"}</strong></span></div><div><Boxes size={18}/><span>Itens<strong>{resumed.saved.itens.length}</strong></span></div></div></section>
         <div className="pdv-review-section-heading"><ListChecks size={18}/><h3>Itens registrados</h3><small>Somente leitura</small></div>
-        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
+        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small>{item.insumos?.executado?<small>Execução registrada</small>:item.insumos?.configurados&&!item.insumos.origemOperacional&&!item.insumos.aplicacaoClinica&&<button type="button" className="secondary-button" onClick={()=>startExecution(resumed.saved.id,item)}><ListChecks size={15}/> Confirmar execução</button>}</div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
         <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round(resumed.saved.itens.reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
         {resumeBlocked?<InlineNotice tone="error">Esta comanda requer revisão técnica da reserva. Não repita o recebimento nem crie outra venda.</InlineNotice>:<p className="pdv-review-note"><ShieldCheck size={17}/>{resumed.preparation?"Pagamentos já preparados. Valores e caixas serão preservados.":"Nenhum recebimento será registrado sem sua confirmação."}</p>}
         {!intelligentCheckoutEnabled&&<InlineNotice tone="error">Fechamento conjunto indisponível para o CNPJ atual.</InlineNotice>}
@@ -1289,7 +1306,7 @@ export default function PdvPage() {
        onCancel={sale=>{setCancelReason("");setCancelSale(sale);setSaleDetailId(null);setClosedCommandId(null);}}/>}
 
       <Modal open={Boolean(cancelSale)} title="Cancelar venda" subtitle={cancelSale ? `Venda #${cancelSale.numero} · ${formatCurrency(cancelSale.valorTotal)}` : ""} onClose={() => setCancelSale(null)} footer={<><button className="ghost-button" type="button" onClick={() => setCancelSale(null)}>Voltar</button><button className="primary-button" type="button" disabled={cancelReason.trim().length < 3 || cancelSaleMutation.isPending} onClick={() => cancelSaleMutation.mutate()}>Confirmar cancelamento</button></>}>
-        <InlineNotice tone="warning">O cancelamento estorna pagamentos, restaura o estoque e reabre os itens da comanda quando aplicável.</InlineNotice><FormField label="Motivo"><textarea className="form-control form-control--textarea" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Informe o motivo..." /></FormField>
+        <InlineNotice tone="warning">O cancelamento estorna pagamentos, restaura produtos vendidos e reabre os itens quando aplicável. Insumos de serviços já executados não retornam ao estoque.</InlineNotice><FormField label="Motivo"><textarea className="form-control form-control--textarea" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Informe o motivo..." /></FormField>
       </Modal>
     </div>
   );

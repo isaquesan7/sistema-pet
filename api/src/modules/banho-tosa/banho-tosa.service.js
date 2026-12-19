@@ -1,3 +1,4 @@
+import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
 import prisma from "../../config/prisma.js";
 import { createChecklistSnapshot } from "./grooming-checklist.js";
 import { presignObject } from "../../config/storage.js";
@@ -96,6 +97,7 @@ async function validarItensServico(tx, { empresaId, organizacaoId, itens }) {
       id: { in: ids },
       empresaId,
       tipo: "SERVICO",
+      servico:{insumos:{none:{aplicacaoClinica:true}}},
       ativo: true,
       empresa: { organizacaoId },
     },
@@ -674,6 +676,17 @@ export async function atualizarStatusOrdem({ empresaId, organizacaoId, usuarioId
     }
 
     if(["FINALIZADO","AGUARDANDO_RETIRADA","ENTREGUE"].includes(dados.status)){
+      // Os insumos são baixados somente na primeira conclusão. Se houver uso de
+      // pacote, registrar a parte contratada da receita e manter a baixa física.
+      if(!["FINALIZADO","AGUARDANDO_RETIRADA","ENTREGUE"].includes(atual.status)){
+        const servicos=await tx.ordemServicoBanhoTosaItem.findMany({where:{ordemId:id,itemCatalogo:{servico:{insumos:{some:{}}}}},include:{comandaItem:true,pacoteClienteItem:{include:{pacoteCliente:{include:{itens:true}}}}}});
+        for(const linha of servicos){
+          const pacote=linha.pacoteClienteItem?.pacoteCliente;
+          const creditos=pacote?.itens.reduce((sum,credit)=>sum+numero(credit.quantidadeTotal),0)||0;
+          const previsto=pacote&&creditos>0?numero(pacote.valorPacote)*numero(linha.quantidade)/creditos:linha.comandaItem?numero(linha.comandaItem.valorTotal):0;
+          await executarServicoComInsumos(tx,{empresaId,usuarioId,itemCatalogoId:linha.itemCatalogoId,quantidade:numero(linha.quantidade),origemTipo:"BANHO_TOSA_OS_ITEM",origemId:linha.id,comandaItemId:linha.comandaItemId,pacoteClienteId:pacote?.id||null,valorPrevisto:previsto});
+        }
+      }
       const pendentes=await tx.ordemServicoBanhoTosaItem.findMany({where:{ordemId:id,creditoPendente:true}});
       await validarReservas(tx,{empresaId,organizacaoId,clienteId:atual.clienteId,petId:atual.petId,itens:pendentes,referencia:new Date(),ignorarOrdemId:id});
       for(const item of pendentes){

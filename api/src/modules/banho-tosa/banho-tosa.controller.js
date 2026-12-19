@@ -25,6 +25,11 @@ function parse(schema, body, res) {
 function mapError(error, res, next) {
   if (error?.code === "P2028") return res.status(503).json({ success: false, message: "A operação demorou mais que o esperado. Tente novamente." });
   const mapa = {
+    ESTOQUE_INSUFICIENTE:[409,"Estoque insuficiente para os insumos desta ordem. Confira os saldos e lotes."],
+    INSUMO_PRODUTO_INVALIDO:[409,"Um insumo da composição está indisponível."],
+    INSUMO_QUANTIDADE_INVALIDA:[400,"Quantidade incompatível com a unidade do insumo."],
+    APLICACAO_SERVICO_EXIGE_CONSULTORIO:[409,"Registre a aplicação no consultório."],
+    EXECUCAO_SERVICO_CONFLITO:[409,"Execução já registrada com outros dados."],
     COMANDA_VINCULO_SEM_ACESSO: [403, "Comanda indisponível para este tutor ou operador."],
     COMANDA_VINCULO_INDISPONIVEL: [409, "Selecione uma comanda aberta e sem histórico financeiro."],
     CLIENTE_NAO_ENCONTRADO: [404, "Cliente não encontrado."],

@@ -23,11 +23,13 @@ const emptyForm = {
     unidade: "UNIDADE",
     marca: "",
     estoqueMinimo: "0",
+    somenteInsumo: false,
     controlaEstoque: true,
     controlaLote: false,
     controlaValidade: false,
   },
   servico: {
+    insumos: [],
     duracaoMinutos: "",
     geraComissao: false,
     percentualComissao: "",
@@ -85,11 +87,13 @@ export function normalizeItem(item) {
       unidade: item.produto?.unidade || "UNIDADE",
       marca: item.produto?.marca || "",
       estoqueMinimo: String(item.produto?.estoqueMinimo ?? 0),
+      somenteInsumo: item.produto?.somenteInsumo ?? false,
       controlaEstoque: item.produto?.controlaEstoque ?? true,
       controlaLote: item.produto?.controlaLote ?? false,
       controlaValidade: item.produto?.controlaValidade ?? false,
     },
     servico: {
+      insumos: (item.servico?.insumos||[]).map(i=>({produtoId:i.produtoId,quantidade:String(i.quantidade),aplicacaoClinica:Boolean(i.aplicacaoClinica)})),
       duracaoMinutos: item.servico?.duracaoMinutos ? String(item.servico.duracaoMinutos) : "",
       geraComissao: item.servico?.geraComissao ?? false,
       percentualComissao: item.servico?.percentualComissao !== null && item.servico?.percentualComissao !== undefined
@@ -121,12 +125,14 @@ export function catalogPayload(form, editing = false) {
         unidade: form.produto.unidade,
         marca: form.produto.marca || null,
         estoqueMinimo: n(form.produto.estoqueMinimo),
+        somenteInsumo: Boolean(form.produto.somenteInsumo),
         controlaEstoque: Boolean(form.produto.controlaEstoque),
         controlaLote: Boolean(form.produto.controlaLote),
         controlaValidade: Boolean(form.produto.controlaValidade),
       };
     } else {
       payload.servico = {
+        insumos: (form.servico.insumos||[]).map(i=>({...i,quantidade:n(i.quantidade)})),
         duracaoMinutos: form.servico.duracaoMinutos ? Number(form.servico.duracaoMinutos) : null,
         geraComissao: Boolean(form.servico.geraComissao),
         percentualComissao:

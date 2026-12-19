@@ -38,6 +38,7 @@ export default function ClinicalApplications({kind,detail,orgId,companyId,canEdi
  const canApply=canEdit&&["AGUARDANDO","EM_ATENDIMENTO"].includes(detail.status);
  const records=kind==="VACINA"?detail.vacinas||[]:detail.vermifugacoes||[];
  const selection=context.produtos.find(x=>x.id===form?.itemCatalogoId),product=selection?.produto;
+ const linked=product?.insumosServico?.[0],linkedService=linked?.servico?.item;
  const tracked=product?.controlaLote||product?.controlaValidade;
  const selectedLot=product?.lotes?.find(l=>l.id===form?.loteProdutoId);
  useEffect(()=>{onDraft?.(Boolean(form));return()=>onDraft?.(false)},[Boolean(form),onDraft]);
@@ -46,7 +47,7 @@ export default function ClinicalApplications({kind,detail,orgId,companyId,canEdi
  function open(isPlan=false){
   const f=zeroForm(user?.id,canApply?"AGORA":"AGENDAR",isPlan?plan:null);
   const chosen=context.produtos.find(p=>p.id===f.itemCatalogoId);
-  if(chosen){f.consumirEstoque=Boolean(chosen.produto.controlaEstoque);f.fabricante=chosen.produto.marca||"";}
+  if(chosen){f.consumirEstoque=Boolean(chosen.produto.controlaEstoque);f.fabricante=chosen.produto.marca||"";f.quantidadeEstoque=String(chosen.produto.insumosServico?.[0]?.quantidade||1);}
   setConfirmPlan(isPlan);setForm(f);setError("");setNotice("");requestRef.current=null;
  }
  function close(){
@@ -57,7 +58,7 @@ export default function ClinicalApplications({kind,detail,orgId,companyId,canEdi
  function chooseProduct(id,source=context.produtos){
   if(requestRef.current)return;
   const chosen=source.find(p=>p.id===id);
-  setForm(f=>({...f,itemCatalogoId:id,loteProdutoId:"",numeroLote:"",dataValidade:"",fabricante:chosen?.produto?.marca||"",consumirEstoque:Boolean(chosen?.produto?.controlaEstoque),quantidadeEstoque:"1"}));
+  setForm(f=>({...f,itemCatalogoId:id,loteProdutoId:"",numeroLote:"",dataValidade:"",fabricante:chosen?.produto?.marca||"",consumirEstoque:Boolean(chosen?.produto?.controlaEstoque),quantidadeEstoque:String(chosen?.produto?.insumosServico?.[0]?.quantidade||1)}));
  }
  function chooseLot(id){
   if(requestRef.current)return;
@@ -71,7 +72,7 @@ export default function ClinicalApplications({kind,detail,orgId,companyId,canEdi
  const scheduling=form?.modo==="AGENDAR";
  const quantity=Number(form?.quantidadeEstoque);
  const hasValidLot=!form?.consumirEstoque||!tracked||Boolean(selectedLot);
- const valid=Boolean(form&&selection&&context.responsaveis.some(r=>r.id===form.responsavelId)&&form.data&&(scheduling||((!form.consumirEstoque||(quantity>0&&Number.isFinite(quantity)))&&hasValidLot&&(!tracked||form.numeroLote)&&(!product?.controlaValidade||form.dataValidade))));
+ const valid=Boolean(form&&selection&&context.responsaveis.some(r=>r.id===form.responsavelId)&&form.data&&(scheduling||!product?.somenteInsumo||linkedService)&&(scheduling||((!form.consumirEstoque||(quantity>0&&Number.isFinite(quantity)))&&hasValidLot&&(!tracked||form.numeroLote)&&(!product?.controlaValidade||form.dataValidade))));
  async function submit(){
   if(lock.current||(!valid&&!requestRef.current))return;
   if(getSelectedCompanyId()!==companyId||!canEdit){setError("Confira o CNPJ e a permissão.");return;}
@@ -114,10 +115,12 @@ export default function ClinicalApplications({kind,detail,orgId,companyId,canEdi
     <div className="pv-ca-product-row"><FormField label={`Produto · ${singular} *`}><StyledSelect className="form-control" disabled={confirmPlan} value={form.itemCatalogoId} onChange={e=>chooseProduct(e.target.value)}>{opt("","Selecione o produto")}{context.produtos.map(p=>opt(p.id,p.nome))}</StyledSelect></FormField>{hasPermission("catalogo.gerenciar")&&!confirmPlan&&<button type="button" className="secondary-button pv-ca-add" aria-label={"Cadastrar "+singular} title={"Cadastrar "+singular} onClick={()=>setQuick(true)}><Plus size={19}/></button>}</div>
     {!context.produtos.length&&<InlineNotice tone="info">Nenhum produto ativo da categoria {singular}. {hasPermission("catalogo.gerenciar")?"Use o botão + para cadastrar.":"Solicite o cadastro ao administrador."}</InlineNotice>}
     <div className="form-grid form-grid--2"><FormField label={scheduling?"Data e hora agendadas *":"Data e hora da aplicação *"}><input className="form-control" type="datetime-local" value={form.data} onChange={e=>change("data",e.target.value)}/></FormField><FormField label="Responsável *"><StyledSelect className="form-control" value={form.responsavelId} onChange={e=>change("responsavelId",e.target.value)}>{opt("","Selecione o responsável")}{context.responsaveis.map(r=>opt(r.id,r.nome))}</StyledSelect></FormField></div>
+    {linkedService&&<InlineNotice tone="info">Serviço vinculado: {linkedService.nome} · R$ {Number(linkedService.precoVenda).toFixed(2).replace(".",",")}. {scheduling?"Cobrança e baixa somente na execução.":"A aplicação lança o serviço na comanda e baixa todos os insumos."}</InlineNotice>}
+    {product?.somenteInsumo&&!linkedService&&!scheduling&&<InlineNotice tone="warning">Vincule um serviço de aplicação a este produto no catálogo antes de confirmar.</InlineNotice>}
     {scheduling?<InlineNotice tone="info">O horário será reservado na agenda do consultório (30 minutos). Nenhuma dose ou baixa de estoque será registrada antes da aplicação.</InlineNotice>:<>
     {product&&<div className="pv-ca-stock"><div className="pv-ca-stock-title"><Warehouse size={21}/><div><strong>Produto e estoque</strong><small>{product.controlaEstoque?`Saldo atual: ${Number(product.estoque?.quantidade||0).toLocaleString("pt-BR")} ${allUnits[product.unidade]||product.unidade}`:"Produto sem controle de estoque"}</small></div></div>
-     {product.controlaEstoque&&<label className="check-card"><input type="checkbox" checked={form.consumirEstoque} onChange={e=>change("consumirEstoque",e.target.checked)}/><span><strong>Baixar estoque (consumo interno)</strong><small>Não marque se o produto será baixado pelo PDV ou é de origem externa. Não gera cobrança.</small></span></label>}
-     {form.consumirEstoque&&<FormField label="Quantidade de estoque *"><input className="form-control" type="number" min="0.001" step="0.001" value={form.quantidadeEstoque} onChange={e=>change("quantidadeEstoque",e.target.value)}/></FormField>}
+     {product.controlaEstoque&&<label className="check-card"><input type="checkbox" checked={form.consumirEstoque} disabled={Boolean(linkedService)} onChange={e=>change("consumirEstoque",e.target.checked)}/><span><strong>Baixar estoque (consumo interno)</strong><small>{linkedService?"Baixa obrigatória na aplicação, sem duplicar no PDV.":"Não marque para produto de origem externa. Não gera cobrança."}</small></span></label>}
+     {form.consumirEstoque&&<FormField label="Quantidade de estoque *"><input className="form-control" type="number" min="0.001" step="0.001" readOnly={Boolean(linkedService)} value={form.quantidadeEstoque} onChange={e=>change("quantidadeEstoque",e.target.value)}/></FormField>}
      {Boolean(product.lotes?.length||tracked)&&<FormField label={form.consumirEstoque&&tracked?"Lote do estoque *":"Lote do estoque"}><StyledSelect className="form-control" value={form.loteProdutoId} onChange={e=>chooseLot(e.target.value)}>{opt("",form.consumirEstoque&&tracked?"Selecione o lote":"Informar lote manualmente")}{(product.lotes||[]).filter(l=>!form.consumirEstoque||Number(l.quantidadeAtual)>0&&(!l.dataValidade||rawDay(l.dataValidade)>=context.hoje)&&(!product.controlaValidade||l.dataValidade)).map(l=>opt(l.id,`${l.numeroLote} · ${calendarDate(l.dataValidade)} · saldo ${Number(l.quantidadeAtual)}`))}</StyledSelect></FormField>}
      {tracked&&form.consumirEstoque&&!product.lotes?.some(l=>Number(l.quantidadeAtual)>0&&(!l.dataValidade||rawDay(l.dataValidade)>=context.hoje)&&(!product.controlaValidade||l.dataValidade))&&<InlineNotice tone="warning">Não há lote disponível. Registre a entrada de mercadoria no Estoque antes de consumir.</InlineNotice>}
      <div className="form-grid form-grid--2"><FormField label={tracked?"Número do lote *":"Número do lote"}><input className="form-control" readOnly={Boolean(selectedLot)} value={form.numeroLote} onChange={e=>change("numeroLote",e.target.value)}/></FormField><FormField label={product.controlaValidade?"Validade *":"Validade"}><input className="form-control" type="date" readOnly={Boolean(selectedLot)} value={form.dataValidade} onChange={e=>change("dataValidade",e.target.value)}/></FormField></div></div>}
@@ -144,7 +147,7 @@ function QuickApplicationProduct({kind,companyId,onClose,onSaved}){
  }
  async function save(){
   if(lock.current||!allowed()||!categoryId)return;lock.current=true;setBusy(true);setError("");
-  try{const r=await api.post("/catalogo/itens",{tipo:"PRODUTO",nome:form.nome.trim(),categoriaId:categoryId,custoReferencia:Number(form.custo),precoVenda:Number(form.preco),produto:{marca:form.marca||null,unidade:form.unidade,controlaEstoque:form.controlaEstoque,controlaLote:form.controlaLote,controlaValidade:form.controlaValidade,estoqueMinimo:0}});if(!r.data.item?.id)throw Error("Cadastro não confirmado.");await onSaved(r.data.item.id);}
+  try{const r=await api.post("/catalogo/itens",{tipo:"PRODUTO",nome:form.nome.trim(),categoriaId:categoryId,custoReferencia:Number(form.custo),precoVenda:Number(form.preco),produto:{marca:form.marca||null,unidade:form.unidade,somenteInsumo:Boolean(form.controlaEstoque),controlaEstoque:form.controlaEstoque,controlaLote:form.controlaLote,controlaValidade:form.controlaValidade,estoqueMinimo:0}});if(!r.data.item?.id)throw Error("Cadastro não confirmado.");await onSaved(r.data.item.id);}
   catch(e){setError(getApiErrorMessage(e));}finally{lock.current=false;setBusy(false);}
  }
  const valid=Boolean(categoryId&&form.nome.trim().length>=2&&form.custo!==""&&form.preco!==""&&Number(form.custo)>=0&&Number(form.preco)>=0);

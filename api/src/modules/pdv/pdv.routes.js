@@ -39,6 +39,7 @@ router.get("/comandas/:id", exigirPermissao("pdv.acessar"), controller.buscarCom
 router.post("/comandas/:id/continuar-unificado", exigirPermissao("pdv.acessar"), controller.converterComandaParaUnificada);
 router.patch("/comandas/:id/tutor", exigirPermissao("pdv.acessar"), controller.atribuirTutorComanda);
 router.post("/comandas/:id/itens", exigirPermissao("pdv.acessar"), controller.adicionarItemComanda);
+router.post("/comandas/:id/itens/:itemId/executar", exigirPermissao("pdv.acessar"), controller.confirmarExecucaoComanda);
 router.delete("/comandas/:id/itens/:itemId", exigirPermissao("pdv.acessar"), controller.cancelarItemComanda);
 router.post("/comandas/:id/fechar", exigirPermissao("pdv.acessar"), controller.fecharComanda);
 router.post("/comandas/:id/cancelar", exigirPermissao("pdv.cancelar_venda"), controller.cancelarComandaAberta);

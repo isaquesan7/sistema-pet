@@ -31,6 +31,7 @@ const itemVendaSchema = z.object({
   petId: z.string().optional().nullable(),
   quantidade: positive.default(1),
   desconto: nonNegative.default(0),
+  execucaoConfirmada: z.boolean().optional(),
 });
 
 const pagamentoSchema = z.object({

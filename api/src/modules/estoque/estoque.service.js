@@ -8,7 +8,8 @@ const dateOnly = (v) => (v ? new Date(`${v}T00:00:00.000Z`) : null);
 const cleanDoc = (v) => (v ? String(v).replace(/\D/g, "") || null : null);
 
 async function produtoDaEmpresa(tx, empresaId, itemCatalogoId) {
-  await travarUnidadesProdutos(tx, [itemCatalogoId]);
+  await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=${itemCatalogoId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT es."id" FROM "estoque_saldos" es JOIN "produtos" p ON p."id"=es."produtoId" WHERE p."itemId"=${itemCatalogoId} FOR UPDATE OF es`;
   const item = await tx.itemCatalogo.findFirst({
     where: { id: itemCatalogoId, empresaId, tipo: "PRODUTO" },
     include: { produto: { include: { estoque: true, lotes: true } } },
@@ -20,6 +21,8 @@ async function produtoDaEmpresa(tx, empresaId, itemCatalogoId) {
 
 async function aplicarMovimento(tx, { empresaId, produto, usuarioId, tipo, quantidade, loteId = null, origemTipo, origemId, custoUnitario, observacao }) {
   validarQuantidadeNaUnidade(produto.unidade, quantidade);
+  await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${produto.id} FOR UPDATE`;
+  if(loteId)await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "id"=${loteId} FOR UPDATE`;
   const saldo = await tx.estoqueSaldo.findUnique({ where: { produtoId: produto.id } });
   const anterior = n(saldo?.quantidade);
   const deltaPositivo = ["ENTRADA", "AJUSTE_POSITIVO", "DEVOLUCAO_CLIENTE", "CANCELAMENTO"].includes(tipo);
@@ -121,7 +124,7 @@ export async function listarEntradas(empresaId) {
 
 export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados }) {
   return prisma.$transaction(async (tx) => {
-    await travarUnidadesProdutos(tx, dados.itens.map((linha) => linha.itemCatalogoId));
+    for(const itemId of [...new Set(dados.itens.map(linha=>linha.itemCatalogoId))].sort())await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=${itemId} FOR UPDATE`;
     if (dados.fornecedorId) {
       const f = await tx.fornecedor.findFirst({ where: { id: dados.fornecedorId, organizacaoId, ativo: true } });
       if (!f) throw new Error("FORNECEDOR_NAO_ENCONTRADO");
@@ -167,13 +170,19 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
 
 export async function cancelarEntrada({ empresaId, usuarioId, id, motivo }) {
   return prisma.$transaction(async (tx) => {
-    const entrada = await tx.entradaEstoque.findFirst({
+    await tx.$queryRaw`SELECT "id" FROM "entradas_estoque" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
+    let entrada = await tx.entradaEstoque.findFirst({
       where: { id, empresaId, status: "CONCLUIDA" },
       include: { itens: { include: { produto: { include: { estoque: true, item: true } }, lote: true } } },
     });
     if (!entrada) throw new Error("ENTRADA_NAO_ENCONTRADA");
 
-    const produtoIds = [...new Set(entrada.itens.map((item) => item.produtoId))];
+    const produtoIds = [...new Set(entrada.itens.map((item) => item.produtoId))].sort();
+    for(const pid of produtoIds){
+      await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "id"=${pid} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${pid} FOR UPDATE`;
+    }
+    entrada=await tx.entradaEstoque.findUniqueOrThrow({where:{id},include:{itens:{include:{produto:{include:{estoque:true,item:true}},lote:true}}}});
     const posterior = await tx.movimentacaoEstoque.findFirst({
       where: {
         empresaId,

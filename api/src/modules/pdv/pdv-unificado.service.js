@@ -3,6 +3,7 @@
  */
 import {z} from "zod";
 import {createHash} from "node:crypto";
+import {saleableCatalog,supplyCommandStates,operationalOrigin} from "./pdv-insumos.service.js";
 import prisma from "../../config/prisma.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 const itemSchema=z.object({empresaId:z.string().min(1),itemCatalogoId:z.string().min(1),petId:z.string().nullable().optional(),quantidade:z.number().positive().max(10000)}).strict();
@@ -18,7 +19,7 @@ async function empresasAutorizadas({organizacaoId,usuarioId},db=prisma){
 }
 export async function buscarCatalogo({organizacaoId,usuarioId,empresaId,busca=""}){
  const companies=await empresasAutorizadas({organizacaoId,usuarioId,empresaId});
- const items=await prisma.itemCatalogo.findMany({where:{empresaId:{in:companies.map(c=>c.id)},ativo:true,empresa:{organizacaoId,ativo:true},...(busca?{OR:[{nome:{contains:busca,mode:"insensitive"}},{codigoInterno:{contains:busca,mode:"insensitive"}},{codigoBarras:{contains:busca,mode:"insensitive"}}]}:{})},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,codigoInterno:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}},take:100,orderBy:[{nome:"asc"}]});
+ const items=await prisma.itemCatalogo.findMany({where:{empresaId:{in:companies.map(c=>c.id)},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog,...(busca?{OR:[{nome:{contains:busca,mode:"insensitive"}},{codigoInterno:{contains:busca,mode:"insensitive"}},{codigoBarras:{contains:busca,mode:"insensitive"}}]}:{})},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,codigoInterno:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true,_count:{select:{insumos:true}}}}},take:100,orderBy:[{nome:"asc"}]});
  const byCompany=new Map(companies.map(c=>[c.id,c]));
  return items.map(({produto,...x})=>({...x,unidade:produto?.unidade||null,precoVenda:Number(x.precoVenda),empresa:byCompany.get(x.empresaId)}));
 }
@@ -29,7 +30,7 @@ export async function simularComanda({organizacaoId,usuarioId,empresaId,clienteI
  const allowed=new Map(companies.map(c=>[c.id,c]));
  if(itens.some(x=>!allowed.has(x.empresaId)))throw Error("EMPRESA_SEM_ACESSO");
  const ids=[...new Set(itens.map(x=>x.itemCatalogoId))];
- const found=await db.itemCatalogo.findMany({where:{id:{in:ids},empresaId:{in:[...allowed.keys()]},ativo:true,empresa:{organizacaoId,ativo:true}},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}});
+ const found=await db.itemCatalogo.findMany({where:{id:{in:ids},empresaId:{in:[...allowed.keys()]},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}});
  const map=new Map(found.map(i=>[i.id,i]));
  const petIds=[...new Set(itens.map(i=>i.petId).filter(Boolean))];
  const pets=petIds.length?await db.pet.findMany({where:{id:{in:petIds},clienteId,ativo:true,cliente:{organizacaoId}},select:{id:true}}):[];
@@ -66,6 +67,7 @@ export async function salvarRascunho(args,{id=null,versao=null}={}){
   const previa=await simularComanda(args,tx);
   let comanda;
   if(id){
+   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} AND "organizacaoId"=${args.organizacaoId} FOR UPDATE`;
    const atual=await tx.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId:args.organizacaoId},include:{itens:true,vendas:{select:{id:true}}}});
    if(!atual)throw Error("RASCUNHO_NAO_ENCONTRADO");
    if(atual.status!=="ABERTA"||atual.vendas?.length)throw Error("RASCUNHO_BLOQUEADO");
@@ -78,6 +80,7 @@ export async function salvarRascunho(args,{id=null,versao=null}={}){
    if(empresaIds.some(e=>!acessiveis.some(a=>a.id===e)))throw Error("EMPRESA_SEM_ACESSO");
    const updated=await tx.comanda.updateMany({where:{id,rascunhoUnificado:true,status:"ABERTA",versaoRascunho:versao},data:{versaoRascunho:{increment:1},clienteId:args.clienteId||null}});
    if(updated.count!==1)throw Error("RASCUNHO_DESATUALIZADO");
+   if(atual.itens.some(i=>operationalOrigin(i.origemTipo))||await tx.execucaoServico.count({where:{comandaItemId:{in:atual.itens.map(i=>i.id)}}}))throw Error("RASCUNHO_VINCULADO_EXECUCAO");
    // Replaced lines are only draft lines. No comanda has been invoiced.
    await tx.comandaItem.deleteMany({where:{comandaId:id,status:"ATIVO"}});
    comanda=await tx.comanda.findUnique({where:{id}});
@@ -95,10 +98,13 @@ export async function salvarRascunho(args,{id=null,versao=null}={}){
 export async function listarRascunhos({organizacaoId,usuarioId,empresaId,somenteConcluidas=false}){
  const acessiveis=await empresasAutorizadas({organizacaoId,usuarioId,empresaId});
  const allowed=new Map(acessiveis.map(a=>[a.id,a]));
- const list=await prisma.comanda.findMany({where:{rascunhoUnificado:true,status:somenteConcluidas?"FECHADA":"ABERTA",organizacaoId},select:{id:true,numero:true,status:true,versaoRascunho:true,createdAt:true,cliente:{select:{id:true,nome:true}},itens:{where:{status:{not:"CANCELADO"}},select:{id:true,empresaId:true,itemCatalogoId:true,petId:true,quantidade:true,descricao:true,valorUnitario:true,valorTotal:true,status:true,itemCatalogo:{select:{tipo:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}}}}},orderBy:{createdAt:"desc"},take:100});
+ const list=await prisma.comanda.findMany({where:{rascunhoUnificado:true,status:somenteConcluidas?"FECHADA":"ABERTA",organizacaoId},select:{id:true,numero:true,status:true,versaoRascunho:true,createdAt:true,cliente:{select:{id:true,nome:true}},itens:{where:{status:{not:"CANCELADO"}},select:{id:true,empresaId:true,itemCatalogoId:true,petId:true,quantidade:true,descricao:true,valorUnitario:true,valorTotal:true,status:true,origemTipo:true,itemCatalogo:{select:{tipo:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}}}}},orderBy:{createdAt:"desc"},take:100});
  // A linha salva é a fonte da retomada; buscas de catálogo podem estar filtradas,
  // ter sido renomeadas ou não devolver um item desativado. Pre-close revalida tudo.
- return list.filter(x=>x.itens.length&&x.itens.every(i=>allowed.has(i.empresaId))).slice(0,50).map(x=>({...x,itens:x.itens.map(({itemCatalogo,...i})=>({...i,quantidade:Number(i.quantidade),valorUnitario:Number(i.valorUnitario),valorTotal:Number(i.valorTotal),empresaNome:allowed.get(i.empresaId).nomeFantasia,tipo:itemCatalogo?.tipo,unidade:itemCatalogo?.produto?.unidade||null,exigePet:Boolean(itemCatalogo?.servico?.exigePet)}))}));
+ const visible=list.filter(x=>x.itens.length&&x.itens.every(i=>allowed.has(i.empresaId))).slice(0,50);
+ const states=await supplyCommandStates(prisma,visible.flatMap(x=>x.itens));
+ const byId=new Map(states.map(i=>[i.id,i.insumos]));
+ return visible.map(x=>({...x,itens:x.itens.map(({itemCatalogo,...i})=>({...i,insumos:byId.get(i.id),quantidade:Number(i.quantidade),valorUnitario:Number(i.valorUnitario),valorTotal:Number(i.valorTotal),empresaNome:allowed.get(i.empresaId).nomeFantasia,tipo:itemCatalogo?.tipo,unidade:itemCatalogo?.produto?.unidade||null,exigePet:Boolean(itemCatalogo?.servico?.exigePet)}))}));
 }
 
 /** Histórico pós-estorno somente de leitura, disponível mesmo com checkout OFF.
@@ -132,7 +138,7 @@ export async function listarEstornosUnificados({organizacaoId,usuarioId,empresaI
  */
 export async function conferirPreFechamento({organizacaoId,usuarioId,empresaId,id,versao},db=prisma){
  const draft=await db.comanda.findFirst({where:{id,rascunhoUnificado:true,organizacaoId},
-  include:{cliente:{select:{id:true,nome:true,ativo:true}},itens:{where:{status:"ATIVO"},include:{itemCatalogo:{select:{id:true,ativo:true,precoVenda:true,empresaId:true,servico:{select:{exigePet:true}}}},pet:{select:{id:true,clienteId:true,ativo:true}}}},vendas:{select:{id:true}}}});
+  include:{cliente:{select:{id:true,nome:true,ativo:true}},itens:{where:{status:"ATIVO"},include:{itemCatalogo:{select:{id:true,tipo:true,ativo:true,precoVenda:true,empresaId:true,servico:{select:{exigePet:true}}}},pet:{select:{id:true,clienteId:true,ativo:true}}}},vendas:{select:{id:true}}}});
  if(!draft)throw Error("RASCUNHO_NAO_ENCONTRADO");
  if(draft.versaoRascunho!==versao)throw Error("RASCUNHO_DESATUALIZADO");
  if(draft.status!=="ABERTA"||draft.vendas.length||(draft.cliente&&!draft.cliente.ativo)||!draft.itens.length)throw Error("RASCUNHO_BLOQUEADO");
@@ -140,8 +146,11 @@ export async function conferirPreFechamento({organizacaoId,usuarioId,empresaId,i
  const allowed=new Map(acessiveis.map(e=>[e.id,e]));
  if(draft.itens.some(i=>!allowed.has(i.empresaId)))throw Error("EMPRESA_SEM_ACESSO");
  const issues=[],totals=new Map();
- for(const line of draft.itens){
-  const cat=line.itemCatalogo;
+ for(const line of await supplyCommandStates(db,draft.itens)){
+  const cat=line.itemCatalogo,supply=line.insumos;
+  if(supply.somenteInsumo)issues.push({itemId:line.id,codigo:"PRODUTO_SOMENTE_INSUMO"});
+  if(supply.aplicacaoClinica&&!supply.executado)issues.push({itemId:line.id,codigo:"APLICACAO_SERVICO_EXIGE_CONSULTORIO"});
+  if(supply.configurados&&!supply.executado&&!supply.origemOperacional)issues.push({itemId:line.id,codigo:"EXECUCAO_SERVICO_OBRIGATORIA"});
   if(!cat?.ativo||cat.empresaId!==line.empresaId)issues.push({itemId:line.id,codigo:"ITEM_INDISPONIVEL"});
   if(line.petId&&(!line.pet?.ativo||line.pet.clienteId!==draft.clienteId))issues.push({itemId:line.id,codigo:"PET_INVALIDO"});
   if(cat?.tipo==="SERVICO"&&!draft.clienteId)issues.push({itemId:line.id,codigo:"CLIENTE_OBRIGATORIO"});

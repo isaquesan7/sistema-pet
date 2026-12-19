@@ -1,4 +1,5 @@
 import {agendaOverlap,agendaRange,validWeeklyWindows,serviceAgendaKind} from "./agenda-clinica-contract.js";
+import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
 import prisma from "../../config/prisma.js";
 import {matchesApplicationCategory,applicationHash,brazilDay,validateAppliedDates} from "./clinical-application.contract.js";
 import {matchesClinicalService,clinicalLaunchHash,assertClinicalLaunch} from "./clinical-service.contract.js";
@@ -78,6 +79,7 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
   const comanda = lancarComanda ? await garantirComanda(tx, atendimento, { organizacaoId, usuarioId }) : null;
   const item = await validarItem(tx, { empresaId, organizacaoId, itemCatalogoId });
   const qtd = validarQuantidadeClinica(item, quantidade);
+  if(item?.servico&&await tx.servicoInsumo.count({where:{servicoId:item.servico.id,aplicacaoClinica:true}}))throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
   if(categoriaClinica)assertClinicalLaunch(item,categoriaClinica,organizacaoId,qtd,precoEsperado);
 
   const procedimento = await tx.procedimentoClinico.create({
@@ -362,9 +364,13 @@ export async function iniciarAtendimento({ empresaId, organizacaoId, usuarioId, 
       const existente=await tx.procedimentoClinico.findFirst({where:{atendimentoId:id,itemCatalogoId:atendimento.itemAgendadoId},select:{id:true}});
       const agendado=existente?await tx.itemCatalogo.findFirst({where:{id:atendimento.itemAgendadoId,empresaId},include:{categoria:true}}):await validarItem(tx,{empresaId,organizacaoId,itemCatalogoId:atendimento.itemAgendadoId});
       if(!existente&&agendado.tipo!=="SERVICO")throw Error("ITEM_DEVE_SER_SERVICO");
-      const proc=existente||await criarProcedimentoNoTx(tx,{atendimento,empresaId,organizacaoId,usuarioId,itemCatalogoId:atendimento.itemAgendadoId,quantidade:1,observacoes:"Serviço agendado",lancarComanda:true});
-      if(matchesClinicalService(agendado,"EXAME",organizacaoId)&&!await tx.exameClinico.findFirst({where:{procedimentoId:proc.id},select:{id:true}})){
-        await tx.exameClinico.create({data:{atendimentoId:id,itemCatalogoId:agendado.id,procedimentoId:proc.id,nome:agendado.nome,observacoes:"Exame agendado"}});
+      // Applied products are charged only by the actual application event.
+      const primary=await tx.servicoInsumo.findFirst({where:{aplicacaoClinica:true,servico:{itemId:agendado.id}},select:{id:true}});
+      if(!primary){
+        const proc=existente||await criarProcedimentoNoTx(tx,{atendimento,empresaId,organizacaoId,usuarioId,itemCatalogoId:atendimento.itemAgendadoId,quantidade:1,observacoes:"Serviço agendado",lancarComanda:true});
+        if(matchesClinicalService(agendado,"EXAME",organizacaoId)&&!await tx.exameClinico.findFirst({where:{procedimentoId:proc.id},select:{id:true}})){
+          await tx.exameClinico.create({data:{atendimentoId:id,itemCatalogoId:agendado.id,procedimentoId:proc.id,nome:agendado.nome,observacoes:"Exame agendado"}});
+        }
       }
     }
     return tx.atendimentoClinico.update({
@@ -383,6 +389,13 @@ export async function finalizarAtendimento({ empresaId, organizacaoId, usuarioId
     if (atendimento.status !== "EM_ATENDIMENTO") throw Error("ATENDIMENTO_NAO_INICIADO");
     // Salvar as alterações da ficha e encerrá-la na MESMA transação.
     await atualizarProntuarioNoTx(tx,atendimento,dados);
+    // Encerrar o atendimento confirma as consultas e procedimentos executados.
+    // Exames têm seu próprio evento de coleta/resultado; aplicações já baixaram.
+    const procedimentos=await tx.procedimentoClinico.findMany({where:{atendimentoId:id,exameVinculado:null,itemCatalogo:{tipo:"SERVICO",servico:{insumos:{some:{}}}}},include:{comandaItem:true}});
+    for(const proc of procedimentos){
+      await executarServicoComInsumos(tx,{empresaId,usuarioId,itemCatalogoId:proc.itemCatalogoId,quantidade:Number(proc.quantidade),origemTipo:"PROCEDIMENTO_CLINICO",origemId:proc.id,comandaItemId:proc.comandaItemId,valorPrevisto:proc.comandaItem?Number(proc.comandaItem.valorTotal):0});
+    }
+
     return tx.atendimentoClinico.update({
       where: { id },
       data: { status: "FINALIZADO", veterinarioId: atendimento.veterinarioId || usuarioId, iniciadoEm: atendimento.iniciadoEm || new Date(), finalizadoEm: new Date() },
@@ -594,7 +607,7 @@ async function applicationProduct(tx,ctx,id,kind) {
 export async function contextoAplicacoes(ctx,kind) {
  const a=await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
  const[items,links,plans]=await Promise.all([
-  prisma.itemCatalogo.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},ativo:true,tipo:"PRODUTO",categoria:{organizacaoId:ctx.organizacaoId,ativo:true,tipo:"PRODUTO"}},select:{id:true,nome:true,codigoInterno:true,categoria:{select:{id:true,nome:true,tipo:true,ativo:true}},produto:{select:{unidade:true,marca:true,controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{select:{quantidade:true}},lotes:{select:{id:true,numeroLote:true,dataValidade:true,quantidadeAtual:true},orderBy:[{dataValidade:"asc"},{createdAt:"asc"}]}}}},orderBy:{nome:"asc"}}),
+  prisma.itemCatalogo.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},ativo:true,tipo:"PRODUTO",categoria:{organizacaoId:ctx.organizacaoId,ativo:true,tipo:"PRODUTO"}},select:{id:true,nome:true,codigoInterno:true,categoria:{select:{id:true,nome:true,tipo:true,ativo:true}},produto:{select:{unidade:true,marca:true,somenteInsumo:true,insumosServico:{where:{aplicacaoClinica:true,servico:{item:{empresaId:ctx.empresaId,ativo:true}}},select:{quantidade:true,servico:{select:{item:{select:{id:true,nome:true,precoVenda:true}}}}}},controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{select:{quantidade:true}},lotes:{select:{id:true,numeroLote:true,dataValidade:true,quantidadeAtual:true},orderBy:[{dataValidade:"asc"},{createdAt:"asc"}]}}}},orderBy:{nome:"asc"}}),
   prisma.usuarioEmpresa.findMany({where:responsibleWhere(ctx),select:{usuario:{select:{id:true,nome:true}}},orderBy:{usuario:{nome:"asc"}}}),
   prisma.agendamentoAplicacaoClinica.findMany({where:{tipo:kind,atendimento:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},petId:a.petId}},select:{id:true,tipo:true,nomeProduto:true,responsavelNome:true,confirmadaEm:true,atendimento:{select:{id:true,status:true,agendadoPara:true}}},orderBy:{createdAt:"desc"},take:50})
  ]);
@@ -635,6 +648,10 @@ async function registrarAplicacao(ctx,dados,kind) {
   if(dados.confirmarAgendamento&&(!plan||plan.confirmadaEm||plan.tipo!==kind||plan.itemCatalogoId!==dados.itemCatalogoId||a.status!=="EM_ATENDIMENTO"))throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
   if(plan&&!plan.confirmadaEm&&plan.tipo===kind&&plan.itemCatalogoId===dados.itemCatalogoId&&!dados.confirmarAgendamento)throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
   const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,kind),produto=item.produto;
+ const linked=await tx.servicoInsumo.findFirst({where:{produtoId:produto.id,aplicacaoClinica:true},include:{servico:{include:{item:true}}}});
+ if(produto.somenteInsumo&&!linked)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+ if(linked&&(!linked.servico.item.ativo||linked.servico.item.empresaId!==ctx.empresaId))throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+ if(linked&&!dados.consumirEstoque)throw Error("INSUMO_APLICACAO_CONSUMO_OBRIGATORIO");
   const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
   const {at,validity,next}=validateAppliedDates(dados);
   const qtd=validarQuantidadeClinica(item,dados.quantidadeEstoque);
@@ -655,7 +672,16 @@ async function registrarAplicacao(ctx,dados,kind) {
    ...(kind==="VACINA"?{nomeVacina:item.nome,fabricante:dados.fabricante||produto.marca||null,via:dados.via||null,local:dados.local||null}:{produto:item.nome,principioAtivo:dados.principioAtivo||null}),
    numeroLote:lotNumber,dataValidade:expiration,dose:dados.dose||null,aplicadaEm:at,proximaDose:next,observacoes:dados.observacoes||null
   }});
-  if(dados.consumirEstoque)await consumirEstoqueClinico(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,item,loteProdutoId:chosen?.id,quantidade:qtd,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id});
+  if(linked){
+   const service=linked.servico.item;
+   const comanda=await garantirComanda(tx,a,ctx);
+   const charge=await tx.comandaItem.create({data:{comandaId:comanda.id,empresaId:ctx.empresaId,itemCatalogoId:service.id,petId:a.petId,descricao:service.nome,quantidade:1,valorUnitario:service.precoVenda,desconto:0,valorTotal:service.precoVenda,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id}});
+   const execution=await executarServicoComInsumos(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,itemCatalogoId:service.id,quantidade:1,origemTipo:charge.origemTipo,origemId:row.id,comandaItemId:charge.id,valorPrevisto:Number(charge.valorTotal),aplicacao:{produtoId:produto.id,loteId:chosen?.id,quantidade:qtd}});
+   if(!execution)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+   const log={...row.registroAplicacao,comandaItemId:charge.id,execucaoServicoId:execution.id,servico:{id:service.id,nome:service.nome,valor:Number(charge.valorTotal)}};
+   row.registroAplicacao=log;
+   await model.update({where:{id:row.id},data:{registroAplicacao:log}});
+  }else if(dados.consumirEstoque)await consumirEstoqueClinico(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,item,loteProdutoId:chosen?.id,quantidade:qtd,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id});
   if(dados.confirmarAgendamento)await tx.agendamentoAplicacaoClinica.update({where:{id:plan.id},data:{confirmadaEm:new Date(),aplicacaoId:row.id}});
   return row;
  },{maxWait:10000,timeout:30000});
@@ -666,7 +692,7 @@ export const aplicarVermifugo=ctx=>registrarAplicacao(ctx,ctx.dados,"VERMIFUGO")
 export async function contextoServicosClinicos(ctx,kind) {
   await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
   const items=await prisma.itemCatalogo.findMany({
-    where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"SERVICO",ativo:true,categoria:{organizacaoId:ctx.organizacaoId,tipo:"SERVICO",ativo:true}},
+    where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"SERVICO",ativo:true,servico:{insumos:{none:{aplicacaoClinica:true}}},categoria:{organizacaoId:ctx.organizacaoId,tipo:"SERVICO",ativo:true}},
     select:{id:true,nome:true,tipo:true,ativo:true,codigoInterno:true,precoVenda:true,categoria:{select:{organizacaoId:true,tipo:true,ativo:true,nome:true}}},
     orderBy:[{nome:"asc"},{id:"asc"}]
   });
@@ -703,12 +729,16 @@ async function lancarServicoClinico(ctx,kind) {
 }
 export const solicitarExame=ctx=>lancarServicoClinico(ctx,"EXAME");
 
-export async function atualizarExame({ empresaId, organizacaoId, atendimentoId, exameId, dados }) {
+export async function atualizarExame({ empresaId, organizacaoId, usuarioId, atendimentoId, exameId, dados }) {
   return prisma.$transaction(async (tx) => {
     exigirAtendimentoNaoCancelado(await validarAtendimento(tx, { id: atendimentoId, empresaId, organizacaoId, lock:true }));
-    const exame = await tx.exameClinico.findFirst({ where: { id: exameId, atendimentoId } });
+    const exame = await tx.exameClinico.findFirst({ where: { id: exameId, atendimentoId },include:{procedimento:{include:{comandaItem:true}}} });
     if (!exame) throw new Error("EXAME_NAO_ENCONTRADO");
     const update = { ...dados };
+    if(["COLETADO","EM_PROCESSAMENTO","RESULTADO_DISPONIVEL"].includes(dados.status)&&exame.procedimento&&await tx.servicoInsumo.count({where:{servico:{itemId:exame.itemCatalogoId}}})){
+      const proc=exame.procedimento;
+      await executarServicoComInsumos(tx,{empresaId,usuarioId,itemCatalogoId:exame.itemCatalogoId,quantidade:Number(proc.quantidade),origemTipo:"EXAME_CLINICO",origemId:exame.id,comandaItemId:proc.comandaItemId,valorPrevisto:proc.comandaItem?Number(proc.comandaItem.valorTotal):0});
+    }
     if (dados.status === "COLETADO" && !exame.coletadoEm) update.coletadoEm = new Date();
     if (dados.status === "RESULTADO_DISPONIVEL" && !exame.resultadoEm) update.resultadoEm = new Date();
     return tx.exameClinico.update({ where: { id: exameId }, data: update, include: { itemCatalogo: true } });

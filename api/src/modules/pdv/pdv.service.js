@@ -1,3 +1,5 @@
+import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
+import {saleableCatalog,supplyCommandStates,requireCommandSupplyReadiness,operationalOrigin} from "./pdv-insumos.service.js";
 import prisma from "../../config/prisma.js";
 import {lockPacote} from "../pacotes/pacote-lock.js";
 import { criarRecebivelFiadoNoTx } from "../financeiro/financeiro.service.js";
@@ -53,7 +55,7 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
       ativo: true,
       empresa: { organizacaoId },
     },
-    include: { produto: { include: { estoque: true } }, servico: true },
+    include: { produto: { include: { estoque: true } }, servico: {include:{insumos:{select:{aplicacaoClinica:true}}}} },
   });
 
   if (catalogo.length !== ids.length) throw new Error("ITEM_NAO_ENCONTRADO");
@@ -62,6 +64,8 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
   const preparados = [];
   for (const entrada of itens) {
     const item = byId.get(entrada.itemCatalogoId);
+    if(item.produto?.somenteInsumo)throw Error("PRODUTO_SOMENTE_INSUMO");
+    if(item.servico?.insumos?.some(i=>i.aplicacaoClinica))throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
     const quantidade = number(entrada.quantidade);
     const desconto = roundMoney(number(entrada.desconto));
     if (quantidade <= 0 || desconto < 0) throw new Error("VALORES_INVALIDOS");
@@ -83,6 +87,7 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
       desconto,
       valorUnitario: roundMoney(item.precoVenda),
       valorTotal: roundMoney(bruto - desconto),
+      execucaoConfirmada: entrada.execucaoConfirmada===true,
     });
   }
 
@@ -120,6 +125,11 @@ function validarTotais({ itens, desconto, acrescimo, pagamentos }) {
 }
 
 async function baixarEstoque(tx, { empresaId, usuarioId, vendaId, itens }) {
+  const ids=[...new Set(itens.filter(l=>l.item.produto?.controlaEstoque).map(l=>l.item.produto.id))].sort();
+  for(const id of ids){
+    await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${id} ORDER BY "id" FOR UPDATE`;
+  }
   for (const linha of itens) {
     const produto = linha.item.produto;
     if (!produto?.controlaEstoque) continue;
@@ -230,6 +240,10 @@ async function restaurarEstoque(tx, { venda, usuarioId }) {
     orderBy: { createdAt: "asc" },
   });
 
+  for(const id of [...new Set(movimentos.map(m=>m.produtoId))].sort()){
+    await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${id} ORDER BY "id" FOR UPDATE`;
+  }
   for (const movimento of movimentos) {
     const quantidade = number(movimento.quantidade);
     const saldo = await tx.estoqueSaldo.findUnique({ where: { produtoId: movimento.produtoId } });
@@ -312,7 +326,7 @@ async function criarVendaNoTx(tx, {
   });
 
   for (const linha of itens) {
-    await tx.vendaItem.create({
+    const vendaItem=await tx.vendaItem.create({
       data: {
         vendaId: venda.id,
         itemCatalogoId: linha.item.id,
@@ -325,6 +339,10 @@ async function criarVendaNoTx(tx, {
         valorTotal: linha.valorTotal,
       },
     });
+    if(!comandaId&&linha.item.servico?.insumos?.length){
+      if(!linha.execucaoConfirmada)throw Error("EXECUCAO_SERVICO_OBRIGATORIA");
+      await executarServicoComInsumos(tx,{empresaId,usuarioId,itemCatalogoId:linha.item.id,quantidade:linha.quantidade,origemTipo:"PDV_VENDA_ITEM",origemId:vendaItem.id,vendaItemId:vendaItem.id,valorPrevisto:linha.valorTotal});
+    }
   }
 
   for (const pagamento of pagamentos) {
@@ -499,6 +517,7 @@ export async function listarItensPdv({ empresaId, organizacaoId, busca }) {
       empresaId,
       ativo: true,
       empresa: { organizacaoId },
+      ...saleableCatalog,
       ...(busca ? {
         OR: [
           { nome: { contains: busca, mode: "insensitive" } },
@@ -512,7 +531,7 @@ export async function listarItensPdv({ empresaId, organizacaoId, busca }) {
     include: {
       categoria: { select: { id: true, nome: true } },
       produto: { include: { estoque: true } },
-      servico: true,
+      servico: {include:{_count:{select:{insumos:true}}}},
     },
   });
 }
@@ -836,6 +855,7 @@ export async function buscarComandaCentral({ organizacaoId, usuarioId, id }) {
     },
   });
   if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+  comanda.itens=await supplyCommandStates(prisma,comanda.itens);
   return comanda;
 }
 
@@ -912,6 +932,7 @@ export async function buscarComanda({ organizacaoId, empresaId, id }) {
     },
   });
   if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+  comanda.itens=await supplyCommandStates(prisma,comanda.itens);
   return comanda;
 }
 
@@ -998,8 +1019,23 @@ export async function cancelarItemComanda({ empresaId, organizacaoId, usuarioId,
     const origem = await tx.comanda.findUnique({where:{id:comandaId},select:{rascunhoUnificado:true,status:true}});
     if (origem?.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
     if (!origem||["FECHADA","CANCELADA"].includes(origem.status))throw Error("COMANDA_FECHADA");
+    if(await tx.execucaoServico.findUnique({where:{comandaItemId:item.id},select:{id:true}}))throw Error("EXECUCAO_SERVICO_JA_REGISTRADA");
     return tx.comandaItem.update({ where: { id: item.id }, data: { status: "CANCELADO" } });
   });
+}
+
+export async function confirmarExecucaoComanda({empresaId,organizacaoId,usuarioId,pdvUnificadoHabilitado=false,comandaId,itemId}){
+ return prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+   const linha=await tx.comandaItem.findFirst({where:{id:itemId,comandaId,status:"ATIVO",comanda:{organizacaoId,status:"ABERTA"}},include:{itemCatalogo:{select:{tipo:true,empresaId:true}}}});
+   if(!linha||linha.itemCatalogo?.tipo!=="SERVICO"||linha.itemCatalogo.empresaId!==linha.empresaId)throw Error("ITEM_COMANDA_NAO_ENCONTRADO");
+   const allowed=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
+   if(!allowed.includes(linha.empresaId)||linha.empresaId!==empresaId&&!pdvUnificadoHabilitado)throw Error("EMPRESA_SEM_ACESSO");
+   if(operationalOrigin(linha.origemTipo))throw Error("EXECUCAO_SERVICO_ORIGEM_OPERACIONAL");
+   const result=await executarServicoComInsumos(tx,{empresaId:linha.empresaId,usuarioId,itemCatalogoId:linha.itemCatalogoId,quantidade:Number(linha.quantidade),origemTipo:"PDV_COMANDA_ITEM",origemId:linha.id,comandaItemId:linha.id,valorPrevisto:Number(linha.valorTotal)});
+   if(!result)throw Error("EXECUCAO_SERVICO_SEM_INSUMOS");
+   return {id:result.id,executadoEm:result.executadoEm};
+ },{maxWait:10000,timeout:30000});
 }
 
 export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId, comandaId, dados }) {
@@ -1040,6 +1076,7 @@ export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId
     }
     if (!comanda.itens.length) throw new Error("COMANDA_SEM_ITENS_EMPRESA");
 
+    await requireCommandSupplyReadiness(tx,comanda.itens);
     // Valide também linhas antigas antes da conversão transacional em venda.
     for (const line of comanda.itens) {
       const qtd=number(line.quantidade);

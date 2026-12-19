@@ -12,11 +12,11 @@ test("Product and service payloads keep their original operational fields and im
  const product=normalizeItem({tipo:"PRODUTO",nome:"Ração",categoriaId:"cat",precoVenda:15,custoReferencia:10,produto:{unidade:"QUILOGRAMA",marca:"Marca",estoqueMinimo:1.25,controlaEstoque:false,controlaLote:true,controlaValidade:true},ativo:false});
  const pp=catalogPayload(product,true);
  assert.ok(!Object.hasOwn(pp,"tipo")&&!Object.hasOwn(pp,"servico")&&!Object.hasOwn(pp,"markupPercentual"));
- assert.deepEqual(pp.produto,{unidade:"QUILOGRAMA",marca:"Marca",estoqueMinimo:1.25,controlaEstoque:false,controlaLote:true,controlaValidade:true});assert.equal(pp.ativo,false);
+ assert.deepEqual(pp.produto,{unidade:"QUILOGRAMA",marca:"Marca",estoqueMinimo:1.25,somenteInsumo:false,controlaEstoque:false,controlaLote:true,controlaValidade:true});assert.equal(pp.ativo,false);
  const service=normalizeItem({tipo:"SERVICO",nome:"Banho",servico:{duracaoMinutos:45,geraComissao:true,percentualComissao:12.5,permiteAgendamento:false,exigePet:true,exigeProfissional:true}});
  const sp=catalogPayload(service);
  assert.equal(sp.tipo,"SERVICO");assert.ok(!Object.hasOwn(sp,"produto"));
- assert.deepEqual(sp.servico,{duracaoMinutos:45,geraComissao:true,percentualComissao:12.5,permiteAgendamento:false,exigePet:true,exigeProfissional:true});
+ assert.deepEqual(sp.servico,{insumos:[],duracaoMinutos:45,geraComissao:true,percentualComissao:12.5,permiteAgendamento:false,exigePet:true,exigeProfissional:true});
  service.servico.geraComissao=false;assert.equal(catalogPayload(service).servico.percentualComissao,null);
 });
 test("Summary excludes unknown margins instead of coercing null to zero",()=>{

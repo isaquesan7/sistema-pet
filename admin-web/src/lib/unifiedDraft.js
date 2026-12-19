@@ -99,6 +99,9 @@ export function removeUnifiedLine(lines,lineKey){
 }
 
 export const unifiedPrecloseMessages={
+ EXECUCAO_SERVICO_OBRIGATORIA:"Confirme a execução e a baixa dos insumos antes de receber",
+ PRODUTO_SOMENTE_INSUMO:"Produto de uso interno, não disponível para venda separada",
+ APLICACAO_SERVICO_EXIGE_CONSULTORIO:"Registre a aplicação na área clínica",
  ITEM_INDISPONIVEL:"Item indisponível ou removido do catálogo da empresa",
  PET_INVALIDO:"Pet inativo ou não vinculado a este tutor",
  PET_OBRIGATORIO:"Serviço exige a seleção de um pet",

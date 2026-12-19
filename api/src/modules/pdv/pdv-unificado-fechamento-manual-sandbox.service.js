@@ -6,6 +6,7 @@
  * Uma comanda pode conter CNPJs diferentes, mas cada Venda, Pagamento, caixa
  * e movimento de estoque pertence a UMA empresa. TUDO confirma ou TUDO volta.
  */
+import {requireCommandSupplyReadiness} from "./pdv-insumos.service.js";
 import prisma from "../../config/prisma.js";
 import {exigirBancoIsolado} from "./pdv-unificado-venda-sandbox.service.js";
 import {consultarReservaFechamento} from "./pdv-unificado.service.js";
@@ -197,6 +198,7 @@ export async function efetivarRecebimentosManuaisEmTransacao(tx,{
    reserva,snapshot:prep.snapshot,registro,operacoes,vendas
   });
   compararItens(comanda,prep.snapshot,vendas);
+  await requireCommandSupplyReadiness(tx,comanda.itens.filter(i=>i.status==="ATIVO"));
   // Locks ordered across all companies; no closed/foreign session can receive money.
   const sessoes=[...new Set(plano.operacoes.flatMap(o=>o.pagamentos.map(p=>p.sessaoCaixaId)))].sort();
   for(const caixaId of sessoes){
