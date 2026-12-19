@@ -1,0 +1,31 @@
+.pv-ca-root{display:grid;gap:18px;min-width:0}
+.pv-ca-panel{padding:20px;display:grid;gap:16px;min-width:0}
+.pv-ca-panel-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pv-ca-panel-heading>div{flex:1;min-width:150px}
+.pv-ca-panel-heading h2{font-size:17px;margin:0;color:#1e293b}
+.pv-ca-panel-heading p,.pv-ca-record p,.pv-ca-schedule p{font-size:13px;color:#64748b;margin:4px 0 0}
+.pv-ca-icon{display:grid;place-items:center;background:#eeebfc;color:#6154c5;border-radius:12px;width:44px;height:44px;flex:none}
+.pv-ca-icon.is-green{background:#e4f5ee;color:#087c61}
+.pv-ca-records{display:grid;gap:10px}
+.pv-ca-record,.pv-ca-schedule,.pv-ca-planned{display:flex;gap:12px;align-items:center;padding:14px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;min-width:0}
+.pv-ca-record{align-items:flex-start}
+.pv-ca-record>div,.pv-ca-schedule>div,.pv-ca-planned>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.pv-ca-record-head,.pv-ca-details{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pv-ca-details{margin-top:9px;color:#64748b;font-size:12px}
+.pv-ca-details b{color:#334155}
+.pv-ca-notes{white-space:pre-wrap}
+.pv-ca-planned{border-color:#d5defa;background:#f4f6ff;color:#474d9b}
+.pv-ca-planned small{display:block;margin-top:3px;color:#596780}
+.pv-ca-empty{min-height:150px}
+.pv-ca-fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:13px}
+.pv-ca-mode{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pv-ca-mode label{display:flex;align-items:center;gap:9px;padding:13px;border:1px solid #e2e8f0;border-radius:12px;cursor:pointer;color:#546278}
+.pv-ca-mode label.selected{border-color:#bdb4f1;background:#f5f2ff;color:#5750b5}
+.pv-ca-mode small,.pv-ca-stock-title small{display:block;font-size:11px;color:#64748b;margin-top:3px}
+.pv-ca-product-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.pv-ca-product-row>.form-field{flex:1;min-width:0}
+.pv-ca-add{min-height:42px}
+.pv-ca-stock{padding:14px;border:1px solid #d8e8e4;border-radius:13px;background:#f8fcfb;display:grid;gap:12px}
+.pv-ca-stock-title{display:flex;gap:10px;align-items:center;color:#087c61}
+.pv-ca-fieldset .form-control{width:100%;min-width:0}
+@media(max-width:600px){.pv-ca-panel{padding:13px}.pv-ca-mode{grid-template-columns:1fr}.pv-ca-fieldset .form-grid{grid-template-columns:1fr}.pv-ca-schedule,.pv-ca-planned{flex-wrap:wrap}.pv-ca-schedule>div,.pv-ca-planned>div{min-width:120px}.pv-ca-panel-heading>.primary-button{width:100%;justify-content:center}.pv-ca-product-row .secondary-button{flex-shrink:0}}

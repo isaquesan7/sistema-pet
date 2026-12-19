@@ -16,6 +16,9 @@ export async function painel(req, res, next) {
     const dados = await service.gerarPainel(params(req));
     return res.json({ success: true, dados });
   } catch (error) {
+    if (error.message === "RELATORIO_PERIODO_INVALIDO") return res.status(400).json({ success: false, message: "Informe um período válido, com data inicial anterior ou igual à final." });
+    if (error.message === "RELATORIO_SEM_EMPRESAS") return res.status(403).json({ success: false, message: "Não há empresas autorizadas para este relatório." });
+    if (error.message === "RELATORIO_EXPORTACAO_INDISPONIVEL") return res.status(503).json({ success: false, message: "A seção está indisponível. Atualize o relatório antes de exportar." });
     next(error);
   }
 }
@@ -31,6 +34,9 @@ export async function exportar(req, res, next) {
     if (error.message === "RELATORIO_EXPORTACAO_INVALIDO") {
       return res.status(400).json({ success: false, message: "Tipo de relatório inválido para exportação." });
     }
+    if (error.message === "RELATORIO_PERIODO_INVALIDO") return res.status(400).json({ success: false, message: "Informe um período válido, com data inicial anterior ou igual à final." });
+    if (error.message === "RELATORIO_SEM_EMPRESAS") return res.status(403).json({ success: false, message: "Não há empresas autorizadas para este relatório." });
+    if (error.message === "RELATORIO_EXPORTACAO_INDISPONIVEL") return res.status(503).json({ success: false, message: "A seção está indisponível. Atualize o relatório antes de exportar." });
     next(error);
   }
 }

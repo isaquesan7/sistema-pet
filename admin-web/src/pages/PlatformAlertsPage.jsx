@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /**
  * PointVet platform alerts. Read-only evidence; acknowledgement never resolves an incident.
  */
@@ -22,7 +23,7 @@ export default function PlatformAlertsPage(){
   <div className="panel__heading"><div><span>Operações da plataforma</span><h2><BellRing size={21} style={{verticalAlign:"middle",marginRight:8}}/>Central de Alertas</h2></div>
     <button className="ghost-button" onClick={()=>{q.refetch();history.refetch();notifications.refetch();}} disabled={q.isFetching}><RefreshCw size={16}/>Atualizar</button></div>
   <p>Alertas gerados apenas por incidentes registrados e evidências recebidas do worker. Reconhecer não resolve o problema. Ainda não há envio de notificações por e-mail, WhatsApp ou push.</p>
-  <div className="monitoring-filters"><label>Exibir <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Não reconhecidos</option><option value="acknowledged">Reconhecidos</option><option value="all">Todos os alertas atuais</option></select></label></div>
+  <div className="monitoring-filters"><label>Exibir <StyledSelect value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Não reconhecidos</option><option value="acknowledged">Reconhecidos</option><option value="all">Todos os alertas atuais</option></StyledSelect></label></div>
   {q.isLoading&&<p>Buscando alertas...</p>}
   {q.isError&&<div className="alert alert--error">{getApiErrorMessage(q.error)}</div>}
   {acknowledge.isError&&<div className="alert alert--error">{getApiErrorMessage(acknowledge.error)}</div>}
@@ -53,3 +54,4 @@ export default function PlatformAlertsPage(){
   {notifications.data?.dados?.length>0&&<div className="monitoring-scroll"><table className="monitoring-table"><thead><tr><th>Evento</th><th>Data</th><th>Situação</th></tr></thead><tbody>{notifications.data.dados.map(n=><tr key={n.id}><td>{n.title}</td><td>{date(n.createdAt)}</td><td>{n.state==="AWAITING_CHANNEL"?"Aguardando configuração de canal":n.state}</td></tr>)}</tbody></table></div>}
  </section></div>;
 }
+

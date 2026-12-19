@@ -17,10 +17,25 @@ function erro(error, res, next) {
     ITEM_NAO_ENCONTRADO: [404, "Produto/serviço não encontrado."],
     CODIGO_INTERNO_JA_EXISTE: [409, "Já existe um item com este código interno nesta empresa."],
     CODIGO_BARRAS_JA_EXISTE: [409, "Já existe um item com este código de barras nesta empresa."],
+    INSUMO_PRODUTO_INVALIDO: [400,"Selecione produtos ativos com controle de estoque do mesmo CNPJ."],
+    INSUMO_QUANTIDADE_INVALIDA: [400,"Quantidade incompatível com a unidade do insumo."],
+    INSUMO_DUPLICADO: [400,"Não repita produtos nem marque mais de uma aplicação principal."],
+    INSUMO_APLICACAO_INVALIDA: [400,"O produto principal deve ser uma vacina ou vermífugo; não combine aplicações distintas."],
+    INSUMO_APLICACAO_JA_VINCULADA: [409,"Este produto já possui um serviço de aplicação vinculado."],
+    INSUMO_ESTOQUE_OBRIGATORIO: [400,"Um produto de uso interno precisa controlar estoque."],
+    INSUMO_PRODUTO_EM_USO: [409,"Remova o produto das composições antes de alterar sua categoria, unidade, disponibilidade ou controle de estoque."],
     CUSTO_INVALIDO: [400, "Custo inválido."],
     PRECO_INVALIDO: [400, "Preço inválido."],
     PRECO_OU_MARKUP_OBRIGATORIO: [400, "Informe preço de venda ou markup."],
+    UNIDADE_ESTOQUE_EM_USO: [409, "Este produto possui saldo, movimentações ou histórico comercial. Para mudar a unidade, crie outro cadastro e transfira o estoque com conferência."],
+    UNIDADE_ESTOQUE_DESATUALIZADA: [409, "A unidade deste produto foi alterada por outro usuário. Recarregue o cadastro."],
   };
+  // The unique constraints also protect concurrent manual/generated codes.
+  if(error.code==="P2002"){
+    const target=String(error.meta?.target||"");
+    if(target.includes("codigoInterno"))return res.status(409).json({success:false,message:mapa.CODIGO_INTERNO_JA_EXISTE[1]});
+    if(target.includes("codigoBarras"))return res.status(409).json({success:false,message:mapa.CODIGO_BARRAS_JA_EXISTE[1]});
+  }
   const resposta = mapa[error.message];
   if (resposta) return res.status(resposta[0]).json({ success: false, message: resposta[1] });
   next(error);
@@ -78,6 +93,13 @@ export async function atualizarCategoria(req, res, next) {
   } catch (error) {
     erro(error, res, next);
   }
+}
+
+export async function listarMarcas(req,res,next){
+  try{
+    const dados=await service.listarMarcas({empresaId:req.empresa.id,organizacaoId:req.organizacao.id});
+    return res.json({success:true,dados});
+  }catch(error){next(error);}
 }
 
 export async function listarItens(req, res, next) {

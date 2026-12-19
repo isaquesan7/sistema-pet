@@ -3,6 +3,12 @@ import { z } from "zod";
 const positive = z.union([z.number(), z.string()]).transform(Number).refine((v) => Number.isFinite(v) && v > 0, "Valor deve ser maior que zero.");
 const nonNegative = z.union([z.number(), z.string()]).transform(Number).refine((v) => Number.isFinite(v) && v >= 0, "Valor inválido.");
 const textOptional = z.string().trim().optional().nullable();
+const dateOptional=z.string().refine(value=>{
+  if(value==="")return true;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(value+"T00:00:00.000Z");
+  return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value;
+},"Informe uma data válida (AAAA-MM-DD).").optional().nullable();
 
 export const fornecedorSchema = z.object({
   razaoSocial: textOptional,
@@ -32,8 +38,8 @@ export const entradaSchema = z.object({
     quantidade: positive,
     custoUnitario: nonNegative,
     numeroLote: textOptional,
-    dataFabricacao: z.string().optional().nullable(),
-    dataValidade: z.string().optional().nullable(),
+    dataFabricacao: dateOptional,
+    dataValidade: dateOptional,
   })).min(1),
 });
 

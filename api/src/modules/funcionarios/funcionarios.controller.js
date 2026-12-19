@@ -33,6 +33,8 @@ function erro(error, res, next) {
     USUARIO_INVALIDO: [400, "Usuário não pertence à organização."],
     EMPRESA_INVALIDA: [400, "Empresa inválida para esta organização."],
     FUNCIONARIO_NAO_ENCONTRADO: [404, "Funcionário não encontrado."],
+    MATRICULA_JA_CADASTRADA: [409, "Esta matrícula já está cadastrada na organização."],
+    MATRICULA_INDISPONIVEL: [503, "Não foi possível gerar uma matrícula. Tente novamente."],
     CPF_JA_CADASTRADO: [409, "CPF já cadastrado para outro funcionário."],
     REGISTRO_NAO_ENCONTRADO: [404, "Registro de ponto não encontrado."],
     TIPO_PONTO_INVALIDO: [409, "Esta batida não é válida para o estado atual do ponto."],

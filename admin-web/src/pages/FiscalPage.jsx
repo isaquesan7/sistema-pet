@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -235,8 +236,8 @@ export default function FiscalPage() {
       {tab === "CONFIG" && <section className="panel fiscal-config-panel">
         <div className="panel__heading"><div><span>CNPJ selecionado</span><h2>{config.empresa?.nomeFantasia || selectedCompany?.nomeFantasia}</h2><p>{config.empresa?.razaoSocial || ""} · {config.empresa?.cnpj || selectedCompany?.cnpj || "CNPJ não informado"}</p></div><Settings2 size={20}/></div>
         <div className="fiscal-config-form">
-          <FormField label="Regime tributário"><select className="form-control" value={configForm.regime} onChange={(e)=>setConfigForm({...configForm,regime:e.target.value})} disabled={!canManage}>{Object.entries(regimeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></FormField>
-          <FormField label="Ambiente"><select className="form-control" value={configForm.ambiente} onChange={(e)=>setConfigForm({...configForm,ambiente:e.target.value})} disabled={!canManage}><option value="HOMOLOGACAO">Homologação</option><option value="PRODUCAO">Produção</option></select></FormField>
+          <FormField label="Regime tributário"><StyledSelect className="form-control" value={configForm.regime} onChange={(e)=>setConfigForm({...configForm,regime:e.target.value})} disabled={!canManage}>{Object.entries(regimeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
+          <FormField label="Ambiente"><StyledSelect className="form-control" value={configForm.ambiente} onChange={(e)=>setConfigForm({...configForm,ambiente:e.target.value})} disabled={!canManage}><option value="HOMOLOGACAO">Homologação</option><option value="PRODUCAO">Produção</option></StyledSelect></FormField>
           <FormField label="Provedor fiscal"><input className="form-control" placeholder="Ex.: development" value={configForm.provedorFiscal} onChange={(e)=>setConfigForm({...configForm,provedorFiscal:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Referência da conta no provedor"><input className="form-control" value={configForm.provedorContaReferencia} onChange={(e)=>setConfigForm({...configForm,provedorContaReferencia:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Série NF-e"><input className="form-control" value={configForm.serieNfe} onChange={(e)=>setConfigForm({...configForm,serieNfe:e.target.value})} disabled={!canManage}/></FormField>
@@ -246,7 +247,7 @@ export default function FiscalPage() {
           <FormField label="Natureza da operação" className="fiscal-wide"><input className="form-control" placeholder="Ex.: Venda de mercadorias" value={configForm.naturezaOperacaoPadrao} onChange={(e)=>setConfigForm({...configForm,naturezaOperacaoPadrao:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Referência do certificado"><input className="form-control" placeholder="Alias / ID no provedor" value={configForm.certificadoReferencia} onChange={(e)=>setConfigForm({...configForm,certificadoReferencia:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Validade do certificado"><input className="form-control" type="date" value={configForm.certificadoValidoAte} onChange={(e)=>setConfigForm({...configForm,certificadoValidoAte:e.target.value})} disabled={!canManage}/></FormField>
-          <FormField label="Documento padrão"><select className="form-control" value={configForm.tipoDocumentoPadrao} onChange={(e)=>setConfigForm({...configForm,tipoDocumentoPadrao:e.target.value})} disabled={!canManage}><option value="">Manual</option>{Object.entries(docLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></FormField>
+          <FormField label="Documento padrão"><StyledSelect className="form-control" value={configForm.tipoDocumentoPadrao} onChange={(e)=>setConfigForm({...configForm,tipoDocumentoPadrao:e.target.value})} disabled={!canManage}><option value="">Manual</option>{Object.entries(docLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
           <label className="fiscal-auto"><input type="checkbox" checked={configForm.emissaoAutomaticaVenda} onChange={(e)=>setConfigForm({...configForm,emissaoAutomaticaVenda:e.target.checked})} disabled={!canManage}/><span><strong>Adicionar documento automaticamente à fila após a venda</strong><small>O PointVet prepara o rascunho. A transmissão oficial continua dependendo do provedor.</small></span></label>
         </div>
         {configForm.ambiente === "PRODUCAO" && <InlineNotice tone="warning">Antes de usar Produção, conecte e homologue o provedor fiscal escolhido. O simulador <b>development</b> é bloqueado em Produção.</InlineNotice>}
@@ -261,7 +262,7 @@ export default function FiscalPage() {
 
       <Modal open={Boolean(issueSale)} onClose={()=>setIssueSale(null)} title={issueSale ? `Venda #${issueSale.numero}` : "Novo documento"} subtitle="Selecione o documento e revise a validação antes de enviar." footer={<><button className="secondary-button" onClick={()=>setIssueSale(null)}>Cancelar</button><button className="primary-button" onClick={()=>issueMutation.mutate()} disabled={issueMutation.isPending || (validation && !validation.ok)}>{processNow ? "Criar e processar" : "Adicionar à fila"}</button></>}>
         <div className="modal-body form-stack">
-          <FormField label="Tipo de documento"><select className="form-control" value={issueType} onChange={(e)=>setIssueType(e.target.value)}>{availableTypes(issueSale).map((type)=><option key={type} value={type}>{docLabels[type]}</option>)}</select></FormField>
+          <FormField label="Tipo de documento"><StyledSelect className="form-control" value={issueType} onChange={(e)=>setIssueType(e.target.value)}>{availableTypes(issueSale).map((type)=><option key={type} value={type}>{docLabels[type]}</option>)}</StyledSelect></FormField>
           {validationQuery.isLoading ? <InlineNotice tone="info">Validando venda...</InlineNotice> : validation ? <><InlineNotice tone={validation.ok ? "success" : "error"}>{validation.ok ? `Venda pronta para ${docLabels[issueType]}. Valor estimado: ${formatCurrency(validation.valorDocumento)}.` : "Há pendências antes de processar este documento."}</InlineNotice>{validation.issues?.map((x)=><div className="fiscal-validation fiscal-validation--error" key={x}><AlertTriangle size={14}/>{x}</div>)}{validation.warnings?.map((x)=><div className="fiscal-validation" key={x}><AlertTriangle size={14}/>{x}</div>)}</> : null}
           <label className="fiscal-auto"><input type="checkbox" checked={processNow} onChange={(e)=>setProcessNow(e.target.checked)}/><span><strong>Processar agora</strong><small>Em homologação com provedor development, gera apenas uma autorização simulada sem validade fiscal.</small></span></label>
         </div>
@@ -279,3 +280,4 @@ export default function FiscalPage() {
     </div>
   );
 }
+
