@@ -74,5 +74,5 @@ export async function executarServicoComInsumos(tx,{empresaId,usuarioId,itemCata
    balance-=part.milli;
   }
  }
- return tx.execucaoServico.update({where:{id:execution.id},data:{materiais}});
+ return tx.execucaoServico.update({where:{id:execution.id},data:{materiais:materials}});
 }

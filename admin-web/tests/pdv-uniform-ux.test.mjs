@@ -27,7 +27,8 @@ test("o campo de cliente é único em repouso e pesquisa aparece sob demanda",()
  assert.match(shared,/searchOpen&&onSearch&&<input/);
  assert.match(shared,/<StyledSelect id="pdv-sale-customer-select"/);
  assert.match(intelligent,/visibleUnifiedClients\(clients\.data,selectedClient\)/);
- assert.match(intelligent,/value=\{clientId\} disabled=\{isReserved\}/);
+ assert.match(intelligent,/value=\{clientId\} disabled=\{editingLocked\}/);
+ assert.match(intelligent,/const editingLocked=isReserved\|\|hasExecuted/);
  assert.match(individual,/clients=\{clients\.filter/);
 });
 

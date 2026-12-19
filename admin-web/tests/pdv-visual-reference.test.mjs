@@ -43,7 +43,7 @@ test("workspace tem painel de itens e identificacao com resumo por CNPJ",()=>{
  assert.doesNotMatch(page,/commandModal|setCommandModal|commandClientId|setCommandClientId/);
  assert.equal((page.match(/<PdvOrdersHome\b/g)||[]).length,1);
  assert.equal((page.match(/api\.post\("\/pdv\/comandas"/g)||[]).length,1);
- assert.match(page,/disabled=\{!commandReadyToClose\|\|closeCommandMutation\.isPending\}/);
+ assert.match(page,/disabled=\{!commandReadyToClose\|\|currentCompanyCommandItems\.some\(i=>i\.insumos\?\.configurados&&!i\.insumos\.executado&&!i\.insumos\.origemOperacional\)\|\|closeCommandMutation\.isPending\}/);
  assert.match(page,/api\.post\(`\/pdv\/comandas\/\$\{commandDetailId\}\/fechar`/);
  assert.doesNotMatch(page,/FECHAR E BAIXAR/);
 });
