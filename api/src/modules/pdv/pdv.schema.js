@@ -31,6 +31,7 @@ const itemVendaSchema = z.object({
   petId: z.string().optional().nullable(),
   quantidade: positive.default(1),
   desconto: nonNegative.default(0),
+  execucaoConfirmada: z.boolean().optional(),
 });
 
 const pagamentoSchema = z.object({
@@ -62,10 +63,11 @@ export const vendaSchema = z.object({
 });
 
 export const comandaSchema = z.object({
-  clienteId: z.string().min(1),
+  clienteId: z.string().min(1).optional().nullable(),
   observacoes: textOptional,
 });
 
+export const atribuirClienteComandaSchema=z.object({clienteId:z.string().min(1)});
 export const comandaItemSchema = itemVendaSchema;
 
 export const fecharComandaSchema = z.object({
@@ -84,3 +86,5 @@ export const receberPacoteSchema = z.object({
   sessaoCaixaId: z.string().min(1),
   pagamentos: z.array(pagamentoSchema).min(1),
 });
+
+export const cancelarComandaSemPagamentoSchema=z.object({versao:z.number().int().positive(),atualizadaEm:z.string().datetime(),itensAtivos:z.array(z.string().min(1).max(100)).max(1000),motivo:z.string().trim().min(5).max(250),confirmouSemPagamento:z.literal(true)}).strict();

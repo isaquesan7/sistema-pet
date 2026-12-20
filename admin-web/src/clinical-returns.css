@@ -1,0 +1,12 @@
+.pv-return-summary{display:grid;gap:10px;background:#fff;border:1px solid #e6e8ee;border-radius:16px;padding:14px 18px}
+.pv-return-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0}
+.pv-return-row>div,.pv-return-cost>div{display:grid;gap:4px;flex:1;min-width:0}
+.pv-return-row small,.pv-return-cost small{font-size:12px;color:#64748b}
+.pv-return-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;color:#5c54c9;background:#eeecfb;flex-shrink:0}
+.pv-return-link{display:inline-flex;align-items:center;gap:5px;font-weight:650;color:#5650c6;font-size:13px;text-decoration:none}
+.pv-return-cost{display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:#ecf9f3;border:1px solid #c9e9dc;border-radius:12px;padding:16px;color:#08785c;margin-bottom:16px}
+.pv-return-cost>div:last-child{text-align:right;flex:0 1 auto}
+.pv-return-cost strong{font-size:15px}
+.pv-clinical-list .clinic-toolbar{flex-wrap:wrap}
+.pv-clinical-list .pv-clinic-vet-filter{min-width:175px;flex:0 1 210px}
+@media(max-width:600px){.pv-return-row>div{min-width:180px}.pv-return-row .pv-return-link{margin-left:54px}.pv-clinical-list .pv-clinic-vet-filter{flex:1 1 100%}}

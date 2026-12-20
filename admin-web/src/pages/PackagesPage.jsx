@@ -1,8 +1,11 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import QuickTutorPet from "../components/QuickTutorPet.jsx";
+import StyledSelect from "../components/StyledSelect.jsx";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Edit3,
   Eye,
   Gift,
@@ -14,12 +17,15 @@ import {
   TicketCheck,
   WalletCards,
   XCircle,
+  UserRound, ClipboardList, Trash2,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import "../care-redesign.css";
+import "../operations-redesign.css";
 import { formatCurrency, formatDate, formatDateTime } from "../lib/formatters.js";
 
 const todayInput = () => new Date().toISOString().slice(0, 10);
@@ -86,6 +92,7 @@ function statusLabel(status) {
 function statusTone(status) {
   if (status === "ATIVO") return "success";
   if (status === "EXPIRADO") return "warning";
+  if (status === "CANCELADO") return "danger";
   return "muted";
 }
 
@@ -115,13 +122,16 @@ function totalNormal(model) {
   );
 }
 
+function availableCredit(item){return Math.max(0,n(item.saldoDisponivel ?? (n(item.quantidadeTotal)-n(item.quantidadeConsumida)-n(item.quantidadeReservada))));}
+
 function packageProgress(pack) {
   const total = (pack?.itens || []).reduce((sum, item) => sum + n(item.quantidadeTotal), 0);
   const consumed = (pack?.itens || []).reduce((sum, item) => sum + n(item.quantidadeConsumida), 0);
   return {
     total,
     consumed,
-    remaining: Math.max(0, total - consumed),
+    remaining: (pack?.itens||[]).reduce((sum,item)=>sum+availableCredit(item),0),
+    reserved: (pack?.itens||[]).reduce((sum,item)=>sum+n(item.quantidadeReservada),0),
     percent: total > 0 ? Math.min(100, (consumed / total) * 100) : 0,
   };
 }
@@ -131,6 +141,44 @@ function isExpiringSoon(pack) {
   const end = new Date(pack.fimValidade).getTime();
   const now = Date.now();
   return end >= now && end <= now + 7 * 86400000;
+}
+
+// Keep model selection inside the dialog instead of invoking a native browser
+// select popup (which can cover the viewport). Values are captured by ID.
+function PackageModelPicker({ models, selectedId, onSelect }) {
+  const [expanded, setExpanded] = useState(false);
+  const trigger = useRef(null);
+  const activeModels = models.filter(model => model.ativo);
+  const selected = activeModels.find(model => model.id === selectedId);
+  function choose(id) {
+    onSelect(id);
+    setExpanded(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return (
+    <div className="form-field">
+      <span className="form-field__label" id="package-model-picker-label">Modelo de pacote</span>
+      <button ref={trigger} type="button" className="form-control" aria-expanded={expanded} aria-controls="package-model-options"
+        aria-labelledby="package-model-picker-label package-model-picker-value"
+        disabled={!activeModels.length} onClick={() => setExpanded(value => !value)}
+        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, textAlign: "left", cursor: activeModels.length ? "pointer" : "default" }}>
+        <span id="package-model-picker-value">{selected ? selected.nome + " · " + formatCurrency(selected.valorPacote) : activeModels.length ? "Selecione um modelo..." : "Nenhum modelo ativo disponível"}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div id="package-model-options" hidden={!expanded} role="group" aria-label="Modelos de pacote disponíveis"
+        onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setExpanded(false); trigger.current?.focus({ preventScroll: true }); } }}
+        style={{ maxHeight: 220, overflowY: "auto", overscrollBehavior: "contain", padding: 4, border: "1px solid var(--border, #dbe1ed)", borderRadius: 10 }}>
+        {activeModels.map(model => (
+          <button key={model.id} type="button" className={model.id === selectedId ? "primary-button" : "ghost-button"}
+            aria-pressed={model.id === selectedId} data-model-id={model.id}
+            style={{ display: "flex", justifyContent: "space-between", gap: 12, width: "100%", textAlign: "left", whiteSpace: "normal", marginBottom: 4 }}
+            onClick={() => choose(model.id)}>
+            <span>{model.nome}</span><strong>{formatCurrency(model.valorPacote)}</strong>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ItemEditor({ items, catalog, onChange }) {
@@ -161,7 +209,7 @@ function ItemEditor({ items, catalog, onChange }) {
     <div className="package-items-editor">
       <div className="package-items-editor__heading">
         <div>
-          <strong>Itens e créditos</strong>
+          <strong><TicketCheck size={18}/> Itens e créditos</strong>
           <span>Defina quais produtos ou serviços fazem parte do pacote.</span>
         </div>
         <button className="ghost-button" type="button" onClick={add} disabled={!catalog.length}>
@@ -177,8 +225,9 @@ function ItemEditor({ items, catalog, onChange }) {
             const selected = catalog.find((entry) => entry.id === item.itemCatalogoId);
             return (
               <div className="package-item-edit-row" key={`${item.itemCatalogoId}-${index}`}>
-                <select
+                <StyledSelect
                   className="form-control"
+                  aria-label="Item do pacote"
                   value={item.itemCatalogoId}
                   onChange={(event) => update(index, "itemCatalogoId", event.target.value)}
                 >
@@ -188,12 +237,12 @@ function ItemEditor({ items, catalog, onChange }) {
                       {entry.nome} · {entry.tipo === "PRODUTO" ? "Produto" : "Serviço"} · {formatCurrency(entry.precoVenda)}
                     </option>
                   ))}
-                </select>
+                </StyledSelect>
                 <input
                   className="form-control"
                   type="number"
-                  min="0.001"
-                  step="0.001"
+                  min={selected?.tipo === "SERVICO" ? 1 : 0.001}
+                  step={selected?.tipo === "SERVICO" ? 1 : 0.001}
                   value={item.quantidade}
                   onChange={(event) => update(index, "quantidade", event.target.value)}
                   aria-label="Quantidade"
@@ -201,8 +250,8 @@ function ItemEditor({ items, catalog, onChange }) {
                 <span className="package-item-edit-row__subtotal">
                   {selected ? formatCurrency(n(selected.precoVenda) * n(item.quantidade)) : "—"}
                 </span>
-                <button className="icon-button table-action" type="button" onClick={() => remove(index)} title="Remover item">
-                  <XCircle size={15} />
+                <button className="icon-button table-action" type="button" onClick={() => remove(index)} title="Remover item" aria-label="Remover item">
+                  <Trash2 size={16} />
                 </button>
               </div>
             );
@@ -380,6 +429,7 @@ export default function PackagesPage() {
     event.preventDefault();
     setModelError("");
     if (!modelForm.nome.trim()) return setModelError("Informe o nome do pacote.");
+    if (modelForm.itens.some(item => catalog.find(entry => entry.id === item.itemCatalogoId)?.tipo === "SERVICO" && (!Number.isSafeInteger(n(item.quantidade)) || n(item.quantidade) < 1))) return setModelError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(modelForm.valorPacote) <= 0) return setModelError("Informe um valor de pacote maior que zero.");
     if (!modelForm.itens.length || modelForm.itens.some((item) => !item.itemCatalogoId || n(item.quantidade) <= 0)) {
       return setModelError("Adicione pelo menos um item válido ao pacote.");
@@ -421,18 +471,17 @@ export default function PackagesPage() {
   }
 
   function selectModelForSale(modelId) {
-    const model = models.find((item) => item.id === modelId);
+    const model = models.find((item) => item.id === modelId && item.ativo);
+    if (!model) return;
+    setSaleError("");
     setSaleForm((current) => ({
       ...current,
-      modeloId,
+      modeloId: modelId,
       nome: "",
-      valorPacote: model?.valorPacote ? String(model.valorPacote) : "",
+      valorPacote: model.valorPacote == null ? "" : String(model.valorPacote),
       fimValidade: "",
     }));
   }
-
-  const saleClient = clients.find((client) => client.id === saleForm.clienteId);
-  const salePets = saleClient?.pets || [];
 
   function submitSale(event) {
     event.preventDefault();
@@ -441,7 +490,7 @@ export default function PackagesPage() {
     if (!saleForm.inicioValidade) return setSaleError("Informe a data inicial.");
 
     if (saleForm.modo === "MODELO") {
-      if (!saleForm.modeloId) return setSaleError("Selecione um modelo de pacote.");
+      if (!models.some(model => model.id === saleForm.modeloId && model.ativo)) return setSaleError("Selecione um modelo de pacote ativo.");
       saleMutation.mutate({
         modeloId: saleForm.modeloId,
         clienteId: saleForm.clienteId,
@@ -455,6 +504,7 @@ export default function PackagesPage() {
     }
 
     if (!saleForm.nome.trim()) return setSaleError("Informe o nome do pacote personalizado.");
+    if (saleForm.itens.some(item => catalog.find(entry => entry.id === item.itemCatalogoId)?.tipo === "SERVICO" && (!Number.isSafeInteger(n(item.quantidade)) || n(item.quantidade) < 1))) return setSaleError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(saleForm.valorPacote) <= 0) return setSaleError("Informe o valor do pacote.");
     if (!saleForm.itens.length || saleForm.itens.some((item) => !item.itemCatalogoId || n(item.quantidade) <= 0)) {
       return setSaleError("Adicione pelo menos um item válido ao pacote personalizado.");
@@ -482,7 +532,7 @@ export default function PackagesPage() {
 
   function openConsume(pack) {
     const firstWithBalance = (pack.itens || []).find(
-      (item) => n(item.quantidadeConsumida) < n(item.quantidadeTotal)
+      (item) => availableCredit(item)>0
     );
     setConsumePackage(pack);
     setConsumeForm({
@@ -496,10 +546,10 @@ export default function PackagesPage() {
   }
 
   const consumeClient = clients.find((client) => client.id === consumePackage?.cliente?.id);
-  const consumePets = consumeClient?.pets || [];
+  const consumePets = (consumeClient?.pets || []).filter(pet=>!consumePackage?.pet?.id||pet.id===consumePackage.pet.id);
   const consumeItem = consumePackage?.itens?.find((item) => item.id === consumeForm.itemId);
   const consumeRemaining = consumeItem
-    ? Math.max(0, n(consumeItem.quantidadeTotal) - n(consumeItem.quantidadeConsumida))
+    ? availableCredit(consumeItem)
     : 0;
 
   function submitConsume(event) {
@@ -507,6 +557,7 @@ export default function PackagesPage() {
     setConsumeError("");
     if (!consumeForm.itemId) return setConsumeError("Selecione o item do pacote.");
     if (n(consumeForm.quantidade) <= 0) return setConsumeError("Informe uma quantidade válida.");
+    if (consumeItem?.itemCatalogo?.tipo === "SERVICO" && !Number.isSafeInteger(n(consumeForm.quantidade))) return setConsumeError("Serviços aceitam apenas quantidades inteiras, a partir de 1.");
     if (n(consumeForm.quantidade) > consumeRemaining) return setConsumeError("A quantidade é maior que o saldo disponível.");
 
     consumeMutation.mutate({
@@ -522,13 +573,13 @@ export default function PackagesPage() {
   const selectedSaleNormalTotal = selectedSaleModel ? totalNormal(selectedSaleModel) : 0;
 
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <div>
-          <span className="page-kicker">Créditos e recorrência</span>
+    <div className="page-stack packages-page pv-care pv-operation-page">
+      <section className="page-heading pv-operation-hero">
+        <div className="pv-care-title"><span className="pv-care-title-icon"><Gift size={27}/></span><div>
+          
           <h1>Pacotes</h1>
           <p>Crie modelos, venda pacotes personalizados e acompanhe cada crédito consumido.</p>
-        </div>
+        </div></div>
         <div className="page-heading-actions">
           {tab === "MODELOS" ? (
             <button className="primary-button" type="button" onClick={() => openModel()} disabled={!canManage}>
@@ -543,31 +594,31 @@ export default function PackagesPage() {
       </section>
 
       <section className="package-summary-grid">
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="purple">
           <span><PackageOpen size={18} /></span>
-          <div><small>Modelos ativos</small><strong>{summary.activeModels}</strong><em>disponíveis para venda</em></div>
+          <div><small>Modelos ativos</small><strong>{modelsQuery.isLoading||modelsQuery.isError?"—":summary.activeModels}</strong><em>disponíveis para venda</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="green">
           <span><TicketCheck size={18} /></span>
-          <div><small>Pacotes ativos</small><strong>{summary.activePackages}</strong><em>em uso por clientes</em></div>
+          <div><small>Pacotes ativos</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.activePackages}</strong><em>em uso por clientes</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="blue">
           <span><Gift size={18} /></span>
-          <div><small>Créditos disponíveis</small><strong>{summary.credits.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</strong><em>saldo total ativo</em></div>
+          <div><small>Créditos disponíveis</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.credits.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</strong><em>saldo total ativo</em></div>
         </article>
-        <article className="package-summary-card">
+        <article className="package-summary-card" data-tone="amber">
           <span><CalendarDays size={18} /></span>
-          <div><small>Vencem em 7 dias</small><strong>{summary.expiring}</strong><em>pacotes para acompanhar</em></div>
+          <div><small>Vencem em 7 dias</small><strong>{packagesQuery.isLoading||packagesQuery.isError?"—":summary.expiring}</strong><em>pacotes para acompanhar</em></div>
         </article>
       </section>
 
       <section className="panel table-panel">
         <div className="package-toolbar">
           <div className="segmented package-view-toggle">
-            <button type="button" className={tab === "CLIENTES" ? "is-active" : ""} onClick={() => switchTab("CLIENTES")}>
+            <button type="button" className={tab === "CLIENTES" ? "is-active" : ""} aria-pressed={tab==="CLIENTES"} onClick={() => switchTab("CLIENTES")}>
               <TicketCheck size={14} /> Pacotes de clientes
             </button>
-            <button type="button" className={tab === "MODELOS" ? "is-active" : ""} onClick={() => switchTab("MODELOS")}>
+            <button type="button" className={tab === "MODELOS" ? "is-active" : ""} aria-pressed={tab==="MODELOS"} onClick={() => switchTab("MODELOS")}>
               <PackageOpen size={14} /> Modelos
             </button>
           </div>
@@ -575,13 +626,14 @@ export default function PackagesPage() {
           <label className="search-box package-search">
             <Search size={18} />
             <input
+              aria-label="Buscar pacotes"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={tab === "MODELOS" ? "Buscar modelo..." : "Buscar pacote, cliente ou pet..."}
             />
           </label>
 
-          <select className="compact-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <StyledSelect className="compact-select" aria-label="Filtrar por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             <option value="TODOS">Todos</option>
             {tab === "MODELOS" ? (
               <>
@@ -596,10 +648,10 @@ export default function PackagesPage() {
                 <option value="CANCELADO">Cancelados</option>
               </>
             )}
-          </select>
+          </StyledSelect>
         </div>
 
-        {tab === "MODELOS" ? (
+        {(tab==="MODELOS"?modelsQuery:packagesQuery).isError?<div className="grooming-inline-error"><InlineNotice tone="error">Não foi possível carregar os pacotes. <button type="button" className="text-button" onClick={()=>(tab==="MODELOS"?modelsQuery:packagesQuery).refetch()}>Tentar novamente</button></InlineNotice></div>:tab === "MODELOS" ? (
           modelsQuery.isLoading ? (
             <div className="loading-state">Carregando modelos...</div>
           ) : filteredModels.length === 0 ? (
@@ -732,6 +784,7 @@ export default function PackagesPage() {
       </section>
 
       <Modal
+        icon={PackageOpen}
         open={modelModal}
         onClose={closeModel}
         title={editingModel ? "Editar modelo de pacote" : "Novo modelo de pacote"}
@@ -749,46 +802,46 @@ export default function PackagesPage() {
         <form id="package-model-form" className="form-stack" onSubmit={submitModel}>
           <InlineNotice tone="error">{modelError}</InlineNotice>
           <div className="form-section">
-            <div className="form-section__heading"><strong>Identificação</strong><span>Nome, tipo e disponibilidade do pacote.</span></div>
+            <div className="form-section__heading"><strong><ClipboardList size={18}/> Identificação</strong><span>Nome, tipo e disponibilidade do pacote.</span></div>
             <div className="form-grid form-grid--2">
               <FormField label="Nome" className="form-field--wide">
-                <input className="form-control" value={modelForm.nome} onChange={(e) => setModelForm((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex.: Pacote Mensal 4 Banhos" />
+                <input className="form-control" value={modelForm.nome} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, nome: value })); }} placeholder="Ex.: Pacote Mensal 4 Banhos" />
               </FormField>
               <FormField label="Tipo">
-                <select className="form-control" value={modelForm.tipo} onChange={(e) => setModelForm((f) => ({ ...f, tipo: e.target.value }))}>
+                <StyledSelect className="form-control" value={modelForm.tipo} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, tipo: value })); }}>
                   <option value="FIXO">Fixo</option>
                   <option value="TEMPORARIO">Temporário</option>
-                </select>
+                </StyledSelect>
               </FormField>
               <FormField label="Valor do pacote">
-                <input className="form-control" type="number" min="0.01" step="0.01" value={modelForm.valorPacote} onChange={(e) => setModelForm((f) => ({ ...f, valorPacote: e.target.value }))} />
+                <input className="form-control" type="number" min="0.01" step="0.01" value={modelForm.valorPacote} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, valorPacote: value })); }} />
               </FormField>
               <FormField label="Descrição" className="form-field--wide">
-                <textarea className="form-control form-control--textarea" value={modelForm.descricao} onChange={(e) => setModelForm((f) => ({ ...f, descricao: e.target.value }))} />
+                <textarea className="form-control form-control--textarea" value={modelForm.descricao} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, descricao: value })); }} />
               </FormField>
             </div>
           </div>
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Vigência e validade</strong><span>Controle quando o modelo pode ser vendido e por quanto tempo o cliente poderá utilizar os créditos.</span></div>
+            <div className="form-section__heading"><strong><CalendarDays size={18}/> Vigência e validade</strong><span>Controle quando o modelo pode ser vendido e por quanto tempo o cliente poderá utilizar os créditos.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Validade após compra" hint="Quantidade de dias. Deixe vazio para não calcular vencimento automaticamente.">
-                <input className="form-control" type="number" min="1" value={modelForm.validadeDias} onChange={(e) => setModelForm((f) => ({ ...f, validadeDias: e.target.value }))} />
+                <input className="form-control" type="number" min="1" value={modelForm.validadeDias} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, validadeDias: value })); }} />
               </FormField>
               <FormField label="Início da oferta">
-                <input className="form-control" type="date" value={modelForm.inicioVigencia} onChange={(e) => setModelForm((f) => ({ ...f, inicioVigencia: e.target.value }))} />
+                <input className="form-control" type="date" value={modelForm.inicioVigencia} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, inicioVigencia: value })); }} />
               </FormField>
               <FormField label="Fim da oferta">
-                <input className="form-control" type="date" value={modelForm.fimVigencia} onChange={(e) => setModelForm((f) => ({ ...f, fimVigencia: e.target.value }))} />
+                <input className="form-control" type="date" value={modelForm.fimVigencia} onChange={(e) => { const value = e.currentTarget.value; setModelForm((f) => ({ ...f, fimVigencia: value })); }} />
               </FormField>
             </div>
             <div className="toggle-grid">
               <label className="check-card">
-                <input type="checkbox" checked={modelForm.visivelPortal} onChange={(e) => setModelForm((f) => ({ ...f, visivelPortal: e.target.checked }))} />
+                <input type="checkbox" checked={modelForm.visivelPortal} onChange={(e) => { const value = e.currentTarget.checked; setModelForm((f) => ({ ...f, visivelPortal: value })); }} />
                 <span><strong>Visível no portal</strong><small>Prepara o pacote para futura contratação pelo cliente.</small></span>
               </label>
               <label className="check-card">
-                <input type="checkbox" checked={modelForm.ativo} onChange={(e) => setModelForm((f) => ({ ...f, ativo: e.target.checked }))} />
+                <input type="checkbox" checked={modelForm.ativo} onChange={(e) => { const value = e.currentTarget.checked; setModelForm((f) => ({ ...f, ativo: value })); }} />
                 <span><strong>Modelo ativo</strong><small>Permite novas vendas enquanto estiver ativo e vigente.</small></span>
               </label>
             </div>
@@ -808,6 +861,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={ShoppingBag}
         open={saleModal}
         onClose={() => !saleMutation.isPending && setSaleModal(false)}
         title="Novo pacote de cliente"
@@ -831,34 +885,17 @@ export default function PackagesPage() {
           </div>
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
+            <div className="form-section__heading"><strong><UserRound size={18}/> Cliente e pet</strong><span>O pet pode ficar em branco quando o pacote puder ser usado em qualquer pet do tutor.</span></div>
             <div className="form-grid form-grid--2">
-              <FormField label="Cliente">
-                <select className="form-control" value={saleForm.clienteId} onChange={(e) => setSaleForm((f) => ({ ...f, clienteId: e.target.value, petId: "" }))}>
-                  <option value="">Selecione...</option>
-                  {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
-                </select>
-              </FormField>
-              <FormField label="Pet" hint="Opcional">
-                <select className="form-control" value={saleForm.petId} onChange={(e) => updateSale("petId", e.target.value)} disabled={!saleForm.clienteId}>
-                  <option value="">Qualquer pet do cliente</option>
-                  {salePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
-                </select>
-              </FormField>
+              <QuickTutorPet key={`package:${selectedOrganization?.id}:${selectedCompany?.id}`} clients={clients} clienteId={saleForm.clienteId} petId={saleForm.petId} tutorLabel="Cliente" optionalPet disabled={saleMutation.isPending} onTutorChange={clienteId=>setSaleForm(f=>({...f,clienteId,petId:""}))} onPetChange={petId=>updateSale("petId",petId)}/>
+
             </div>
           </div>
 
           {saleForm.modo === "MODELO" ? (
             <div className="form-section">
-              <div className="form-section__heading"><strong>Modelo</strong><span>Os créditos serão copiados do modelo escolhido.</span></div>
-              <FormField label="Modelo de pacote">
-                <select className="form-control" value={saleForm.modeloId} onChange={(e) => selectModelForSale(e.target.value)}>
-                  <option value="">Selecione...</option>
-                  {models.filter((model) => model.ativo).map((model) => (
-                    <option key={model.id} value={model.id}>{model.nome} · {formatCurrency(model.valorPacote)}</option>
-                  ))}
-                </select>
-              </FormField>
+              <div className="form-section__heading"><strong><PackageOpen size={18}/> Modelo</strong><span>Os créditos serão copiados do modelo escolhido.</span></div>
+              <PackageModelPicker models={models} selectedId={saleForm.modeloId} onSelect={selectModelForSale} />
               {selectedSaleModel ? (
                 <div className="package-model-preview">
                   <div className="package-model-preview__head">
@@ -873,7 +910,7 @@ export default function PackagesPage() {
             </div>
           ) : (
             <div className="form-section">
-              <div className="form-section__heading"><strong>Pacote personalizado</strong><span>Este pacote existirá apenas para o cliente selecionado.</span></div>
+              <div className="form-section__heading"><strong><Gift size={18}/> Pacote personalizado</strong><span>Este pacote existirá apenas para o cliente selecionado.</span></div>
               <div className="form-grid form-grid--2">
                 <FormField label="Nome">
                   <input className="form-control" value={saleForm.nome} onChange={(e) => updateSale("nome", e.target.value)} placeholder="Ex.: Pacote especial do Thor" />
@@ -887,7 +924,7 @@ export default function PackagesPage() {
           )}
 
           <div className="form-section">
-            <div className="form-section__heading"><strong>Validade e condições</strong><span>O pagamento será integrado ao PDV em uma fase posterior; aqui criamos o contrato de créditos.</span></div>
+            <div className="form-section__heading"><strong><CalendarDays size={18}/> Validade e condições</strong><span>O cadastro cria os créditos do pacote. Registre o recebimento no PDV do CNPJ responsável.</span></div>
             <div className="form-grid form-grid--3">
               <FormField label="Início da validade">
                 <input className="form-control" type="date" value={saleForm.inicioValidade} onChange={(e) => updateSale("inicioValidade", e.target.value)} />
@@ -907,6 +944,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={Gift}
         open={detailModal}
         onClose={() => { setDetailModal(false); setDetailId(null); }}
         title={detail?.nome || "Detalhes do pacote"}
@@ -944,7 +982,7 @@ export default function PackagesPage() {
             </div>
 
             <div className="package-detail__section">
-              <div className="form-section__heading"><strong>Créditos</strong><span>Saldo e consumo por produto ou serviço.</span></div>
+              <div className="form-section__heading"><strong><TicketCheck size={18}/> Créditos</strong><span>Saldo e consumo por produto ou serviço.</span></div>
               <div className="package-detail-items">
                 {(detail.itens || []).map((item) => {
                   const total = n(item.quantidadeTotal);
@@ -954,10 +992,10 @@ export default function PackagesPage() {
                     <article className="package-detail-item" key={item.id}>
                       <div className="package-detail-item__top">
                         <div><strong>{item.itemCatalogo?.nome}</strong><span>{item.itemCatalogo?.tipo === "PRODUTO" ? "Produto" : "Serviço"}</span></div>
-                        <strong>{Math.max(0, total - consumed).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} restantes</strong>
+                        <strong>{availableCredit(item).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} disponíveis</strong>
                       </div>
                       <span className="package-progress package-progress--wide"><i style={{ width: `${percent}%` }} /></span>
-                      <small>{consumed.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} consumidos de {total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</small>
+                      <small>{consumed.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} consumidos de {total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} · {n(item.quantidadeReservada)} reservado(s)</small>
                     </article>
                   );
                 })}
@@ -965,7 +1003,7 @@ export default function PackagesPage() {
             </div>
 
             <div className="package-detail__section">
-              <div className="form-section__heading"><strong>Histórico de consumo</strong><span>Cada utilização fica registrada com data, pet e operador.</span></div>
+              <div className="form-section__heading"><strong><History size={18}/> Histórico de consumo</strong><span>Cada utilização fica registrada com data, pet e operador.</span></div>
               <div className="package-consumption-history">
                 {(detail.itens || []).flatMap((item) => (item.consumos || []).map((consumo) => ({ ...consumo, itemName: item.itemCatalogo?.nome })))
                   .sort((a, b) => new Date(b.consumidoEm) - new Date(a.consumidoEm))
@@ -986,6 +1024,7 @@ export default function PackagesPage() {
       </Modal>
 
       <Modal
+        icon={TicketCheck}
         open={consumeModal}
         onClose={() => !consumeMutation.isPending && setConsumeModal(false)}
         title="Consumir crédito"
@@ -1002,30 +1041,32 @@ export default function PackagesPage() {
         <form id="package-consume-form" className="form-stack" onSubmit={submitConsume}>
           <InlineNotice tone="error">{consumeError}</InlineNotice>
           <FormField label="Crédito / Item">
-            <select className="form-control" value={consumeForm.itemId} onChange={(e) => setConsumeForm((f) => ({ ...f, itemId: e.target.value, quantidade: "1" }))}>
+            <StyledSelect className="form-control" value={consumeForm.itemId} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, itemId: value, quantidade: "1" })); }}>
               <option value="">Selecione...</option>
               {(consumePackage?.itens || []).map((item) => {
-                const remaining = Math.max(0, n(item.quantidadeTotal) - n(item.quantidadeConsumida));
+                const remaining = availableCredit(item);
                 return <option key={item.id} value={item.id} disabled={remaining <= 0}>{item.itemCatalogo?.nome} · saldo {remaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</option>;
               })}
-            </select>
+            </StyledSelect>
           </FormField>
           <div className="form-grid form-grid--2">
             <FormField label="Quantidade" hint={`Saldo disponível: ${consumeRemaining.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}`}>
-              <input className="form-control" type="number" min="0.001" max={consumeRemaining || undefined} step="0.001" value={consumeForm.quantidade} onChange={(e) => setConsumeForm((f) => ({ ...f, quantidade: e.target.value }))} />
+              <input className="form-control" type="number" min={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} max={consumeRemaining || undefined} step={consumeItem?.itemCatalogo?.tipo === "SERVICO" ? 1 : 0.001} value={consumeForm.quantidade} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, quantidade: value })); }} />
             </FormField>
             <FormField label="Pet">
-              <select className="form-control" value={consumeForm.petId} onChange={(e) => setConsumeForm((f) => ({ ...f, petId: e.target.value }))}>
+              <StyledSelect className="form-control" value={consumeForm.petId} disabled={Boolean(consumePackage?.pet?.id)} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, petId: value })); }}>
                 <option value="">Não informar</option>
                 {consumePets.map((pet) => <option key={pet.id} value={pet.id}>{pet.nome}</option>)}
-              </select>
+              </StyledSelect>
             </FormField>
           </div>
           <FormField label="Observação">
-            <textarea className="form-control form-control--textarea" value={consumeForm.observacao} onChange={(e) => setConsumeForm((f) => ({ ...f, observacao: e.target.value }))} placeholder="Ex.: Banho utilizado no atendimento de hoje." />
+            <textarea className="form-control form-control--textarea" value={consumeForm.observacao} onChange={(e) => { const value = e.currentTarget.value; setConsumeForm((f) => ({ ...f, observacao: value })); }} placeholder="Ex.: Banho utilizado no atendimento de hoje." />
           </FormField>
         </form>
       </Modal>
     </div>
   );
 }
+
+

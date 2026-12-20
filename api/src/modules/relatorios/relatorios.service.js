@@ -1,3 +1,4 @@
+import {serviceExecutionReport,summarizeExecutions} from "./servico-execucao-report.js";
 import prisma from "../../config/prisma.js";
 
 function num(value) {
@@ -22,7 +23,9 @@ function endOfDay(value) {
 }
 
 function defaultPeriod(dataInicio, dataFim) {
-  if (dataInicio || dataFim) {
+  if (dataInicio !== undefined || dataFim !== undefined) {
+    const valid = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if (!valid(dataInicio) || !valid(dataFim) || dataInicio > dataFim) throw new Error("RELATORIO_PERIODO_INVALIDO");
     return { inicio: startOfDay(dataInicio), fim: endOfDay(dataFim) };
   }
   const now = new Date();
@@ -42,7 +45,7 @@ function percent(part, total) {
 }
 
 function daysBetween(start, end) {
-  return Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000) + 1);
+  return Math.max(1, Math.round((Date.parse(dateKey(end)) - Date.parse(dateKey(start))) / 86400000) + 1);
 }
 
 function previousPeriod(inicio, fim) {
@@ -94,7 +97,7 @@ async function safeSection(section, loader, fallback, warnings) {
 async function scopeCompanies({ empresaId, organizacaoId, usuarioId, escopo }) {
   if (String(escopo).toLowerCase() !== "organizacao") {
     const empresa = await prisma.empresa.findUnique({
-      where: { id: empresaId },
+      where: { id: empresaId, organizacaoId, ativo: true },
       select: { id: true, nomeFantasia: true, tipo: true, cnpj: true },
     });
     return empresa ? [empresa] : [];
@@ -106,6 +109,7 @@ async function scopeCompanies({ empresaId, organizacaoId, usuarioId, escopo }) {
       ativo: true,
       empresa: { organizacaoId, ativo: true },
       cargo: {
+        ativo: true,
         permissoes: {
           some: { permissao: { codigo: "relatorios.visualizar" } },
         },
@@ -210,19 +214,19 @@ function aggregateSales(vendas) {
     }
   }
 
-  const decorate = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === "number" ? money(value) : value]));
+  const decorate = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === "number" ? (key === "quantidade" ? Math.round(value*1000)/1000 : money(value)) : value]));
   return {
     faturamento: money(faturamento),
     descontos: money(descontos),
     acrescimos: money(acrescimos),
     vendas: vendas.length,
     ticketMedio: money(vendas.length ? faturamento / vendas.length : 0),
-    unidades: money(unidades),
+    unidades: Math.round(unidades*1000)/1000,
     clientesAtendidos: customerMap.size,
     pagamentos: [...paymentMap.values()].map(decorate).sort((a, b) => b.valor - a.valor),
     porTipo: [...typeMap.values()].map(decorate).sort((a, b) => b.valor - a.valor),
     categorias: [...categoryMap.values()].map(decorate).sort((a, b) => b.valor - a.valor),
-    topItens: [...itemMap.values()].map(decorate).sort((a, b) => b.valor - a.valor).slice(0, 12),
+    topItens: [...itemMap.values()].map(decorate).sort((a, b) => b.valor - a.valor),
     topClientes: [...customerMap.values()].map(decorate).sort((a, b) => b.faturamento - a.faturamento).slice(0, 12),
     empresas: [...companyMap.values()].map(decorate).sort((a, b) => b.faturamento - a.faturamento),
     evolucao: [...dailyMap.values()].map(decorate).sort((a, b) => a.data.localeCompare(b.data)),
@@ -320,7 +324,7 @@ async function customerData({ organizacaoId, companyIds, inicio, fim, vendas }) 
     taxaRecorrencia: percent(recorrentes, buyerRows.length),
     petsAtivos: pets.length,
     especies: [...speciesMap.entries()].map(([especie, quantidade]) => ({ especie, quantidade })).sort((a, b) => b.quantidade - a.quantidade),
-    ranking: buyerRows.sort((a, b) => b.faturamento - a.faturamento).slice(0, 15),
+    ranking: buyerRows.sort((a, b) => b.faturamento - a.faturamento),
   };
 }
 
@@ -385,7 +389,7 @@ async function operationData(companyIds, inicio, fim) {
       concluidos: groomingSchedules.filter((row) => row.status === "CONCLUIDO").length,
       faltas: groomingSchedules.filter((row) => row.status === "FALTOU").length,
       cancelados: groomingSchedules.filter((row) => row.status === "CANCELADO").length,
-      taxaComparecimento: percent(groomingSchedules.filter((row) => !["FALTOU", "CANCELADO", "AGUARDANDO_PAGAMENTO"].includes(row.status)).length, groomingSchedules.length),
+      taxaComparecimento: percent(groomingSchedules.filter((row) => ["CHECK_IN", "EM_ATENDIMENTO", "CONCLUIDO"].includes(row.status)).length, groomingSchedules.filter((row) => ["CHECK_IN", "EM_ATENDIMENTO", "CONCLUIDO", "FALTOU"].includes(row.status)).length),
       tempoMedioMinutos: Math.round(groomingDurations.length ? groomingDurations.reduce((a, b) => a + b, 0) / groomingDurations.length : 0),
       status: countBy(groomingSchedules, "status"),
       origens: countBy(groomingSchedules, "origem"),
@@ -432,21 +436,23 @@ async function inventoryData(companyIds, inicio, fim) {
     const min = num(product.estoqueMinimo);
     valorEstoque += qty * num(product.custoMedio);
     if (qty <= 0) zerados += 1;
-    if (min > 0 && qty <= min) {
+    if (qty <= 0 || (min > 0 && qty <= min)) {
       itensBaixos += 1;
       lowRows.push({
         produto: product.item.nome,
         empresa: product.item.empresa.nomeFantasia,
-        quantidade: money(qty),
-        minimo: money(min),
+        quantidade: Math.round(qty*1000)/1000,
+        minimo: Math.round(min*1000)/1000,
       });
     }
   }
 
   const now = startOfDay();
   const next30 = new Date(now.getTime() + 30 * 86400000);
-  const expired = lots.filter((lot) => new Date(lot.dataValidade) < now);
-  const expiring = lots.filter((lot) => new Date(lot.dataValidade) >= now && new Date(lot.dataValidade) <= next30);
+  const lotDate = lot => new Date(lot.dataValidade).toISOString().slice(0,10);
+  const todayKey=dateKey(now), nextKey=dateKey(next30);
+  const expired = lots.filter(lot => lotDate(lot) < todayKey);
+  const expiring = lots.filter(lot => lotDate(lot) >= todayKey && lotDate(lot) <= nextKey);
 
   const movementMap = new Map();
   for (const movement of movements) {
@@ -463,7 +469,7 @@ async function inventoryData(companyIds, inicio, fim) {
     itensZerados: zerados,
     lotesVencidos: expired.length,
     lotesVencendo30Dias: expiring.length,
-    estoqueBaixo: lowRows.sort((a, b) => a.quantidade - b.quantidade).slice(0, 15),
+    estoqueBaixo: lowRows.sort((a, b) => a.quantidade - b.quantidade),
     validade: [...expired.map((lot) => ({ ...lot, situacao: "VENCIDO" })), ...expiring.map((lot) => ({ ...lot, situacao: "VENCE_EM_30_DIAS" }))]
       .sort((a, b) => new Date(a.dataValidade) - new Date(b.dataValidade))
       .slice(0, 15)
@@ -473,24 +479,26 @@ async function inventoryData(companyIds, inicio, fim) {
         empresa: lot.produto.item.empresa.nomeFantasia,
         lote: lot.numeroLote,
         validade: lot.dataValidade,
-        quantidade: money(lot.quantidadeAtual),
+        quantidade: Math.round(num(lot.quantidadeAtual)*1000)/1000,
         situacao: lot.situacao,
       })),
-    movimentos: [...movementMap.values()].map((row) => ({ ...row, quantidade: money(row.quantidade) })).sort((a, b) => b.movimentos - a.movimentos),
+    movimentos: [...movementMap.values()].map((row) => ({ ...row, quantidade: Math.round(row.quantidade*1000)/1000 })).sort((a, b) => b.movimentos - a.movimentos),
   };
 }
 
 async function financeData(companyIds, inicio, fim) {
-  const [settlements, titles, conciliations] = await Promise.all([
+  const [settlements, titles, conciliations, salePayments, onlinePayments] = await Promise.all([
     prisma.baixaFinanceira.findMany({
-      where: { titulo: { empresaId: { in: companyIds } }, pagoEm: { gte: inicio, lte: fim } },
-      select: { valor: true, desconto: true, juros: true, forma: true, titulo: { select: { tipo: true, categoria: { select: { nome: true } }, empresa: { select: { nomeFantasia: true } } } } },
+      where: { titulo: { empresaId: { in: companyIds } }, OR:[{pagoEm:{gte:inicio,lte:fim}},{estornadoEm:{gte:inicio,lte:fim}}] },
+      select: { valor: true, pagoEm:true, estornadoEm:true, forma: true, titulo: { select: { tipo: true, categoria: { select: { nome: true } }, empresa: { select: { nomeFantasia: true } } } } },
     }),
     prisma.tituloFinanceiro.findMany({
       where: { empresaId: { in: companyIds }, status: { in: ["PENDENTE", "PARCIAL"] } },
       select: { tipo: true, status: true, valorOriginal: true, valorPago: true, vencimentoEm: true },
     }),
     prisma.conciliacaoFinanceira.count({ where: { empresaId: { in: companyIds }, conciliadoEm: { gte: inicio, lte: fim } } }),
+    prisma.pagamento.groupBy({ by: ["forma"], where: { venda: { empresaId: { in: companyIds } }, status: "APROVADO", forma: { not: "CREDITO_CLIENTE" }, pagoEm: { gte: inicio, lte: fim } }, _sum: { valor: true }, _count: { id: true } }),
+    prisma.transacaoOnline.groupBy({ by: ["forma"], where: { empresaId: { in: companyIds }, status: "APROVADO", aprovadoEm: { gte: inicio, lte: fim } }, _sum: { valor: true }, _count: { id: true } }),
   ]);
 
   let recebimentos = 0;
@@ -498,7 +506,8 @@ async function financeData(companyIds, inicio, fim) {
   const categoryMap = new Map();
   const formMap = new Map();
   for (const row of settlements) {
-    const value = num(row.valor) + num(row.juros) - num(row.desconto);
+    const isInPeriod=d=>d&&new Date(d)>=inicio&&new Date(d)<=fim;
+    const value = num(row.valor)*((isInPeriod(row.pagoEm)?1:0)-(isInPeriod(row.estornadoEm)?1:0));
     if (row.titulo.tipo === "RECEBER") recebimentos += value;
     else pagamentos += value;
 
@@ -510,11 +519,27 @@ async function financeData(companyIds, inicio, fim) {
 
     const form = row.forma || "NÃO INFORMADA";
     const formRow = formMap.get(form) || { forma: form, valor: 0, quantidade: 0 };
-    formRow.valor += value;
-    formRow.quantidade += 1;
+    formRow.valor += row.titulo.tipo === "RECEBER" ? value : -value;
+    formRow.quantidade += (isInPeriod(row.pagoEm)?1:0);
     formMap.set(form, formRow);
   }
 
+  // Same realized-cash basis as Financeiro > Visão geral; fiado is not a receipt.
+  for (const [source, rows] of [["Vendas no PDV", salePayments], ["Pagamentos online", onlinePayments]]) {
+    for (const row of rows) {
+      const amount = num(row._sum.valor);
+      recebimentos += amount;
+      const categoryKey = "ORIGEM:" + source;
+      const category = categoryMap.get(categoryKey) || { tipo: "RECEBER", categoria: source, valor: 0 };
+      category.valor += amount;
+      categoryMap.set(categoryKey, category);
+      const form = row.forma || "NÃO INFORMADA";
+      const formRow = formMap.get(form) || { forma: form, valor: 0, quantidade: 0 };
+      formRow.valor += amount;
+      formRow.quantidade += row._count.id;
+      formMap.set(form, formRow);
+    }
+  }
   const today = startOfDay();
   let receberAberto = 0;
   let pagarAberto = 0;
@@ -547,25 +572,10 @@ async function financeData(companyIds, inicio, fim) {
 }
 
 async function fiscalData(companyIds, inicio, fim) {
-  let docs;
-  try {
-    docs = await prisma.documentoFiscal.findMany({
-      where: { empresaId: { in: companyIds }, createdAt: { gte: inicio, lte: fim } },
-      select: { id: true, tipo: true, status: true, simulado: true, valorTotal: true, emitidoEm: true, createdAt: true, empresa: { select: { nomeFantasia: true } } },
-    });
-  } catch (error) {
-    // Compatibilidade defensiva: se a Fase 13 ainda não tiver sido aplicada no banco,
-    // as colunas novas de DocumentoFiscal (como `simulado`) podem não existir.
-    // O relatório continua funcionando com os campos legados e o restante da API
-    // ainda sinaliza a migration pendente pelos logs.
-    if (error?.code !== "P2022") throw error;
-    console.warn("[Relatórios:fiscal] usando leitura compatível com schema fiscal legado", { code: error?.code, meta: error?.meta });
-    docs = await prisma.documentoFiscal.findMany({
-      where: { empresaId: { in: companyIds }, createdAt: { gte: inicio, lte: fim } },
-      select: { id: true, tipo: true, status: true, valorTotal: true, emitidoEm: true, createdAt: true, empresa: { select: { nomeFantasia: true } } },
-    });
-    docs = docs.map((doc) => ({ ...doc, simulado: false }));
-  }
+  const docs = await prisma.documentoFiscal.findMany({
+    where: { empresaId: { in: companyIds }, createdAt: { gte: inicio, lte: fim } },
+    select: { id: true, tipo: true, status: true, simulado: true, valorTotal: true },
+  });
 
   const statusMap = new Map();
   const typeMap = new Map();
@@ -575,7 +585,7 @@ async function fiscalData(companyIds, inicio, fim) {
   for (const doc of docs) {
     statusMap.set(doc.status, (statusMap.get(doc.status) || 0) + 1);
     typeMap.set(doc.tipo, (typeMap.get(doc.tipo) || 0) + 1);
-    if (doc.status === "AUTORIZADO") {
+    if (doc.status === "AUTORIZADO" && !doc.simulado) {
       autorizado += 1;
       valorAutorizado += num(doc.valorTotal);
     }
@@ -586,7 +596,7 @@ async function fiscalData(companyIds, inicio, fim) {
     autorizados: autorizado,
     pendentes: docs.filter((doc) => ["PENDENTE", "PROCESSANDO"].includes(doc.status)).length,
     erros,
-    taxaAutorizacao: percent(autorizado, docs.length),
+    taxaAutorizacao: percent(autorizado, docs.filter(doc => !doc.simulado).length),
     valorAutorizado: money(valorAutorizado),
     simulados: docs.filter((doc) => doc.simulado).length,
     porStatus: [...statusMap.entries()].map(([status, quantidade]) => ({ status, quantidade })).sort((a, b) => b.quantidade - a.quantidade),
@@ -615,19 +625,7 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
   const avisos = [];
 
   if (!companyIds.length) {
-    return {
-      periodo: { inicio, fim, dias: daysBetween(inicio, fim) },
-      escopo: "empresa",
-      empresas: [],
-      vendas: aggregateSales([]),
-      clientes: {},
-      operacao: {},
-      estoque: {},
-      financeiro: {},
-      fiscal: {},
-      comparativo: {},
-      avisos,
-    };
+    throw new Error("RELATORIO_SEM_EMPRESAS");
   }
 
   // O relatório consulta muitos módulos. Em PostgreSQL remoto, disparar tudo de uma vez
@@ -635,6 +633,8 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
   // A partir do Hotfix 14.1, cada seção é calculada e isolada independentemente.
   const vendasRaw = await safeSection("Vendas", () => salesData(companyIds, inicio, fim), [], avisos);
   const vendas = aggregateSales(vendasRaw);
+
+  const servicosExecutados=await safeSection("Serviços e insumos",()=>serviceExecutionReport(prisma,companyIds,inicio,fim),()=>summarizeExecutions([]),avisos);
 
   const clientes = await safeSection(
     "Clientes",
@@ -678,13 +678,13 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
     avisos,
   );
 
-  // Cancellations are counted by creation date (the only consistent existing reporting rule).
+  // Use recorded cancellation date; legacy rows without it fall back to creation.
   // Aggregate by day for the Dashboard V2 without exposing tenant-crossing sales.
   const vendasCanceladas = await safeSection(
     "Vendas canceladas",
     () => prisma.venda.findMany({
-      where: { empresaId: { in: companyIds }, status: { in: ["CANCELADA", "ESTORNADA"] }, createdAt: { gte: inicio, lte: fim } },
-      select: { createdAt: true },
+      where: { empresaId: { in: companyIds }, status: { in: ["CANCELADA", "ESTORNADA"] }, OR: [{ canceladaEm: { gte: inicio, lte: fim } }, { canceladaEm: null, createdAt: { gte: inicio, lte: fim } }] },
+      select: { createdAt: true, canceladaEm: true },
     }),
     [],
     avisos,
@@ -692,7 +692,7 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
   const canceladas = vendasCanceladas.length;
   const cancelByDay = new Map();
   for (const row of vendasCanceladas) {
-    const key = dateKey(row.createdAt);
+    const key = dateKey(row.canceladaEm || row.createdAt);
     cancelByDay.set(key, (cancelByDay.get(key) || 0) + 1);
   }
   const atividadeDiaria = [...new Set([...vendas.evolucao.map((row) => row.data), ...cancelByDay.keys()])]
@@ -708,6 +708,7 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
     escopo: String(escopo).toLowerCase() === "organizacao" ? "organizacao" : "empresa",
     empresas,
     vendas: { ...vendas, canceladas, atividadeDiaria },
+    servicosExecutados,
     clientes,
     operacao,
     estoque,
@@ -720,7 +721,9 @@ export async function gerarPainel({ organizacaoId, empresaId, usuarioId, escopo,
 
 function csvCell(value) {
   if (value === null || value === undefined) return "";
-  const text = value instanceof Date ? value.toISOString() : String(value);
+  let text = value instanceof Date ? value.toISOString() : String(value);
+  // User-controlled text must not become a spreadsheet formula.
+  if (typeof value === "string" && /^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -730,36 +733,45 @@ function csv(rows) {
 
 export async function exportarCsv({ organizacaoId, empresaId, usuarioId, escopo, dataInicio, dataFim, tipo }) {
   const dados = await gerarPainel({ organizacaoId, empresaId, usuarioId, escopo, dataInicio, dataFim });
+  const requiredSections = { servicos:["Serviços e insumos"], vendas: ["Vendas"], clientes: ["Clientes", "Vendas"], estoque: ["Estoque"], financeiro: ["Financeiro"], fiscal: ["Fiscal"] };
+  if (!Object.hasOwn(requiredSections, tipo)) throw new Error("RELATORIO_EXPORTACAO_INVALIDO");
+  if (dados.avisos.some(w => requiredSections[tipo].includes(w.secao))) throw new Error("RELATORIO_EXPORTACAO_INDISPONIVEL");
   const suffix = `${dateKey(dados.periodo.inicio)}_${dateKey(dados.periodo.fim)}`;
+
+  if(tipo==="servicos"){
+    const rows=[["Data execução","Empresa","Serviço","Quantidade","Situação","Receita atribuída (rateio para pacote)","Custo insumos","Custo adicional","Custo total","Resultado bruto direto","Materiais / lotes"]];
+    for(const row of dados.servicosExecutados.detalhes)rows.push([row.executadoEm,row.empresa,row.nomeServico,row.quantidade,row.situacao,row.receita,row.custoInsumos,row.custoAdicional,row.custoTotal,row.resultado,(row.materiais||[]).map(m=>m.nome+" "+m.quantidade+" "+m.unidade+(m.lote?" lote "+m.lote:"")+" @ "+m.custoUnitario).join(" | ")]);
+    return {nome:`pointvet-servicos-insumos-${suffix}.csv`,conteudo:csv(rows)};
+  }
 
   if (tipo === "vendas") {
     const rows = [["Item", "Tipo", "Categoria", "Quantidade", "Faturamento"]];
     for (const item of dados.vendas.topItens) rows.push([item.nome, item.tipo, item.categoria, item.quantidade, item.valor]);
-    return { nome: `petrise-relatorio-vendas-${suffix}.csv`, conteudo: csv(rows) };
+    return { nome: `pointvet-relatorio-vendas-${suffix}.csv`, conteudo: csv(rows) };
   }
 
   if (tipo === "clientes") {
     const rows = [["Cliente", "Compras", "Faturamento", "Recorrente"]];
     for (const item of dados.clientes.ranking || []) rows.push([item.nome, item.compras, item.faturamento, item.recorrente ? "Sim" : "Não"]);
-    return { nome: `petrise-relatorio-clientes-${suffix}.csv`, conteudo: csv(rows) };
+    return { nome: `pointvet-relatorio-clientes-${suffix}.csv`, conteudo: csv(rows) };
   }
 
   if (tipo === "estoque") {
     const rows = [["Produto", "Empresa", "Saldo", "Estoque mínimo"]];
     for (const item of dados.estoque.estoqueBaixo || []) rows.push([item.produto, item.empresa, item.quantidade, item.minimo]);
-    return { nome: `petrise-relatorio-estoque-${suffix}.csv`, conteudo: csv(rows) };
+    return { nome: `pointvet-relatorio-estoque-${suffix}.csv`, conteudo: csv(rows) };
   }
 
   if (tipo === "financeiro") {
     const rows = [["Tipo", "Categoria", "Valor"]];
     for (const item of dados.financeiro.categorias || []) rows.push([item.tipo, item.categoria, item.valor]);
-    return { nome: `petrise-relatorio-financeiro-${suffix}.csv`, conteudo: csv(rows) };
+    return { nome: `pointvet-relatorio-financeiro-${suffix}.csv`, conteudo: csv(rows) };
   }
 
   if (tipo === "fiscal") {
     const rows = [["Status", "Quantidade"]];
     for (const item of dados.fiscal.porStatus || []) rows.push([item.status, item.quantidade]);
-    return { nome: `petrise-relatorio-fiscal-${suffix}.csv`, conteudo: csv(rows) };
+    return { nome: `pointvet-relatorio-fiscal-${suffix}.csv`, conteudo: csv(rows) };
   }
 
   throw new Error("RELATORIO_EXPORTACAO_INVALIDO");

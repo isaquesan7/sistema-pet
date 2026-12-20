@@ -1,5 +1,5 @@
 import * as s from "./financeiro.service.js";
-import { categoriaSchema, contaSchema, tituloSchema, tituloUpdateSchema, baixaSchema, cancelarTituloSchema, conciliacaoSchema } from "./financeiro.schema.js";
+import { categoriaSchema, contaSchema, tituloSchema, tituloUpdateSchema, baixaSchema, cancelarTituloSchema, conciliacaoSchema, estornoBaixaSchema } from "./financeiro.schema.js";
 
 function parse(schema, body, res) {
   const result=schema.safeParse(body);
@@ -12,8 +12,10 @@ function map(error,res,next){
     CONTA_NAO_ENCONTRADA:[404,"Conta financeira não encontrada."],CLIENTE_NAO_ENCONTRADO:[404,"Cliente não encontrado."],FORNECEDOR_NAO_ENCONTRADO:[404,"Fornecedor não encontrado."],ENTRADA_NAO_ENCONTRADA:[404,"Entrada de estoque não encontrada."],ENTRADA_SOMENTE_PAGAR:[400,"Uma entrada de estoque só pode originar uma conta a pagar."],
     TITULO_NAO_ENCONTRADO:[404,"Lançamento financeiro não encontrado."],TITULO_NAO_EDITAVEL:[409,"Este lançamento não pode mais ser editado."],TITULO_FIADO_NAO_EDITAVEL:[409,"O lançamento de fiado é controlado pela venda. Altere pelo fluxo financeiro de recebimento."],VALOR_MENOR_QUE_PAGO:[409,"O valor do título não pode ficar abaixo do valor já liquidado."],
     TITULO_NAO_BAIXAVEL:[409,"Este lançamento não está disponível para baixa."],BAIXA_INVALIDA:[400,"Os valores informados para a baixa são inválidos."],BAIXA_MAIOR_SALDO:[409,"A baixa ultrapassa o saldo em aberto deste lançamento."],TITULO_FIADO_NAO_CANCELAVEL:[409,"Para cancelar um fiado, cancele a venda de origem. Se já houve recebimento, regularize-o antes."],TITULO_COM_BAIXAS:[409,"Este lançamento já possui baixa e não pode ser cancelado diretamente."],
+    BAIXA_NAO_ENCONTRADA:[404,"Baixa não encontrada."],BAIXA_JA_ESTORNADA:[409,"Esta baixa já foi estornada."],BAIXA_SALDO_ALTERADO:[409,"O saldo mudou desde a abertura do formulário. Feche e confira o lançamento antes de tentar novamente."],BAIXA_CHAVE_DIVERGENTE:[409,"Esta operação já foi registrada com outros dados. Confira o histórico."],BAIXA_INTEGRIDADE_DIVERGENTE:[409,"O histórico não corresponde ao saldo do título. Solicite revisão financeira."],BAIXA_CAIXA_NAO_ABERTO:[409,"Abra o caixa de origem neste CNPJ antes de registrar o estorno em dinheiro."],BAIXA_VENDA_NAO_FINALIZADA:[409,"A venda vinculada não está disponível para movimentação financeira."],BAIXA_CREDITO_PROTEGIDO:[409,"Esta baixa comprova crédito ou devolução de cliente. Regularize pelo fluxo de crédito antes de estornar."],BAIXA_CONCILIACAO_PROTEGIDA:[409,"Conciliação vinculada ao estorno de uma baixa não pode ser desfeita isoladamente."],
     MOVIMENTO_NAO_ENCONTRADO:[404,"Movimento financeiro não encontrado ou não está disponível para conciliação."],CONCILIACAO_NAO_ENCONTRADA:[404,"Conciliação não encontrada."],
   };
+  if(error.code==="P2034") return res.status(409).json({success:false,message:"O lançamento foi alterado simultaneamente. Atualize os dados antes de tentar novamente."});
   if(error.code==="P2002") return res.status(409).json({success:false,message:"Já existe um cadastro ou conciliação com estes dados."});
   const x=m[error.message];if(x)return res.status(x[0]).json({success:false,message:x[1]});next(error);
 }
@@ -39,3 +41,5 @@ export async function pendentes(req,res,next){try{return res.json({success:true,
 export async function conciliacoes(req,res,next){try{return res.json({success:true,dados:await s.listarConciliacoes(req.empresa.id)})}catch(e){next(e)}}
 export async function conciliar(req,res,next){try{const d=parse(conciliacaoSchema,req.body,res);if(!d)return;return res.status(201).json({success:true,conciliacao:await s.conciliar({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,usuarioId:req.usuario.id,dados:d})})}catch(e){map(e,res,next)}}
 export async function desconciliar(req,res,next){try{return res.json({success:true,conciliacao:await s.desconciliar({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,usuarioId:req.usuario.id,id:req.params.id})})}catch(e){map(e,res,next)}}
+
+export async function estornarBaixa(req,res,next){try{const d=parse(estornoBaixaSchema,req.body,res);if(!d)return;return res.json({success:true,...await s.estornarBaixa({organizacaoId:req.organizacao.id,empresaId:req.empresa.id,usuarioId:req.usuario.id,id:req.params.id,baixaId:req.params.baixaId,motivo:d.motivo})})}catch(e){map(e,res,next)}}

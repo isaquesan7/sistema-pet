@@ -1,0 +1,22 @@
+/* Real form controls remain in the DOM; the visual combobox owns interaction. */
+.pv-select{position:relative;display:block;min-width:0;width:100%;max-width:100%}
+.pv-select--compact{width:auto;min-width:150px;max-width:220px}
+html body #root .pv-select .pv-select-native{position:absolute!important;inset:0 auto auto 0!important;opacity:0!important;pointer-events:none!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;clip-path:inset(50%)!important}
+html body #root .pv-select-trigger{width:100%;min-width:0;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border:1px solid #d5dce7;border-radius:9px;background:#fff;color:#19263d;font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer;box-shadow:none;transition:border-color .15s,box-shadow .15s,background .15s}
+html body #root .pv-select-trigger:not(:disabled):hover{border-color:#a5a4d8}
+html body #root .pv-select-trigger:focus-visible,html body #root .pv-select-trigger[aria-expanded=true]{outline:none;border-color:#6558d3;box-shadow:0 0 0 3px #6558d324}
+html body #root .pv-select-trigger:disabled{background:#edf1f6;color:#8793a4;border-color:#e1e6ee;cursor:not-allowed;opacity:1}
+html body #root .pv-select-trigger[aria-invalid=true]{border-color:#dc2626}
+.pv-select-value{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;flex:1}
+.pv-select-chevron{color:#64748b;flex:none;transition:transform .15s}
+.pv-select-chevron.is-open{transform:rotate(180deg);color:#6558d3}
+.pv-select-list{position:fixed;z-index:10000;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-sizing:border-box;padding:5px;border:1px solid #dcd9f1;border-radius:11px;background:#fff;box-shadow:0 10px 30px #26335426;font:inherit;font-size:14px;color:#19263d}
+.pv-select-option{min-height:39px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:7px;overflow-wrap:anywhere;cursor:pointer}
+.pv-select-option span{min-width:0}
+.pv-select-option.is-active:not([aria-disabled=true]){background:#f2f0ff;color:#5142b5}
+.pv-select-option.is-selected{font-weight:650;color:#5142b5;background:#eeebff}
+.pv-select-option svg{flex:none;color:#5b50ce}
+.pv-select-option[aria-disabled=true]{color:#9aa4b4;cursor:not-allowed}
+.pv-select-group{padding:8px 11px 4px;color:#64748b;font-size:11px;font-weight:700;text-transform:uppercase}
+@media(max-width:560px){.pv-select--compact{max-width:none;width:100%}}
+@media(forced-colors:active){.pv-select-trigger{forced-color-adjust:auto}.pv-select-option.is-active{outline:1px solid Highlight}.pv-select-option.is-selected{font-weight:800}}

@@ -1,31 +1,20 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import StyledSelect from "../components/StyledSelect.jsx";
+import { useDeferredValue, useEffect, useMemo, useState,useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit3, Eye, Trash2, ChevronLeft, ChevronRight, Plus, Search, UsersRound } from "lucide-react";
+import { Edit3, Eye, Trash2, ChevronLeft, ChevronRight, Plus, Search, UsersRound, UserPlus, Phone, PawPrint, ContactRound, Filter, X, AlertCircle, Globe, UserRound } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
+import { validDocument, validPhone } from "../lib/clientRegistrationRules.js";
 import { formatDocument, formatPhone } from "../lib/formatters.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
+import {ClientRegistrationModal} from "../components/RegistrationModals.jsx";
+import {emptyClientForm as emptyForm,clientRegistrationPayload,validateClientForm} from "../lib/registrationForms.js";
 import {useNavigate,useLocation} from "react-router-dom";
 import "../clients.css";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 
-const emptyForm = {
-  nome: "",
-  cpfCnpj: "",
-  telefone: "",
-  whatsapp: "",
-  email: "",
-  dataNascimento: "",
-  cep: "",
-  logradouro: "",
-  numero: "",
-  complemento: "",
-  bairro: "",
-  cidade: "",
-  estado: "",
-  observacoes: "",
-};
+
 
 async function loadClients(search,page=1,tipoBusca="TODOS",situacao="ATIVOS") {
   const { data } = await api.get("/clientes", {
@@ -55,8 +44,9 @@ function normalizeForm(client) {
 }
 
 export default function ClientsPage() {
-  const { hasPermission,selectedOrganization } = useAuth();
+  const { hasPermission,selectedOrganization,selectedCompany } = useAuth();
   const navigate=useNavigate();
+  const scopeKey=`${selectedOrganization?.id}:${selectedCompany?.id}`,scopeRef=useRef(scopeKey);scopeRef.current=scopeKey;
   const location=useLocation();
   const [page,setPage]=useState(1);
   const [deletion,setDeletion]=useState(null);
@@ -74,7 +64,7 @@ export default function ClientsPage() {
   const deferredSearch = useDeferredValue(search);
 
   const query = useQuery({
-    queryKey: ["clients", deferredSearch,page,tipoBusca,situacao],
+    queryKey: ["clients", deferredSearch,page,tipoBusca,situacao,selectedOrganization?.id,selectedCompany?.id],
     queryFn: () => loadClients(deferredSearch,page,tipoBusca,situacao),
   });
 
@@ -105,8 +95,8 @@ export default function ClientsPage() {
 
   useEffect(()=>{
     const target=location.state?.editClientId;
-    if(!target)return;
-    api.get(`/clientes/${target}`).then(({data})=>{setEditingClient(data.cliente);setForm(normalizeForm(data.cliente));setFormError("");setModalOpen(true);}).catch(e=>setFormError(getApiErrorMessage(e)));
+    if(!target||!canEdit)return;
+    api.get(`/clientes/${target}`).then(({data})=>{if(scopeRef.current!==scopeKey)return;setEditingClient(data.cliente);setForm(normalizeForm(data.cliente));setFormError("");setModalOpen(true);}).catch(e=>setFormError(getApiErrorMessage(e)));
     navigate(location.pathname,{replace:true,state:null});
   },[location.state?.editClientId]);
   const modalTitle = useMemo(
@@ -126,14 +116,13 @@ export default function ClientsPage() {
     setFormError("");
     try {
       const { data } = await api.get(`/clientes/${client.id}`);
+      if(scopeRef.current!==scopeKey)return;
       setEditingClient(data.cliente);
       setForm(normalizeForm(data.cliente));
       setModalOpen(true);
     } catch (error) {
       setFormError(getApiErrorMessage(error, "Não foi possível abrir o cadastro."));
-      setEditingClient(client);
-      setForm(normalizeForm(client));
-      setModalOpen(true);
+      // Do not edit a partial table row when the full record failed to load.
     }
   }
 
@@ -153,57 +142,40 @@ export default function ClientsPage() {
     event.preventDefault();
     setFormError("");
 
-    if (!form.nome.trim()) {
-      setFormError("Informe o nome do cliente.");
+    if (validateClientForm(form)) {
+      setFormError(validateClientForm(form));
       return;
     }
 
-    mutation.mutate({
-      ...form,
-      nome: form.nome.trim(),
-      cpfCnpj: form.cpfCnpj || null,
-      telefone: form.telefone || null,
-      whatsapp: form.whatsapp || null,
-      email: form.email || null,
-      dataNascimento: form.dataNascimento || null,
-      cep: form.cep || null,
-      logradouro: form.logradouro || null,
-      numero: form.numero || null,
-      complemento: form.complemento || null,
-      bairro: form.bairro || null,
-      cidade: form.cidade || null,
-      estado: form.estado || null,
-      observacoes: form.observacoes || null,
-    });
+    mutation.mutate(clientRegistrationPayload(form));
   }
 
+  const total=query.data?.paginacao?.total??0;
+  const active=clients.filter(c=>c.ativo).length,petsCount=clients.reduce((sum,c)=>sum+(c.pets?.length||0),0),portalCount=clients.filter(c=>c.conta?.status==="ATIVA").length;
   return (
-    <div className="page-stack">
-      <section className="page-heading">
+    <div className="page-stack pv-client-directory">
+      <section className="page-heading pv-client-hero">
         <div>
-          <span className="page-kicker">Cadastros</span>
-          <h1>Clientes</h1>
-          <p>Consulte, cadastre e mantenha os dados dos tutores da organização.</p>
+          <span className="pv-client-hero-icon"><UsersRound size={25}/></span><h1>Clientes</h1><p>Encontre tutores e pets, gerencie contatos e acesse o histórico de atendimento.</p>
         </div>
         <button className="primary-button" type="button" onClick={openCreate} disabled={!canCreate}>
-          <Plus size={18} /> Novo cliente
+          <UserPlus size={19} /> Novo cliente
         </button>
       </section>
 
-      <section className="panel table-panel">
-        <div className="pv-client-filters"><label>Pesquisar por<select className="form-control" value={tipoBusca} onChange={e=>{setTipoBusca(e.target.value);setPage(1);}}><option value="TODOS">Todos os campos</option><option value="NOME">Nome do cliente</option><option value="DOCUMENTO">CPF/CNPJ</option><option value="TELEFONE">Telefone/WhatsApp</option><option value="EMAIL">E-mail</option><option value="PET">Nome do pet</option></select></label><label>Situação<select className="form-control" value={situacao} onChange={e=>{setSituacao(e.target.value);setPage(1);}}><option value="ATIVOS">Ativos</option><option value="INATIVOS">Inativos</option><option value="TODOS">Todos</option></select></label></div>
-        <div className="toolbar">
-          <label className="search-box">
-            <Search size={18} />
-            <input
-              value={search}
-              onChange={(e) => {setSearch(e.target.value);setPage(1);}}
-              placeholder="Buscar por nome, CPF, telefone ou pet..."
-            />
-          </label>
-          <span className="toolbar__count">{query.data?.paginacao?.total ?? 0} clientes</span>
+      {!modalOpen&&formError&&<InlineNotice tone="error">{formError}</InlineNotice>}
+      <div className="pv-directory-metrics" aria-label="Resumo da busca">
+        {[[UsersRound,"Clientes encontrados",query.isLoading?"—":total,"purple"],[UserRound,"Ativos nesta página",query.isLoading?"—":active,"teal"],[PawPrint,"Pets nesta página",query.isLoading?"—":petsCount,"blue"],[Globe,"Portais ativos nesta página",query.isLoading?"—":portalCount,"orange"]].map(([Icon,label,value,tone])=><div className={`pv-directory-metric pv-tone-${tone}`} key={label}><span className="pv-metric-icon"><Icon size={21}/></span><div><small>{label}</small><strong>{value}</strong></div></div>)}
+      </div>
+      <section className="panel table-panel pv-directory-table">
+        <div className="pv-directory-toolbar">
+          <div className="pv-directory-toolbar-head"><h2><ContactRound size={20}/> Lista de clientes</h2><span>{total} {total===1?"resultado":"resultados"}</span></div>
+          <div className="pv-directory-search"><label className="search-box"><Search size={19}/><input aria-label="Pesquisar clientes" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="Buscar nome, CPF, telefone, e-mail ou pet…"/></label>
+           <label className="pv-directory-filter"><span><Filter size={14}/> Pesquisar por</span><StyledSelect value={tipoBusca} onChange={e=>{setTipoBusca(e.target.value);setPage(1);}}><option value="TODOS">Todos os campos</option><option value="NOME">Nome do cliente</option><option value="DOCUMENTO">CPF/CNPJ</option><option value="TELEFONE">Telefone/WhatsApp</option><option value="EMAIL">E-mail</option><option value="PET">Nome do pet</option></StyledSelect></label>
+           <label className="pv-directory-filter"><span>Situação</span><StyledSelect value={situacao} onChange={e=>{setSituacao(e.target.value);setPage(1);}}><option value="ATIVOS">Ativos</option><option value="INATIVOS">Inativos</option><option value="TODOS">Todos</option></StyledSelect></label>
+           {(search||tipoBusca!=="TODOS"||situacao!=="ATIVOS")&&<button type="button" className="ghost-button" onClick={()=>{setSearch("");setTipoBusca("TODOS");setSituacao("ATIVOS");setPage(1);}}><X size={15}/> Limpar filtros</button>}
+          </div>
         </div>
-
         {query.isLoading ? (
           <div className="loading-state">Carregando clientes...</div>
         ) : query.isError ? (
@@ -239,22 +211,22 @@ export default function ClientsPage() {
                       <div className="person-cell">
                         <span className="avatar-soft">{client.nome.slice(0, 1).toUpperCase()}</span>
                         <div>
-                          <strong>{client.nome}</strong>
+                          <button type="button" className="pv-client-name" onClick={()=>navigate(`/clientes/${client.id}`)}>{client.nome}</button>
                           <small>{client.email || "Sem e-mail"}</small>
                         </div>
                       </div>
                     </td>
-                    <td>{formatDocument(client.cpfCnpj)}</td>
-                    <td>{formatPhone(client.whatsapp || client.telefone)}</td>
+                    <td><div className="pv-client-doc"><span>{formatDocument(client.cpfCnpj)}</span>{!validDocument(client.cpfCnpj)&&<small className="pv-profile-warning"><AlertCircle size={13}/> Revisar documento</small>}</div></td>
+                    <td><div className="pv-client-contact"><Phone size={15}/><span>{formatPhone(client.whatsapp || client.telefone)}</span></div>{!validPhone(client.whatsapp||client.telefone)&&<small className="pv-profile-warning">Revisar contato</small>}</td>
                     <td>
                       <div className="pet-tags">
-                        {client.pets?.length ? client.pets.map((pet) => <span key={pet.id}>{pet.nome}</span>) : <em>Sem pets</em>}
+                        {client.pets?.length ? client.pets.map((pet) => <span key={pet.id}><PawPrint size={12}/>{pet.nome}</span>) : <em>Sem pets</em>}
                       </div>
                     </td>
                     <td><span className={`badge ${client.ativo ? "badge--success" : "badge--muted"}`}>{client.ativo ? "Ativo" : "Inativo"}</span></td>
                     <td>
-                      <span className={`badge ${client.conta ? "badge--success" : "badge--muted"}`}>
-                        {client.conta ? "Portal ativo" : "Sem conta"}
+                      <span className={`badge ${client.conta?.status==="ATIVA" ? "badge--success" : "badge--muted"}`}>
+                        {client.conta?.status==="ATIVA" ? "Portal ativo" : client.conta ? ({PENDENTE:"Pendente",BLOQUEADA:"Bloqueada",INATIVA:"Inativa"}[client.conta.status]||"Conta cadastrada") : "Sem conta"}
                       </span>
                     </td>
                     <td className="table-actions-col">
@@ -273,70 +245,7 @@ export default function ClientsPage() {
         <div className="pv-list-pagination"><span>Página {page} de {Math.max(query.data?.paginacao?.paginas||1,1)} · {query.data?.paginacao?.total??0} clientes</span><div><button type="button" className="ghost-button" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))} aria-label="Página anterior"><ChevronLeft size={18}/></button><button type="button" className="ghost-button" disabled={page>=(query.data?.paginacao?.paginas||1)} onClick={()=>setPage(p=>p+1)} aria-label="Próxima página"><ChevronRight size={18}/></button></div></div>
       </section>
 
-      <Modal
-        open={modalOpen}
-        title={modalTitle}
-        subtitle={editingClient ? "Atualize os dados do tutor sem perder o histórico." : "Cadastre um novo tutor na organização."}
-        onClose={closeModal}
-        size="lg"
-        drawer
-        footer={
-          <>
-            <button type="button" className="ghost-button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button>
-            <button type="submit" form="client-form" className="primary-button" disabled={mutation.isPending}>
-              {mutation.isPending ? "Salvando..." : editingClient ? "Salvar alterações" : "Cadastrar cliente"}
-            </button>
-          </>
-        }
-      >
-        <form id="client-form" className="form-stack" onSubmit={submit}>
-          <InlineNotice tone="error">{formError}</InlineNotice>
-
-          <div className="form-section">
-            <div className="form-section__heading">
-              <strong>Identificação</strong>
-              <span>Dados principais do tutor.</span>
-            </div>
-            <div className="form-grid form-grid--2">
-              <FormField label="Nome completo" className="form-field--wide">
-                <input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required />
-              </FormField>
-              <FormField label="CPF / CNPJ">
-                <input className="form-control" value={form.cpfCnpj} onChange={(e) => updateField("cpfCnpj", e.target.value)} placeholder="Somente números ou formatado" />
-              </FormField>
-              <FormField label="Data de nascimento">
-                <input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} />
-              </FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Contato</strong><span>Informações usadas pela recepção e pelo portal.</span></div>
-            <div className="form-grid form-grid--3">
-              <FormField label="WhatsApp"><input className="form-control" value={form.whatsapp} onChange={(e) => updateField("whatsapp", e.target.value)} /></FormField>
-              <FormField label="Telefone"><input className="form-control" value={form.telefone} onChange={(e) => updateField("telefone", e.target.value)} /></FormField>
-              <FormField label="E-mail"><input className="form-control" type="email" value={form.email} onChange={(e) => updateField("email", e.target.value)} /></FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Endereço</strong><span>Opcional, mas útil para cadastro completo e documentos.</span></div>
-            <div className="form-grid form-grid--4">
-              <FormField label="CEP"><input className="form-control" value={form.cep} onChange={(e) => updateField("cep", e.target.value)} /></FormField>
-              <FormField label="Logradouro" className="form-field--span-2"><input className="form-control" value={form.logradouro} onChange={(e) => updateField("logradouro", e.target.value)} /></FormField>
-              <FormField label="Número"><input className="form-control" value={form.numero} onChange={(e) => updateField("numero", e.target.value)} /></FormField>
-              <FormField label="Complemento"><input className="form-control" value={form.complemento} onChange={(e) => updateField("complemento", e.target.value)} /></FormField>
-              <FormField label="Bairro"><input className="form-control" value={form.bairro} onChange={(e) => updateField("bairro", e.target.value)} /></FormField>
-              <FormField label="Cidade"><input className="form-control" value={form.cidade} onChange={(e) => updateField("cidade", e.target.value)} /></FormField>
-              <FormField label="UF"><input className="form-control" maxLength={2} value={form.estado} onChange={(e) => updateField("estado", e.target.value.toUpperCase())} /></FormField>
-            </div>
-          </div>
-
-          <FormField label="Observações">
-            <textarea className="form-control form-control--textarea" rows={3} value={form.observacoes} onChange={(e) => updateField("observacoes", e.target.value)} />
-          </FormField>
-        </form>
-      </Modal>
+      <ClientRegistrationModal open={modalOpen} editingClient={editingClient} form={form} setForm={setForm} updateField={updateField} submit={submit} formError={formError} pending={mutation.isPending} closeModal={closeModal}/>
 
       <Modal open={Boolean(deletion)} title={deleteStep===1?"Excluir cliente?":"Confirmação final"} subtitle={deletion?.nome} onClose={()=>{if(!deleteMutation.isPending)setDeletion(null);}} footer={<><button className="ghost-button" disabled={deleteMutation.isPending} onClick={()=>setDeletion(null)}>Cancelar</button>{deleteStep===1?<button className="primary-button" onClick={()=>setDeleteStep(2)}>Continuar</button>:<button className="primary-button pv-delete-submit" disabled={deletePhrase!==deletion?.nome||deleteMutation.isPending} onClick={()=>deleteMutation.mutate(deletion.id)}>{deleteMutation.isPending?"Excluindo...":"Excluir definitivamente"}</button>}</>}>
         {deleteStep===1?<p>Esta ação é irreversível. Clientes com pets, vendas ou documentos vinculados não serão apagados automaticamente.</p>:<div className="form-stack"><p>Digite exatamente <strong>{deletion?.nome}</strong> para confirmar a exclusão.</p><input className="form-control" value={deletePhrase} onChange={e=>setDeletePhrase(e.target.value)} autoComplete="off" aria-label="Confirmação por nome"/>{deleteError&&<div className="alert alert--error" role="alert">{deleteError}</div>}</div>}
@@ -344,3 +253,5 @@ export default function ClientsPage() {
     </div>
   );
 }
+
+

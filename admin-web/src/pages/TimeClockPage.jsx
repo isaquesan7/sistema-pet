@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -27,6 +28,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import "../operations-redesign.css";
 import { formatDateTime, formatTime } from "../lib/formatters.js";
 
 const POINT_LABELS = {
@@ -369,18 +371,17 @@ export default function TimeClockPage() {
   ].filter(([, , , visible]) => visible);
 
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <div>
-          <span className="page-kicker">RH e jornada</span>
+    <div className="page-stack pv-timeclock-page pv-operation-page">
+      <section className="page-heading pv-operation-hero">
+        <div className="pv-care-title"><span className="pv-care-title-icon"><Clock3 size={27}/></span><div>
           <h1>Ponto eletrônico</h1>
           <p>Batidas, ajustes auditáveis, banco de horas e fechamento mensal por CNPJ.</p>
-        </div>
+        </div></div>
         <div className="point-heading-clock"><Clock3 size={18} /><div><strong>{clock.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</strong><span>{clock.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}</span></div></div>
       </section>
 
       <div className="settings-tabs point-management-tabs">
-        {tabs.map(([value, label, Icon]) => <button key={value} type="button" className={`settings-tab ${tab === value ? "settings-tab--active" : ""}`} onClick={() => { setTab(value); setPageError(""); setPageSuccess(""); }}><Icon size={14} />{label}</button>)}
+        {tabs.map(([value, label, Icon]) => <button key={value} type="button" className={`settings-tab ${tab === value ? "settings-tab--active" : ""}`} aria-pressed={tab === value} onClick={() => { setTab(value); setPageError(""); setPageSuccess(""); }}><Icon size={14} />{label}</button>)}
       </div>
 
       <InlineNotice tone="error">{pageError}</InlineNotice>
@@ -392,18 +393,18 @@ export default function TimeClockPage() {
             <article className="panel point-punch-card">
               <div className="point-punch-card__top">
                 <div><span className="page-kicker">Registro de hoje</span><h2>{selectedEmployee?.nome || "Selecione um funcionário"}</h2><p>{selectedEmployee?.funcao?.nome || "Sem função definida"} • {selectedCompany?.nomeFantasia}</p></div>
-                <label className="point-employee-select"><span>Funcionário</span><select value={selectedEmployeeId} onChange={(e) => setSelectedEmployeeId(e.target.value)}>{eligibleEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.nome}</option>)}</select></label>
+                <label className="point-employee-select"><span>Funcionário</span><StyledSelect aria-label="Funcionário" value={selectedEmployeeId} onChange={(e) => setSelectedEmployeeId(e.target.value)}>{eligibleEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.nome}</option>)}</StyledSelect></label>
               </div>
 
               {!eligibleEmployees.length ? (
                 <div className="empty-state point-empty"><UserRound size={30} /><strong>Nenhum funcionário disponível</strong><p>Cadastre um funcionário e vincule-o ao CNPJ atual.</p></div>
               ) : (
                 <>
-                  <div className="point-status-orb"><span>{statusQuery.data?.ultimoRegistro ? POINT_SHORT[statusQuery.data.ultimoRegistro.tipo] : "Aguardando entrada"}</span><strong>{statusQuery.data?.ultimoRegistro ? formatTime(statusQuery.data.ultimoRegistro.registradoEm) : "—"}</strong><small>{statusQuery.data?.ultimoRegistro ? "último registro" : "nenhuma batida hoje"}</small></div>
+                  <div className="point-status-orb"><span>{statusQuery.isLoading ? "Consultando ponto" : statusQuery.isError ? "Ponto indisponível" : statusQuery.data?.ultimoRegistro ? POINT_SHORT[statusQuery.data.ultimoRegistro.tipo] : "Aguardando entrada"}</span><strong>{statusQuery.data?.ultimoRegistro ? formatTime(statusQuery.data.ultimoRegistro.registradoEm) : "—"}</strong><small>{statusQuery.isLoading ? "Aguarde a consulta" : statusQuery.isError ? "Tente atualizar a página" : statusQuery.data?.ultimoRegistro ? "último registro" : "nenhuma batida hoje"}</small></div>
                   <div className="point-action-grid">
                     {Object.entries(POINT_LABELS).map(([type, label]) => {
                       const Icon = POINT_ICONS[type];
-                      const enabled = isToday && permitted.includes(type) && canPunch && !punchMutation.isPending;
+                      const enabled = isToday && !statusQuery.isLoading && !statusQuery.isError && permitted.includes(type) && canPunch && !punchMutation.isPending;
                       return <button key={type} type="button" className={`point-action point-action--${type.toLowerCase()} ${enabled ? "is-enabled" : ""}`} disabled={!enabled} onClick={() => punchMutation.mutate(type)}><Icon size={18} /><span>{label}</span></button>;
                     })}
                   </div>
@@ -420,7 +421,7 @@ export default function TimeClockPage() {
           </section>
 
           {canManage && <section className="panel point-history-panel">
-            <div className="point-history-toolbar"><div><span className="page-kicker">Espelho diário</span><h2>Registros de ponto</h2></div><label><CalendarDays size={16} /><input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label></div>
+            <div className="point-history-toolbar"><div><span className="page-kicker">Espelho diário</span><h2>Registros de ponto</h2></div><label><CalendarDays size={16} /><input aria-label="Data dos registros" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label></div>
             {recordsQuery.isLoading ? <div className="loading-state">Carregando registros...</div> : recordsQuery.isError ? <div className="empty-state"><Clock3 size={30} /><strong>Não foi possível carregar o ponto</strong><p>{getApiErrorMessage(recordsQuery.error)}</p></div> : records.length === 0 ? <div className="empty-state"><Clock3 size={30} /><strong>Nenhuma batida nesta data</strong><p>Os registros aparecerão aqui assim que o funcionário bater o ponto.</p></div> : <div className="point-timeline">{[...records].sort((a,b) => effectiveDate(a) - effectiveDate(b)).map((record) => {
               const Icon = POINT_ICONS[record.tipo] || Clock3;
               const approved = latestApprovedAdjustment(record);
@@ -436,7 +437,7 @@ export default function TimeClockPage() {
         <>
           <section className="panel point-month-toolbar">
             <div><span className="page-kicker">Competência</span><strong>Fechamento mensal do ponto</strong><small>O fechamento usa somente ajustes aprovados e cria um snapshot auditável.</small></div>
-            <div className="point-month-actions"><label><CalendarDays size={15} /><input type="month" value={competence} onChange={(e) => setCompetence(e.target.value)} /></label><button type="button" className="secondary-button" onClick={() => monthlyQuery.refetch()}>Atualizar</button><button type="button" className="secondary-button" onClick={exportCsv}><FileSpreadsheet size={15} /> Exportar CSV</button><button type="button" className="primary-button" disabled={!monthly || monthly.competencia >= monthly.competenciaAtual || closeAllMutation.isPending} onClick={() => closeAllMutation.mutate()}><LockKeyhole size={15} /> {closeAllMutation.isPending ? "Fechando..." : "Fechar competência"}</button></div>
+            <div className="point-month-actions"><label><CalendarDays size={15} /><input aria-label="Competência" type="month" value={competence} onChange={(e) => setCompetence(e.target.value)} /></label><button type="button" className="secondary-button" onClick={() => monthlyQuery.refetch()}><RotateCcw size={16}/> Atualizar</button><button type="button" className="secondary-button" onClick={exportCsv}><FileSpreadsheet size={15} /> Exportar CSV</button><button type="button" className="primary-button" disabled={!monthly || monthly.competencia >= monthly.competenciaAtual || closeAllMutation.isPending} onClick={() => closeAllMutation.mutate()}><LockKeyhole size={15} /> {closeAllMutation.isPending ? "Fechando..." : "Fechar competência"}</button></div>
           </section>
 
           {monthlyQuery.isLoading ? <div className="loading-state">Calculando jornada e banco de horas...</div> : monthlyQuery.isError ? <div className="empty-state panel"><AlertTriangle size={30} /><strong>Não foi possível calcular a competência</strong><p>{getApiErrorMessage(monthlyQuery.error)}</p></div> : monthly && <>
@@ -457,50 +458,51 @@ export default function TimeClockPage() {
 
       {tab === "ajustes" && canApprove && (
         <>
-          <section className="panel point-adjustment-toolbar"><div><span className="page-kicker">Aprovação</span><strong>Solicitações de ajuste</strong><small>O horário original nunca é apagado. Somente ajustes aprovados entram no cálculo da jornada.</small></div><label><CalendarDays size={15} /><input type="month" value={competence} onChange={(e) => setCompetence(e.target.value)} /></label></section>
+          <section className="panel point-adjustment-toolbar"><div><span className="page-kicker">Aprovação</span><strong>Solicitações de ajuste</strong><small>O horário original nunca é apagado. Somente ajustes aprovados entram no cálculo da jornada.</small></div><label><CalendarDays size={15} /><input aria-label="Competência" type="month" value={competence} onChange={(e) => setCompetence(e.target.value)} /></label></section>
           {adjustmentsQuery.isLoading ? <div className="loading-state">Carregando solicitações...</div> : adjustmentsQuery.isError ? <div className="empty-state panel"><AlertTriangle size={30} /><strong>Não foi possível carregar os ajustes</strong><p>{getApiErrorMessage(adjustmentsQuery.error)}</p></div> : (adjustmentsQuery.data || []).length === 0 ? <div className="empty-state panel"><BadgeCheck size={30} /><strong>Nenhum ajuste pendente</strong><p>Não existem solicitações aguardando aprovação nesta competência.</p></div> : <section className="panel point-adjustment-list">{adjustmentsQuery.data.map((adjustment) => <article key={adjustment.id} className="point-adjustment-card"><span className="point-adjustment-icon"><PencilLine size={16} /></span><div className="point-adjustment-person"><strong>{adjustment.registro.funcionario.nome}</strong><small>{POINT_SHORT[adjustment.registro.tipo]} • solicitado por {adjustment.usuario?.nome || "usuário"}</small></div><div className="point-adjustment-times"><span><small>Original</small><strong>{formatDateTime(adjustment.horarioAnterior)}</strong></span><ArrowRight size={15} /><span><small>Solicitado</small><strong>{formatDateTime(adjustment.horarioNovo)}</strong></span></div><div className="point-adjustment-reason"><small>Motivo</small><span>{adjustment.motivo}</span></div><div className="point-adjustment-actions"><button type="button" className="secondary-button point-reject" onClick={() => reviewAdjustment(adjustment, "REJEITAR")}><XCircle size={14} /> Rejeitar</button><button type="button" className="primary-button" onClick={() => reviewAdjustment(adjustment, "APROVAR")}><BadgeCheck size={14} /> Aprovar</button></div></article>)}</section>}
         </>
       )}
 
-      <Modal open={Boolean(adjusting)} title="Solicitar ajuste de ponto" onClose={() => setAdjusting(null)}>
-        <form onSubmit={submitAdjustment}>
+      <Modal open={Boolean(adjusting)} title="Solicitar ajuste de ponto" icon={PencilLine} onClose={() => setAdjusting(null)} footer={<><button type="button" className="secondary-button" onClick={() => setAdjusting(null)}>Cancelar</button><button type="submit" form="point-adjust-form" className="primary-button" disabled={adjustMutation.isPending}>{adjustMutation.isPending ? "Enviando..." : "Enviar para aprovação"}</button></>}>
+        <form id="point-adjust-form" className="pv-point-form" onSubmit={submitAdjustment}>
           <div className="modal-body form-stack">
             <InlineNotice tone="error">{adjustError}</InlineNotice>
             <InlineNotice tone="info">O PointVet preserva a batida original. O novo horário só entra no espelho e no banco de horas após aprovação.</InlineNotice>
-            <FormField label="Registro atual"><input value={adjusting ? `${POINT_SHORT[adjusting.tipo]} • ${formatDateTime(effectiveDate(adjusting))}` : ""} disabled /></FormField>
-            <FormField label="Novo horário"><input type="datetime-local" value={adjustForm.horarioNovo} onChange={(e) => setAdjustForm((current) => ({ ...current, horarioNovo: e.target.value }))} /></FormField>
-            <FormField label="Motivo"><textarea rows="4" value={adjustForm.motivo} onChange={(e) => setAdjustForm((current) => ({ ...current, motivo: e.target.value }))} placeholder="Ex.: funcionário esqueceu de registrar o retorno do intervalo." /></FormField>
+            <FormField label="Registro atual"><input className="form-control" value={adjusting ? `${POINT_SHORT[adjusting.tipo]} • ${formatDateTime(effectiveDate(adjusting))}` : ""} disabled /></FormField>
+            <FormField label="Novo horário"><input className="form-control" type="datetime-local" value={adjustForm.horarioNovo} onChange={(e) => setAdjustForm((current) => ({ ...current, horarioNovo: e.target.value }))} /></FormField>
+            <FormField label="Motivo"><textarea className="form-control form-control--textarea" rows="4" value={adjustForm.motivo} onChange={(e) => setAdjustForm((current) => ({ ...current, motivo: e.target.value }))} placeholder="Ex.: funcionário esqueceu de registrar o retorno do intervalo." /></FormField>
           </div>
-          <div className="modal-footer"><button type="button" className="text-button" onClick={() => setAdjusting(null)}>Cancelar</button><button className="primary-button" disabled={adjustMutation.isPending}>{adjustMutation.isPending ? "Enviando..." : "Enviar para aprovação"}</button></div>
+
         </form>
       </Modal>
 
-      <Modal open={Boolean(reviewing)} title={reviewForm.decisao === "APROVAR" ? "Aprovar ajuste" : "Rejeitar ajuste"} onClose={() => setReviewing(null)}>
-        <form onSubmit={submitReview}>
+      <Modal open={Boolean(reviewing)} title={reviewForm.decisao === "APROVAR" ? "Aprovar ajuste" : "Rejeitar ajuste"} icon={BadgeCheck} onClose={() => setReviewing(null)} footer={<><button type="button" className="secondary-button" onClick={() => setReviewing(null)}>Cancelar</button><button type="submit" form="point-review-form" className={reviewForm.decisao === "APROVAR" ? "primary-button" : "secondary-button point-reject"} disabled={analyzeMutation.isPending}>{analyzeMutation.isPending ? "Salvando..." : reviewForm.decisao === "APROVAR" ? "Aprovar ajuste" : "Confirmar rejeição"}</button></>}>
+        <form id="point-review-form" className="pv-point-form" onSubmit={submitReview}>
           <div className="modal-body form-stack">
             <InlineNotice tone="error">{reviewError}</InlineNotice>
             {reviewing && <div className="point-review-summary"><strong>{reviewing.registro.funcionario.nome}</strong><span>{formatDateTime(reviewing.horarioAnterior)} → {formatDateTime(reviewing.horarioNovo)}</span><small>{reviewing.motivo}</small></div>}
             <InlineNotice tone={reviewForm.decisao === "APROVAR" ? "info" : "warning"}>{reviewForm.decisao === "APROVAR" ? "Ao aprovar, o novo horário passa a valer nos cálculos do ponto." : "A batida original continuará válida e esta solicitação ficará registrada como rejeitada."}</InlineNotice>
-            <FormField label="Observação da análise (opcional)"><textarea rows="3" value={reviewForm.observacao} onChange={(e) => setReviewForm((current) => ({ ...current, observacao: e.target.value }))} /></FormField>
+            <FormField label="Observação da análise (opcional)"><textarea className="form-control form-control--textarea" rows="3" value={reviewForm.observacao} onChange={(e) => setReviewForm((current) => ({ ...current, observacao: e.target.value }))} /></FormField>
           </div>
-          <div className="modal-footer"><button type="button" className="text-button" onClick={() => setReviewing(null)}>Cancelar</button><button className={reviewForm.decisao === "APROVAR" ? "primary-button" : "secondary-button"} disabled={analyzeMutation.isPending}>{analyzeMutation.isPending ? "Salvando..." : reviewForm.decisao === "APROVAR" ? "Aprovar ajuste" : "Confirmar rejeição"}</button></div>
+
         </form>
       </Modal>
 
-      <Modal open={Boolean(reopening)} title="Reabrir competência" onClose={() => setReopening(null)}>
-        <form onSubmit={(event) => { event.preventDefault(); if (reopenReason.trim().length < 5) return setReopenError("Informe um motivo com pelo menos 5 caracteres."); reopenMutation.mutate(); }}>
-          <div className="modal-body form-stack"><InlineNotice tone="error">{reopenError}</InlineNotice><InlineNotice tone="warning">A reabertura será auditada e permitirá novos ajustes. Se houver competências posteriores fechadas, elas precisam ser reabertas primeiro.</InlineNotice><FormField label="Funcionário"><input value={reopening?.funcionario.nome || ""} disabled /></FormField><FormField label="Motivo da reabertura"><textarea rows="4" value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} /></FormField></div>
-          <div className="modal-footer"><button type="button" className="text-button" onClick={() => setReopening(null)}>Cancelar</button><button className="primary-button" disabled={reopenMutation.isPending}>{reopenMutation.isPending ? "Reabrindo..." : "Reabrir competência"}</button></div>
+      <Modal open={Boolean(reopening)} title="Reabrir competência" icon={RotateCcw} onClose={() => setReopening(null)} footer={<><button type="button" className="secondary-button" onClick={() => setReopening(null)}>Cancelar</button><button type="submit" form="point-reopen-form" className="primary-button" disabled={reopenMutation.isPending}>{reopenMutation.isPending ? "Reabrindo..." : "Reabrir competência"}</button></>}>
+        <form id="point-reopen-form" className="pv-point-form" onSubmit={(event) => { event.preventDefault(); if (reopenReason.trim().length < 5) return setReopenError("Informe um motivo com pelo menos 5 caracteres."); reopenMutation.mutate(); }}>
+          <div className="modal-body form-stack"><InlineNotice tone="error">{reopenError}</InlineNotice><InlineNotice tone="warning">A reabertura será auditada e permitirá novos ajustes. Se houver competências posteriores fechadas, elas precisam ser reabertas primeiro.</InlineNotice><FormField label="Funcionário"><input className="form-control" value={reopening?.funcionario.nome || ""} disabled /></FormField><FormField label="Motivo da reabertura"><textarea className="form-control form-control--textarea" rows="4" value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} /></FormField></div>
+
         </form>
       </Modal>
 
-      <Modal open={Boolean(detailRow)} title={detailRow ? `Espelho mensal — ${detailRow.funcionario.nome}` : "Espelho mensal"} onClose={() => setDetailRow(null)}>
-        {detailRow && <div className="modal-body point-month-detail">
+      <Modal open={Boolean(detailRow)} title={detailRow ? `Espelho mensal — ${detailRow.funcionario.nome}` : "Espelho mensal"} icon={ClipboardCheck} size="lg" onClose={() => setDetailRow(null)} footer={<button type="button" className="primary-button" onClick={() => setDetailRow(null)}>Fechar</button>}>
+        {detailRow && <div className="modal-body point-month-detail pv-point-form">
           <div className="point-month-detail-summary"><div><span>Previsto</span><strong>{formatMinutes(detailRow.minutosPrevistos)}</strong></div><div><span>Trabalhado</span><strong>{formatMinutes(detailRow.minutosTrabalhados)}</strong></div><div><span>Saldo mês</span><strong className={detailRow.saldoBancoCompetencia < 0 ? "point-negative" : "point-positive"}>{formatMinutes(detailRow.saldoBancoCompetencia, { signed: true })}</strong></div><div><span>Banco acumulado</span><strong className={detailRow.saldoBancoAcumulado < 0 ? "point-negative" : "point-positive"}>{formatMinutes(detailRow.saldoBancoAcumulado, { signed: true })}</strong></div></div>
           <div className="point-day-list">{detailRow.dias.length === 0 ? <div className="empty-state"><CalendarDays size={26} /><strong>Sem jornada no período</strong></div> : detailRow.dias.map((dia) => <article key={dia.data} className="point-day-card"><header><div><strong>{formatDateKey(dia.data)}</strong><small>{dia.jornada ? `${dia.jornada.entradaPrevista}–${dia.jornada.saidaPrevista}` : "Sem jornada prevista"}</small></div><span className={dia.saldoBanco < 0 ? "point-negative" : "point-positive"}>{formatMinutes(dia.saldoBanco, { signed: true })}</span></header><div className="point-day-metrics"><span>Previsto <b>{formatMinutes(dia.minutosPrevistos)}</b></span><span>Trabalhado <b>{formatMinutes(dia.minutosTrabalhados)}</b></span><span>Pausa <b>{formatMinutes(dia.minutosPausa)}</b></span></div>{dia.divergencias.length > 0 && <div className="point-divergences">{dia.divergencias.map((div, index) => <span key={`${div.tipo}-${index}`} className={`point-divergence point-divergence--${div.severidade.toLowerCase()}`}><AlertTriangle size={11} /> {DIVERGENCE_LABELS[div.tipo] || div.tipo}: {div.mensagem}</span>)}</div>}</article>)}</div>
         </div>}
-        <div className="modal-footer"><button type="button" className="primary-button" onClick={() => setDetailRow(null)}>Fechar</button></div>
+
       </Modal>
     </div>
   );
 }
+

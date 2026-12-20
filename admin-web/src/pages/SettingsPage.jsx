@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Edit3, Palette, Plus, Puzzle, Tags } from "lucide-react";
@@ -6,6 +7,8 @@ import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import UnifiedRoleAcceptancePanel from "../components/UnifiedRoleAcceptancePanel.jsx";
+import {POINTVET_IS_STAGING} from "../lib/stagingEnvironment.js";
 
 const tabs = [
   ["marca", "Marca", Palette],
@@ -48,7 +51,7 @@ export default function SettingsPage() {
           <h1>Configurações</h1>
           <p>Personalize a organização e alimente os cadastros auxiliares do PointVet.</p>
         </div>
-        <div className="company-badge"><Building2 size={18} /><div><strong>{selectedCompany?.nomeFantasia}</strong><span>Configurações compartilhadas da organização</span></div></div>
+        <div className="company-badge"><Building2 size={18} /><div><strong>{selectedCompany?.nomeFantasia}</strong><span>Configurações compartilhadas da organização</span>{selectedOrganization?.id && <span>Identificador da organização (suporte): {selectedOrganization.id}</span>}</div></div>
       </section>
 
       <div className="settings-tabs" role="tablist">
@@ -66,9 +69,38 @@ export default function SettingsPage() {
       {activeTab === "especies" && <SpeciesSettings canManage={canManageAux} />}
       {activeTab === "racas" && <BreedsSettings canManage={canManageAux} />}
       {activeTab === "categorias" && <CategoriesSettings canManage={canManageCatalog} />}
-      {activeTab === "modulos" && <ModulesSettings canManage={canManageOrg} organizationId={selectedOrganization?.id} onModulesChanged={updateOrganizationModules} />}
+      {activeTab === "modulos" && <><ModulesSettings canManage={canManageOrg} organizationId={selectedOrganization?.id} onModulesChanged={updateOrganizationModules} /><UnifiedPdvPreference canManage={canManageOrg} organization={organizationQuery.data} onUpdated={(config)=>{
+        updateOrganizationConfig(selectedOrganization.id,config);
+        queryClient.invalidateQueries({queryKey:["organization"]});
+        queryClient.invalidateQueries({queryKey:["unified-pdv-status"]});
+        queryClient.invalidateQueries({queryKey:["unified-eligibility"]});
+      }}/>{POINTVET_IS_STAGING&&hasPermission("pdv.acessar")&&<PdvRoleAcceptanceSettings organizationId={selectedOrganization?.id} companyId={selectedCompany?.id}/>}</>}
     </div>
   );
+}
+
+/** Somente homologação: diagnóstico de autorização fora da frente de caixa.
+ * O servidor continua sendo a única fonte de RBAC; nenhuma mutação financeira.
+ */
+function PdvRoleAcceptanceSettings({organizationId,companyId}){
+ const [visible,setVisible]=useState(false);
+ const query=useQuery({
+  queryKey:["pdv-role-acceptance-settings",organizationId,companyId],
+  enabled:visible&&Boolean(organizationId&&companyId),
+  queryFn:async()=>(await api.get("/pdv-unificado/disponibilidade")).data.dados,
+  retry:false,
+ });
+ return <section className="panel settings-section">
+  <div className="panel__heading"><div><span>Homologação · somente staging</span>
+   <h2>Perfis e permissões do PDV</h2>
+   <p>Área administrativa para conferir, sem conceder, acesso por CNPJ com contas independentes de atendente e supervisor.</p>
+  </div></div>
+  <button type="button" className="ghost-button" aria-expanded={visible}
+   onClick={()=>setVisible(v=>!v)}>{visible?"Ocultar diagnóstico":"Conferir permissões por CNPJ"}</button>
+  {visible&&<UnifiedRoleAcceptancePanel availability={!query.isFetching&&!query.isError?query.data:null}
+   refreshing={query.isFetching} errorMessage={query.isError?getApiErrorMessage(query.error):null}
+   onRefresh={()=>query.refetch()}/>}
+ </section>;
 }
 
 function BrandSettings({ organization, loading, canManage, onUpdated }) {
@@ -165,11 +197,11 @@ function BreedsSettings({ canManage }) {
     onError: (e) => setError(getApiErrorMessage(e)),
   });
 
-  return <SettingsList title="Raças" description="As raças são vinculadas a uma espécie e podem ser adicionadas aos poucos." icon={Tags} actionLabel="Nova raça" canManage={canManage && (speciesQuery.data || []).length > 0} onAdd={() => { setModal({}); setForm({ especieId: speciesFilter || speciesQuery.data?.[0]?.id || "", nome: "" }); setError(""); }} extra={<select className="compact-select" value={speciesFilter} onChange={(e) => setSpeciesFilter(e.target.value)}><option value="">Todas as espécies</option>{(speciesQuery.data || []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select>}>
+  return <SettingsList title="Raças" description="As raças são vinculadas a uma espécie e podem ser adicionadas aos poucos." icon={Tags} actionLabel="Nova raça" canManage={canManage && (speciesQuery.data || []).length > 0} onAdd={() => { setModal({}); setForm({ especieId: speciesFilter || speciesQuery.data?.[0]?.id || "", nome: "" }); setError(""); }} extra={<StyledSelect className="compact-select" value={speciesFilter} onChange={(e) => setSpeciesFilter(e.target.value)}><option value="">Todas as espécies</option>{(speciesQuery.data || []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</StyledSelect>}>
     {(breedsQuery.data || []).map((item) => <SettingsRow key={item.id} title={item.nome} meta={item.especie?.nome || "Espécie"} onEdit={canManage ? () => { setModal(item); setForm({ especieId: item.especieId || item.especie?.id || "", nome: item.nome }); setError(""); } : null} />)}
     {!breedsQuery.isLoading && (breedsQuery.data || []).length === 0 ? <MiniEmpty text="Nenhuma raça cadastrada para este filtro." /> : null}
     <Modal open={Boolean(modal)} title={modal?.id ? "Editar raça" : "Nova raça"} onClose={() => setModal(null)} footer={<><button className="ghost-button" onClick={() => setModal(null)}>Cancelar</button><button className="primary-button" onClick={() => mutation.mutate()} disabled={!form.nome.trim() || !form.especieId || mutation.isPending}>{mutation.isPending ? "Salvando..." : "Salvar"}</button></>}>
-      <InlineNotice tone="error">{error}</InlineNotice><div className="form-grid form-grid--2"><FormField label="Espécie"><select className="form-control" value={form.especieId} disabled={Boolean(modal?.id)} onChange={(e) => setForm({ ...form, especieId: e.target.value })}>{(speciesQuery.data || []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></FormField><FormField label="Nome da raça"><input className="form-control" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></FormField></div>
+      <InlineNotice tone="error">{error}</InlineNotice><div className="form-grid form-grid--2"><FormField label="Espécie"><StyledSelect className="form-control" value={form.especieId} disabled={Boolean(modal?.id)} onChange={(e) => setForm({ ...form, especieId: e.target.value })}>{(speciesQuery.data || []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</StyledSelect></FormField><FormField label="Nome da raça"><input className="form-control" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></FormField></div>
     </Modal>
   </SettingsList>;
 }
@@ -192,7 +224,7 @@ function CategoriesSettings({ canManage }) {
     {categories.map((item) => <SettingsRow key={item.id} title={item.nome} meta={`${item.pai ? `Subcategoria de ${item.pai.nome}` : type === "PRODUTO" ? "Produto" : "Serviço"} · ${item._count?.itens ?? 0} item(ns)`} onEdit={canManage ? () => { setModal(item); setForm({ tipo: item.tipo, nome: item.nome, descricao: item.descricao || "", parentId: item.parentId || item.pai?.id || "", ordem: item.ordem || 0 }); setError(""); } : null} />)}
     {!query.isLoading && categories.length === 0 ? <MiniEmpty text={`Nenhuma categoria de ${type === "PRODUTO" ? "produto" : "serviço"} cadastrada.`} /> : null}
     <Modal open={Boolean(modal)} title={modal?.id ? "Editar categoria" : "Nova categoria"} onClose={() => setModal(null)} footer={<><button className="ghost-button" onClick={() => setModal(null)}>Cancelar</button><button className="primary-button" onClick={() => mutation.mutate()} disabled={!form.nome.trim() || mutation.isPending}>{mutation.isPending ? "Salvando..." : "Salvar"}</button></>}>
-      <InlineNotice tone="error">{error}</InlineNotice><div className="form-stack"><div className="form-grid form-grid--2"><FormField label="Tipo"><select className="form-control" value={type} disabled><option value="PRODUTO">Produto</option><option value="SERVICO">Serviço</option></select></FormField><FormField label="Ordem"><input className="form-control" type="number" min="0" value={form.ordem} onChange={(e) => setForm({ ...form, ordem: e.target.value })} /></FormField><FormField label="Nome" className="form-field--wide"><input className="form-control" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></FormField><FormField label="Categoria pai" className="form-field--wide"><select className="form-control" value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}><option value="">Sem categoria pai</option>{categories.filter((c) => c.id !== modal?.id).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></FormField></div><FormField label="Descrição"><textarea className="form-control form-control--textarea" rows={3} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></FormField></div>
+      <InlineNotice tone="error">{error}</InlineNotice><div className="form-stack"><div className="form-grid form-grid--2"><FormField label="Tipo"><StyledSelect className="form-control" value={type} disabled><option value="PRODUTO">Produto</option><option value="SERVICO">Serviço</option></StyledSelect></FormField><FormField label="Ordem"><input className="form-control" type="number" min="0" value={form.ordem} onChange={(e) => setForm({ ...form, ordem: e.target.value })} /></FormField><FormField label="Nome" className="form-field--wide"><input className="form-control" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></FormField><FormField label="Categoria pai" className="form-field--wide"><StyledSelect className="form-control" value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}><option value="">Sem categoria pai</option>{categories.filter((c) => c.id !== modal?.id).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</StyledSelect></FormField></div><FormField label="Descrição"><textarea className="form-control form-control--textarea" rows={3} value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} /></FormField></div>
     </Modal>
   </SettingsList>;
 }
@@ -220,3 +252,21 @@ function SettingsRow({ title, meta, onEdit }) {
 }
 
 function MiniEmpty({ text }) { return <div className="mini-empty">{text}</div>; }
+
+/** A mesma tela /pdv alterna entre catálogo individual e inteligente, sem mudar gates financeiros. */
+function UnifiedPdvPreference({canManage,organization,onUpdated}){
+ const qc=useQueryClient();
+ const [error,setError]=useState("");
+ const mutation=useMutation({
+  mutationFn:async enabled=>(await api.patch("/organizacao/configuracao",{pdvUnificadoHabilitado:enabled})).data.configuracao,
+  onSuccess:config=>{setError("");onUpdated?.(config);qc.invalidateQueries({queryKey:["organization"]});},
+  onError:e=>setError(getApiErrorMessage(e))
+ });
+ const preferred=Boolean(organization?.configuracao?.pdvUnificadoHabilitado);
+ return <section className="panel settings-section"><div className="panel__heading"><div><span>PDV · Organização</span><h2>Modo de operação do PDV</h2><p>Uma única página para as vendas. Escolha quais empresas podem aparecer no catálogo; permissões, caixa e faturamento continuam separados.</p></div></div>
+ {error&&<div className="alert alert--error" role="alert">{error}</div>}
+ <label className="module-toggle"><div><strong>PDV Unificado Inteligente</strong><span>Reúne produtos e serviços dos CNPJs autorizados em uma comanda, com totais por empresa e fechamento protegido.</span></div><input type="checkbox" checked={preferred} disabled={!canManage||mutation.isPending||!organization} onChange={e=>mutation.mutate(e.target.checked)} aria-label="PDV Unificado Inteligente"/></label>
+ <p style={{fontSize:14,lineHeight:1.6,marginTop:12}}><strong>{preferred?"Selecionado: PDV Inteligente":"Selecionado: PDV por empresa"}.</strong> O catálogo muda na mesma página <strong>PDV</strong>. Esta preferência não libera pagamentos: o fechamento multiempresa depende de autorização independente na API, de caixas válidos e dos controles de segurança. Sem autorização, vendas individuais continuam disponíveis temporariamente.</p>
+ </section>;
+}
+
