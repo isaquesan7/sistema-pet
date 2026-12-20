@@ -10,3 +10,13 @@ CREATE TABLE platform_support_attachments (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX platform_support_attachments_message_idx ON platform_support_attachments(message_id);
+
+
+-- Older versions require text; the new writer may send an attachment-only
+-- reply. Keep the nonempty-body invariant unless the atomic writer attaches files.
+ALTER TABLE platform_support_messages
+    ADD COLUMN has_attachments BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE platform_support_messages
+    DROP CONSTRAINT platform_support_messages_body_check,
+    ADD CONSTRAINT platform_support_messages_body_check
+    CHECK (char_length(body) BETWEEN 1 AND 4000 OR (char_length(body)=0 AND has_attachments));

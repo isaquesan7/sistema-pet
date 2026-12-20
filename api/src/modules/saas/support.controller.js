@@ -32,7 +32,7 @@ export async function openSupport(req,res,next){
   const id=await prisma.$transaction(async tx=>{
    const created=await tx.$queryRaw`INSERT INTO platform_support_tickets(organization_id,subject,category,opened_by)
     VALUES(${req.organizacao.id},${subject.trim()},${category},${req.usuario.id}) RETURNING id::text`;
-   const message=await tx.$queryRaw`INSERT INTO platform_support_messages(ticket_id,author_id,body) VALUES(${created[0].id}::uuid,${req.usuario.id},${body.trim()}) RETURNING id::text`;
+   const message=await tx.$queryRaw`INSERT INTO platform_support_messages(ticket_id,author_id,body,has_attachments) VALUES(${created[0].id}::uuid,${req.usuario.id},${body.trim()},${files.length>0}) RETURNING id::text`;
    await insertSupportAttachments(tx,message[0].id,files);
    return created[0].id;
   });
@@ -76,7 +76,7 @@ export async function replySupport(req,res,next){
     ? await tx.$queryRaw`SELECT id FROM platform_support_tickets WHERE id=${id}::uuid FOR UPDATE`
     : await tx.$queryRaw`SELECT id FROM platform_support_tickets WHERE id=${id}::uuid AND organization_id=${req.organizacao.id} FOR UPDATE`;
    if(!ticket.length)return false;
-   const message=await tx.$queryRaw`INSERT INTO platform_support_messages(ticket_id,author_id,is_staff,body) VALUES(${id}::uuid,${req.usuario.id},${staff},${body.trim()}) RETURNING id::text`;
+   const message=await tx.$queryRaw`INSERT INTO platform_support_messages(ticket_id,author_id,is_staff,body,has_attachments) VALUES(${id}::uuid,${req.usuario.id},${staff},${body.trim()},${files.length>0}) RETURNING id::text`;
    await insertSupportAttachments(tx,message[0].id,files);
    await tx.$executeRaw`UPDATE platform_support_tickets SET updated_at=now(),status=${staff?"AGUARDANDO_CLIENTE":"EM_ANALISE"} WHERE id=${id}::uuid`;
    return true;
