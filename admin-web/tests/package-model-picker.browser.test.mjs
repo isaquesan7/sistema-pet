@@ -78,3 +78,6 @@ test("finance redesign: desktop quick categories, clients, suppliers, settlement
 test("finance redesign: mobile forms, nested registries, filters and safe payment flows",{timeout:90000},t=>runBrowser(t,{fixture:"finance-redesign",dataset:"financeTest",errorKey:"financeError",timezone:"America/Sao_Paulo",width:390,height:844}));
 test("reports redesign: desktop filters, consolidated totals, ranking, CSV and failures",{timeout:90000},t=>runBrowser(t,{fixture:"reports-redesign",dataset:"reportTest",errorKey:"reportError",timezone:"America/Sao_Paulo"}));
 test("reports redesign: mobile seven tabs and responsive filters, search, CSV, company switching",{timeout:90000},t=>runBrowser(t,{fixture:"reports-redesign",dataset:"reportTest",errorKey:"reportError",timezone:"America/Sao_Paulo",width:390,height:844}));
+
+test("support center: desktop customer inbox, chat, status and platform console, organization isolation", {timeout:90000}, t=>runBrowser(t,{fixture:"support-redesign",dataset:"supportTest",errorKey:"supportError",timezone:"America/Sao_Paulo"}));
+test("support center: mobile conversation navigation, modal, no overflow and scoped operations", {timeout:90000}, t=>runBrowser(t,{fixture:"support-redesign",dataset:"supportTest",errorKey:"supportError",timezone:"America/Sao_Paulo",width:390,height:844}));
