@@ -1,7 +1,7 @@
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from "react";
 import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
 import {useNavigate} from "react-router-dom";
-import {Boxes,Edit3,Package,Plus,Search,Stethoscope,Scissors,PawPrint,PackagePlus,TrendingUp,CheckCircle2,Tag,SlidersHorizontal,Calculator,Warehouse,CalendarClock,Clock,History,Power,Barcode,ChevronLeft,ChevronRight,X} from "lucide-react";
+import {Boxes,Edit3,Package,Plus,Search,Stethoscope,Scissors,PawPrint,PackagePlus,TrendingUp,CheckCircle2,Tag,SlidersHorizontal,Calculator,Warehouse,CalendarClock,Clock,History,Power,Barcode,ChevronLeft,ChevronRight,X,FlaskConical,Trash2,LockKeyhole} from "lucide-react";
 import api,{getApiErrorMessage} from "../lib/api.js";
 import {useAuth} from "../context/AuthContext.jsx";
 import {getSelectedCompanyId} from "../lib/storage.js";
@@ -10,7 +10,7 @@ import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
 import StyledSelect from "../components/StyledSelect.jsx";
 import {formatCurrency,formatDateTime,formatPercent} from "../lib/formatters.js";
-import {unitOptions,n,calculateFromPrice,calculateFromMarkup,normalizeItem,catalogPayload,catalogSummary} from "../lib/catalogRegistration.js";
+import {unitOptions,n,calculateFromPrice,calculateFromMarkup,normalizeItem,catalogPayload,catalogSummary,isInternalSupply} from "../lib/catalogRegistration.js";
 import "../clients.css";
 import "../catalog-redesign.css";
 
@@ -45,8 +45,8 @@ function Metric({icon:Icon,label,value,description,tone}){
 function Section({icon:Icon,tone,title,description,children}){
  return <section className={`pv-registration-section pv-registration-section--${tone} pv-catalog-section`}><header><span className="pv-registration-icon"><Icon size={21}/></span><div><h3>{title}</h3><p>{description}</p></div></header>{children}</section>;
 }
-function CheckCard({label,description,checked,onChange,icon:Icon,disabled}){
- return <label className="check-card pv-catalog-check" data-checked={checked}><input type="checkbox" checked={checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/><span className="pv-catalog-check-text"><strong>{label}</strong><small>{description}</small></span>{Icon&&<Icon size={18} aria-hidden="true" className="pv-catalog-check-icon"/>}</label>;
+function CheckCard({label,description,checked,onChange,icon:Icon,disabled,tone}){
+ return <label className="check-card pv-catalog-check" data-checked={checked} data-tone={tone}><input type="checkbox" checked={checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/><span className="pv-catalog-check-text"><strong>{label}</strong><small>{description}</small></span>{Icon&&<Icon size={18} aria-hidden="true" className="pv-catalog-check-icon"/>}</label>;
 }
 function Ratio({value}){
  const negative=value!=null&&Number(value)<0;
@@ -61,7 +61,7 @@ function CatalogWorkspace(){
  const {hasPermission,selectedCompany,selectedOrganization}=useAuth(),qc=useQueryClient(),navigate=useNavigate();
  const companyId=selectedCompany?.id,orgId=selectedOrganization?.id,canManage=hasPermission("catalogo.gerenciar");
  const canViewStock=hasPermission("estoque.visualizar")&&selectedOrganization?.modulos?.includes("ESTOQUE"),canEnterStock=canViewStock&&hasPermission("estoque.gerenciar");
- const [type,setType]=useState("PRODUTO"),[statusFilter,setStatusFilter]=useState("ATIVOS"),[categoryFilter,setCategoryFilter]=useState(""),[search,setSearch]=useState(""),[page,setPage]=useState(1);
+ const [type,setType]=useState("PRODUTO"),[statusFilter,setStatusFilter]=useState("ATIVOS"),[categoryFilter,setCategoryFilter]=useState(""),[usageFilter,setUsageFilter]=useState(""),[search,setSearch]=useState(""),[page,setPage]=useState(1);
  const deferredSearch=useDeferredValue(search);
  const [modalOpen,setModalOpen]=useState(false),[editing,setEditing]=useState(null),[form,setForm]=useState(()=>normalizeItem(null)),[pricingBasis,setPricingBasis]=useState("price"),[formError,setFormError]=useState(""),[pageError,setPageError]=useState(""),[opening,setOpening]=useState(false);
  const [lookup,setLookup]=useState(null),[lookupName,setLookupName]=useState(""),[lookupError,setLookupError]=useState(""),[draftBrands,setDraftBrands]=useState([]);
@@ -76,7 +76,7 @@ function CatalogWorkspace(){
  const lots=stockQuery.data?.lotes||[];
  const suppliesQuery=useQuery({queryKey:["catalog-supplies",orgId,companyId],enabled:Boolean(companyId&&modalOpen&&form.tipo==="SERVICO"),queryFn:({signal})=>loadItems({type:"PRODUTO",search:"",active:"ATIVOS",signal})});
  const supplyProducts=(suppliesQuery.data||[]).filter(i=>i.produto?.controlaEstoque);
- const supplies=form.servico.insumos||[];
+ const supplies=form.servico.insumos||[],isSupply=isInternalSupply(form);
  const supplyProduct=id=>{const current=supplyProducts.find(i=>i.produto.id===id);if(current)return current;const saved=editing?.servico?.insumos?.find(i=>i.produtoId===id)?.produto;return saved?{...saved.item,produto:saved}:null;};
  const supplyCost=supplies.reduce((sum,line)=>sum+n(line.quantidade)*n(supplyProduct(line.produtoId)?.produto?.custoMedio),0);
  const costTotal=n(form.custoReferencia)+(form.tipo==="SERVICO"?Math.round(supplyCost*100)/100:0);
@@ -84,10 +84,10 @@ function CatalogWorkspace(){
  const addSupply=()=>{setPricingBasis("price");setForm(f=>({...f,servico:{...f.servico,insumos:[...f.servico.insumos,{produtoId:"",quantidade:"1",aplicacaoClinica:false}]}}));};
  const removeSupply=index=>{setPricingBasis("price");setForm(f=>({...f,servico:{...f.servico,insumos:f.servico.insumos.filter((_,i)=>i!==index)}}));};
 
- const items=useMemo(()=>(itemsQuery.data||[]).filter(item=>{const id=item.categoriaId||item.categoria?.id;return !categoryFilter||(categoryFilter==="NONE"?!id:id===categoryFilter);}),[itemsQuery.data,categoryFilter]);
+ const items=useMemo(()=>(itemsQuery.data||[]).filter(item=>{const id=item.categoriaId||item.categoria?.id;return (!categoryFilter||(categoryFilter==="NONE"?!id:id===categoryFilter))&&(!usageFilter||(usageFilter==="SUPPLY"?isInternalSupply(item):!isInternalSupply(item)));}),[itemsQuery.data,categoryFilter,usageFilter]);
  const summary=catalogSummary(items),pages=Math.max(1,Math.ceil(items.length/PAGE_SIZE)),currentPage=Math.min(page,pages),visible=items.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE);
  const pricing=calculateFromPrice(costTotal,form.precoVenda);
- const tone=serviceTone(selectedCompany?.tipo),Icon=type==="PRODUTO"?Package:serviceIcon(tone),kind=typeName(type);
+ const tone=serviceTone(selectedCompany?.tipo),Icon=type==="PRODUTO"?(usageFilter==="SUPPLY"?FlaskConical:Package):serviceIcon(tone),kind=type==="PRODUTO"&&usageFilter==="SUPPLY"?"insumo":typeName(type);
  const resetModal=()=>{setModalOpen(false);setEditing(null);setFormError("");setLookup(null);setDraftBrands([]);};
  const mutation=useMutation({retry:false,mutationFn:async({id,payload})=>{
   if(!companyId||getSelectedCompanyId()!==companyId||!canManage)throw Error("O CNPJ ou a permissão mudou. Abra novamente o cadastro.");
@@ -117,8 +117,8 @@ function CatalogWorkspace(){
    updateNested("produto","marca",selected);setLookup(null);
   }
  }
- function switchType(next){if(next===type)return;editRequest.current++;setOpening(false);setType(next);setSearch("");setCategoryFilter("");setPage(1);setPageError("");}
- function openCreate(){if(!canManage||lock.current)return;editRequest.current++;setOpening(false);setEditing(null);setDraftBrands([]);setForm({...normalizeItem(null),tipo:type});setPricingBasis("price");setFormError("");setModalOpen(true);}
+ function switchType(next){if(next===type)return;editRequest.current++;setOpening(false);setType(next);setSearch("");setCategoryFilter("");setUsageFilter("");setPage(1);setPageError("");}
+ function openCreate(){if(!canManage||lock.current)return;editRequest.current++;setOpening(false);setEditing(null);setDraftBrands([]);const draft={...normalizeItem(null),tipo:type};if(type==="PRODUTO"&&usageFilter==="SUPPLY")draft.produto.somenteInsumo=true;setForm(draft);setPricingBasis("price");setFormError("");setModalOpen(true);}
  async function openEdit(item){
   if(!canManage||lock.current)return;const request=++editRequest.current;setPageError("");setOpening(true);
   try{const {data}=await api.get(`/catalogo/itens/${item.id}`);if(!mounted.current||request!==editRequest.current||getSelectedCompanyId()!==companyId)return;
@@ -137,7 +137,8 @@ function CatalogWorkspace(){
  }
  function updateField(name,value){setForm(f=>({...f,[name]:value}));}
  function updateNested(section,name,value){setForm(f=>({...f,[section]:{...f[section],[name]:value}}));}
- function handleCost(value){setForm(f=>{const next={...f,custoReferencia:value},total=n(value)+(f.tipo==="SERVICO"?supplyCost:0),calc=pricingBasis==="markup"?calculateFromMarkup(total,f.markupPercentual):calculateFromPrice(total,f.precoVenda);if(pricingBasis==="markup")next.precoVenda=String(calc.preco);else next.markupPercentual=String(calc.markup);return next;});}
+ function toggleSupply(value){setPricingBasis("price");setForm(f=>({...f,precoVenda:"0.00",markupPercentual:"0.00",produto:{...f.produto,somenteInsumo:value,controlaEstoque:value?true:f.produto.controlaEstoque}}));}
+ function handleCost(value){setForm(f=>{const next={...f,custoReferencia:value};if(isInternalSupply(f))return next;const total=n(value)+(f.tipo==="SERVICO"?supplyCost:0),calc=pricingBasis==="markup"?calculateFromMarkup(total,f.markupPercentual):calculateFromPrice(total,f.precoVenda);if(pricingBasis==="markup")next.precoVenda=String(calc.preco);else next.markupPercentual=String(calc.markup);return next;});}
  function handlePrice(value){setPricingBasis("price");setForm(f=>({...f,precoVenda:value,markupPercentual:String(calculateFromPrice(costTotal,value).markup)}));}
  function handleMarkup(value){setPricingBasis("markup");setForm(f=>({...f,markupPercentual:value,precoVenda:String(calculateFromMarkup(costTotal,value).preco)}));}
  function submit(e){e.preventDefault();saveItem(false);}
@@ -148,9 +149,9 @@ function CatalogWorkspace(){
   const openStock=requestStock&&!!canEnterStock&&form.tipo==="PRODUTO"&&form.produto.controlaEstoque;
   lock.current=true;mutation.mutate({id:editing?.id,payload:catalogPayload(form,Boolean(editing)),openStock});
  }
- const hasFilters=Boolean(search||categoryFilter||statusFilter!=="ATIVOS");
- const clearFilters=()=>{setSearch("");setStatusFilter("ATIVOS");setCategoryFilter("");setPage(1);};
- const itemIcon=form.tipo==="PRODUTO"?Package:serviceIcon(serviceTone(selectedCompany?.tipo,{nome:form.nome,categoria:categories.find(c=>c.id===form.categoriaId)}));
+ const hasFilters=Boolean(search||categoryFilter||usageFilter||statusFilter!=="ATIVOS");
+ const clearFilters=()=>{setSearch("");setStatusFilter("ATIVOS");setCategoryFilter("");setUsageFilter("");setPage(1);};
+ const itemKind=isSupply?"insumo":typeName(form.tipo),itemIcon=isSupply?FlaskConical:form.tipo==="PRODUTO"?Package:serviceIcon(serviceTone(selectedCompany?.tipo,{nome:form.nome,categoria:categories.find(c=>c.id===form.categoriaId)}));
  return <div className="page-stack pv-catalog-page" data-catalog-type={type} data-service-tone={tone}>
   <section className="page-heading pv-client-hero"><div><span className="pv-client-hero-icon"><Boxes size={27}/></span><h1>Produtos e serviços</h1><p>Gerencie o catálogo, preços e disponibilidade por empresa.</p></div><button className="primary-button pv-catalog-new-button" type="button" onClick={openCreate} disabled={!canManage||!companyId}><Plus size={18}/> Novo {kind}</button></section>
   <section className="pv-catalog-tabs" aria-label="Tipo de catálogo">
@@ -170,25 +171,27 @@ function CatalogWorkspace(){
      <label className="search-box"><Search size={18}/><input aria-label="Buscar no catálogo" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="Buscar por nome, código ou código de barras..."/></label>
      <label className="pv-directory-filter"><span><Tag size={14}/> Categoria</span><StyledSelect className="form-control" aria-label="Filtrar categoria" value={categoryFilter} onChange={e=>{setCategoryFilter(e.target.value);setPage(1);}}><option value="">Todas</option><option value="NONE">Sem categoria</option>{categories.map(c=><option key={c.id} value={c.id}>{categoryName(c)}</option>)}</StyledSelect></label>
      <label className="pv-directory-filter"><span><SlidersHorizontal size={14}/> Situação</span><StyledSelect className="form-control" aria-label="Filtrar situação" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1);}}><option value="ATIVOS">Ativos</option><option value="INATIVOS">Inativos</option><option value="TODOS">Todos</option></StyledSelect></label>
+     {type==="PRODUTO"&&<label className="pv-directory-filter"><span><FlaskConical size={14}/> Uso</span><StyledSelect className="form-control" aria-label="Filtrar uso do produto" value={usageFilter} onChange={e=>{setUsageFilter(e.target.value);setPage(1);}}><option value="">Todos</option><option value="RETAIL">Revenda</option><option value="SUPPLY">Insumos</option></StyledSelect></label>}
      {hasFilters&&<button type="button" className="ghost-button" onClick={clearFilters}><X size={15}/> Limpar filtros</button>}
     </div>
     {categoriesQuery.isError&&<InlineNotice tone="error">Não foi possível consultar as categorias. <button className="ghost-button" type="button" onClick={()=>categoriesQuery.refetch()}>Tentar novamente</button></InlineNotice>}
    </div>
    {itemsQuery.isLoading?<div className="loading-state">Carregando catálogo...</div>:itemsQuery.isError?<div className="empty-state"><Boxes size={32}/><strong>Não foi possível carregar o catálogo</strong><p>{getApiErrorMessage(itemsQuery.error)}</p><button type="button" className="ghost-button" onClick={()=>itemsQuery.refetch()}>Tentar novamente</button></div>:!items.length?<div className="empty-state pv-catalog-empty"><span><Icon size={30}/></span><strong>Nenhum {kind} encontrado</strong><p>{hasFilters?"Altere os filtros para encontrar outros itens.":`Cadastre o primeiro ${kind} neste CNPJ.`}</p>{hasFilters?<button type="button" className="secondary-button" onClick={clearFilters}>Limpar filtros</button>:canManage&&<button type="button" className="primary-button pv-catalog-new-button" onClick={openCreate}><Plus size={16}/> Novo {kind}</button>}</div>:
     <div className="table-scroll"><table className="pv-catalog-table"><thead><tr><th>Item</th><th>Categoria</th><th>Custo</th><th>Venda</th><th>Markup</th><th>Margem</th><th>{type==="PRODUTO"?"Controle":"Duração"}</th><th>Situação</th><th className="table-actions-col">Ações</th></tr></thead><tbody>
-     {visible.map(item=>{const rowTone=item.tipo==="PRODUTO"?"product":serviceTone(selectedCompany?.tipo,item),RowIcon=item.tipo==="PRODUTO"?Package:serviceIcon(rowTone);return <tr key={item.id}><td><div className="catalog-item-cell"><span className="catalog-item-icon" data-service-tone={rowTone}><RowIcon size={20}/></span><div><strong>{item.nome}{item.produto?.somenteInsumo&&<small className="badge badge--info" style={{marginLeft:6}}>Insumo</small>}</strong><small><Barcode size={13}/>{item.codigoInterno||item.codigoBarras||"Sem código"}</small></div></div></td><td>{item.categoria?.nome?<span className="pv-catalog-category">{item.categoria.nome}</span>:<span className="muted-inline">Sem categoria</span>}</td><td>{formatCurrency(item.custoTotalEstimado??item.custoReferencia)}</td><td><strong className="pv-catalog-price">{formatCurrency(item.precoVenda)}</strong></td><td>{formatPercent(item.markupPercentual)}</td><td><Ratio value={item.custoTotalEstimado!=null?calculateFromPrice(item.custoTotalEstimado,item.precoVenda).margem:item.margemBrutaPercentual}/></td><td>{item.tipo==="PRODUTO"?<span className="pv-catalog-control"><Warehouse size={14}/>{item.produto?.controlaEstoque?"Estoque":"Sem estoque"}</span>:item.servico?.duracaoMinutos?<span className="pv-catalog-control"><Clock size={14}/>{item.servico.duracaoMinutos} min</span>:"—"}</td><td><span className={`badge ${item.ativo?"badge--success":"badge--muted"}`}>{item.ativo?"Ativo":"Inativo"}</span></td><td className="table-actions-col"><button className="icon-button table-action" type="button" onClick={()=>openEdit(item)} disabled={!canManage||opening} title="Editar item" aria-label={`Editar ${item.nome}`}><Edit3 size={17}/></button></td></tr>;})}
+     {visible.map(item=>{const internal=isInternalSupply(item),rowTone=internal?"supply":item.tipo==="PRODUTO"?"product":serviceTone(selectedCompany?.tipo,item),RowIcon=internal?FlaskConical:item.tipo==="PRODUTO"?Package:serviceIcon(rowTone);return <tr key={item.id}><td><div className="catalog-item-cell"><span className="catalog-item-icon" data-service-tone={rowTone}><RowIcon size={20}/></span><div><strong>{item.nome}</strong>{internal&&<span className="pv-supply-badge"><FlaskConical size={12}/> Insumo</span>}<small><Barcode size={13}/>{item.codigoInterno||item.codigoBarras||"Sem código"}</small></div></div></td><td>{item.categoria?.nome?<span className="pv-catalog-category">{item.categoria.nome}</span>:<span className="muted-inline">Sem categoria</span>}</td><td>{formatCurrency(item.custoTotalEstimado??item.custoReferencia)}</td><td>{internal?<span className="pv-supply-internal"><LockKeyhole size={13}/> Uso interno</span>:<strong className="pv-catalog-price">{formatCurrency(item.precoVenda)}</strong>}</td><td>{internal?"—":formatPercent(item.markupPercentual)}</td><td>{internal?"—":<Ratio value={item.custoTotalEstimado!=null?calculateFromPrice(item.custoTotalEstimado,item.precoVenda).margem:item.margemBrutaPercentual}/>}</td><td>{item.tipo==="PRODUTO"?<span className="pv-catalog-control"><Warehouse size={14}/>{item.produto?.controlaEstoque?"Estoque":"Sem estoque"}</span>:item.servico?.duracaoMinutos?<span className="pv-catalog-control"><Clock size={14}/>{item.servico.duracaoMinutos} min</span>:"—"}</td><td><span className={`badge ${item.ativo?"badge--success":"badge--muted"}`}>{item.ativo?"Ativo":"Inativo"}</span></td><td className="table-actions-col"><button className="icon-button table-action" type="button" onClick={()=>openEdit(item)} disabled={!canManage||opening} title="Editar item" aria-label={`Editar ${item.nome}`}><Edit3 size={17}/></button></td></tr>;})}
     </tbody></table></div>}
    {itemsQuery.isSuccess&&items.length>0&&<div className="pv-list-pagination"><span>Página {currentPage} de {pages} · {items.length} itens</span><div><button type="button" className="icon-button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={18}/></button><button type="button" className="icon-button" aria-label="Próxima página" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)}><ChevronRight size={18}/></button></div></div>}
   </section>
-  <Modal open={modalOpen} title={`${editing?"Editar":"Novo"} ${typeName(form.tipo)}`} subtitle={editing?"Atualize o cadastro e consulte o histórico de precificação.":"Defina os dados comerciais e operacionais do item."} onClose={closeModal} size="lg" drawer icon={itemIcon}
-   footer={<><button className="ghost-button" type="button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button><button className="primary-button" type="submit" form="catalog-item-form" disabled={mutation.isPending||!canManage}>{mutation.isPending?"Salvando...":editing?"Salvar alterações":`Cadastrar ${typeName(form.tipo)}`}</button></>}>
+  <Modal open={modalOpen} title={`${editing?"Editar":"Novo"} ${itemKind}`} subtitle={isSupply?"Material de uso interno, com custo e estoque.":editing?"Atualize o cadastro e consulte o histórico de precificação.":"Defina os dados comerciais e operacionais do item."} onClose={closeModal} size="lg" drawer icon={itemIcon}
+   footer={<><button className="ghost-button" type="button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button><button className="primary-button" type="submit" form="catalog-item-form" disabled={mutation.isPending||!canManage}>{mutation.isPending?"Salvando...":editing?"Salvar alterações":`Cadastrar ${itemKind}`}</button></>}>
    <form ref={formRef} id="catalog-item-form" className="form-stack pv-registration-form pv-catalog-form" onSubmit={submit}>
     <InlineNotice tone="error">{formError}</InlineNotice>
     <p className="pv-required-note"><span>*</span> Campo obrigatório</p>
-    <Section icon={Tag} tone="purple" title="Identificação" description="Dados que aparecem no catálogo e no PDV.">
+    <Section icon={Tag} tone="purple" title="Identificação" description={isSupply?"Dados do material de uso interno.":"Dados que aparecem no catálogo e no PDV."}>
+     {form.tipo==="PRODUTO"&&<CheckCard label="Somente insumo" description="Material utilizado nos serviços, sem preço de venda ou cobrança avulsa." tone="supply" icon={FlaskConical} checked={isSupply} onChange={toggleSupply}/>}
      <div className="form-grid form-grid--2">
       <FormField label="Nome *" className="form-field--wide"><input className="form-control" value={form.nome} onChange={e=>updateField("nome",e.target.value)} required minLength={2} maxLength={180}/></FormField>
-      <FormField label="Tipo"><StyledSelect className="form-control" aria-label="Tipo" value={form.tipo} disabled onChange={()=>{}}><option value="PRODUTO">Produto</option><option value="SERVICO">Serviço</option></StyledSelect></FormField>
+      <FormField label="Tipo"><StyledSelect className="form-control" aria-label="Tipo" value={form.tipo} disabled onChange={()=>{}}><option value="PRODUTO">{isSupply?"Insumo":"Produto"}</option><option value="SERVICO">Serviço</option></StyledSelect></FormField>
       <QuickLookup label="Categoria" disabled={!canManage||categoriesQuery.isLoading||categoriesQuery.isError} onAdd={()=>openLookup("categoria")} hint={categoriesQuery.isError?"Não foi possível consultar as categorias.":undefined}><StyledSelect className="form-control" aria-label="Categoria" value={form.categoriaId} disabled={categoriesQuery.isLoading||categoriesQuery.isError} onChange={e=>updateField("categoriaId",e.target.value)}><option value="">Sem categoria</option>{form.categoriaId&&!categories.some(c=>c.id===form.categoriaId)&&<option value={form.categoriaId}>{editing?.categoria?.nome||"Categoria cadastrada"}</option>}{categories.filter(c=>c.ativo!==false||c.id===form.categoriaId).map(c=><option key={c.id} value={c.id}>{categoryName(c)}</option>)}</StyledSelect></QuickLookup>
       {form.tipo==="PRODUTO"&&<QuickLookup label="Marca" disabled={!canManage} onAdd={()=>openLookup("marca")} hint={brandsQuery.isError?"Não foi possível consultar marcas cadastradas.":undefined}><StyledSelect className="form-control" aria-label="Marca" value={form.produto.marca} onChange={e=>updateNested("produto","marca",e.target.value)}><option value="">Sem marca</option>{brands.map(marca=><option key={marca} value={marca}>{marca}</option>)}</StyledSelect></QuickLookup>}
       <FormField label="Código interno / SKU" hint="Se ficar em branco, o sistema gera o código ao salvar."><input className="form-control" placeholder="Gerado automaticamente" value={form.codigoInterno} onChange={e=>updateField("codigoInterno",e.target.value)}/></FormField>
@@ -196,20 +199,22 @@ function CatalogWorkspace(){
       <FormField label="Descrição" className="form-field--wide"><textarea className="form-control form-control--textarea" rows={3} value={form.descricao} onChange={e=>updateField("descricao",e.target.value)}/></FormField>
      </div>
     </Section>
-    {form.tipo==="SERVICO"&&<Section icon={Boxes} tone="blue" title="Insumos utilizados" description="Materiais consumidos por execução, sem cobrança separada ao cliente.">
+    {form.tipo==="SERVICO"&&<Section icon={FlaskConical} tone="supply" title="Insumos utilizados" description="Materiais consumidos por execução, sem cobrança separada ao cliente.">
       {suppliesQuery.isLoading?<p>Consultando os produtos de estoque...</p>:suppliesQuery.isError?<InlineNotice tone="error">Não foi possível consultar os insumos. <button type="button" className="ghost-button" onClick={()=>suppliesQuery.refetch()}>Tentar novamente</button></InlineNotice>:null}
-      {!supplies.length&&<p className="pv-required-note">Nenhum insumo vinculado.</p>}
-      {supplies.map((line,index)=>{const selected=supplyProduct(line.produtoId),category=String(selected?.categoria?.nome||"").normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase().trim(),clinical=["vacina","vacinas","vermifugo","vermifugos"].includes(category);return <div className="form-grid form-grid--2" key={index} style={{border:"1px solid var(--border-color,#e5e7eb)",borderRadius:12,padding:12,marginBottom:10}}>
+      {!supplies.length&&<div className="pv-supply-empty"><FlaskConical size={26}/><strong>Nenhum insumo vinculado</strong><span>Adicione os materiais consumidos em cada execução.</span></div>}
+      {supplies.map((line,index)=>{const selected=supplyProduct(line.produtoId),category=String(selected?.categoria?.nome||"").normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase().trim(),clinical=["vacina","vacinas","vermifugo","vermifugos"].includes(category);return <article className="pv-supply-row" key={index}><div className="pv-supply-row-head"><span><FlaskConical size={17}/> {selected?.nome||"Novo insumo"}</span><button className="pv-supply-remove" type="button" aria-label={`Remover insumo ${index+1}`} onClick={()=>removeSupply(index)}><Trash2 size={16}/> Remover</button></div><div className="form-grid form-grid--2">
         <FormField label="Produto / insumo" className="form-field--wide"><StyledSelect className="form-control" aria-label={"Insumo "+(index+1)} value={line.produtoId} onChange={e=>{const chosen=supplyProduct(e.target.value),name=String(chosen?.categoria?.nome||"").normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase().trim();changeSupply(index,{produtoId:e.target.value,aplicacaoClinica:["vacina","vacinas","vermifugo","vermifugos"].includes(name)});}}><option value="">Selecione um produto de estoque</option>{line.produtoId&&!supplyProducts.some(i=>i.produto.id===line.produtoId)&&<option value={line.produtoId}>{selected?.nome||"Produto vinculado"}</option>}{supplyProducts.filter(i=>i.produto.id===line.produtoId||!supplies.some(row=>row.produtoId===i.produto.id)).map(i=><option key={i.id} value={i.produto.id}>{i.nome}</option>)}</StyledSelect></FormField>
         <FormField label={"Quantidade por serviço ("+(unitOptions.find(([u])=>u===selected?.produto?.unidade)?.[1]||"unidade")+")"}><input className="form-control" type="number" min="0.001" step="0.001" value={line.quantidade} onChange={e=>changeSupply(index,{quantidade:e.target.value})}/></FormField>
-        <div><small>Custo estimado</small><p><strong>{formatCurrency(n(line.quantidade)*n(selected?.produto?.custoMedio))}</strong></p></div>
-        {(clinical||line.aplicacaoClinica)&&<CheckCard label="Aplicação clínica vinculada" description="Selecionar esta vacina ou vermífugo no consultório lança automaticamente este serviço." checked={line.aplicacaoClinica} disabled={supplies.some((row,i)=>i!==index&&row.aplicacaoClinica)} onChange={v=>changeSupply(index,{aplicacaoClinica:v})}/>}
-        <button className="ghost-button" type="button" onClick={()=>removeSupply(index)}><X size={15}/> Remover insumo</button>
-      </div>;})}
-      <button className="secondary-button" type="button" disabled={suppliesQuery.isLoading||suppliesQuery.isError} onClick={addSupply}><Plus size={18}/> Adicionar insumo</button>
-      {supplies.length>0&&<div className="pv-catalog-pricing"><div data-tone="blue"><span>Custo dos insumos por serviço</span><strong>{formatCurrency(supplyCost)}</strong></div></div>}
+        <div className="pv-supply-cost"><small>Custo estimado</small><strong>{formatCurrency(n(line.quantidade)*n(selected?.produto?.custoMedio))}</strong></div></div>
+        {(clinical||line.aplicacaoClinica)&&<CheckCard tone="supply" label="Aplicação clínica vinculada" description="Selecionar esta vacina ou vermífugo no consultório lança automaticamente este serviço." checked={line.aplicacaoClinica} disabled={supplies.some((row,i)=>i!==index&&row.aplicacaoClinica)} onChange={v=>changeSupply(index,{aplicacaoClinica:v})}/>}
+      </article>;})}
+      <button className="pv-supply-add" type="button" disabled={suppliesQuery.isLoading||suppliesQuery.isError} onClick={addSupply}><Plus size={18}/> Adicionar insumo</button>
+      <div className="pv-supply-total" aria-live="polite"><div><FlaskConical size={21}/><span>Custo dos insumos por serviço<small>{supplies.filter(i=>i.produtoId).length} materiais vinculados</small></span></div><strong>{formatCurrency(supplyCost)}</strong></div>
     </Section>}
-    <Section icon={Calculator} tone="teal" title="Precificação" description="Preço e markup se atualizam entre si. Margem bruta sobre o preço de venda.">
+    {isSupply?<Section icon={FlaskConical} tone="supply" title="Custo do insumo" description="Valor de aquisição por unidade de estoque.">
+      <FormField label="Custo unitário (R$)"><input className="form-control" type="number" min="0" step="0.01" value={form.custoReferencia} onChange={e=>handleCost(e.target.value)}/></FormField>
+      <div className="pv-supply-notice"><LockKeyhole size={18}/><div><strong>Uso interno · sem preço de venda</strong><small>O custo será considerado na composição dos serviços. O preço e a margem são definidos no serviço.</small></div></div>
+    </Section>:<Section icon={Calculator} tone="teal" title="Precificação" description="Preço e markup se atualizam entre si. Margem bruta sobre o preço de venda.">
      <div className="form-grid form-grid--2">
       <FormField label={form.tipo==="SERVICO"?"Custo adicional direto (R$)":"Custo (R$)"} hint={form.tipo==="SERVICO"?"Não repita o custo dos insumos.":undefined}><input className="form-control" type="number" min="0" step="0.01" value={form.custoReferencia} onChange={e=>handleCost(e.target.value)}/></FormField>
       <FormField label="Markup sobre custo (%)" hint="Ex.: custo 10 + markup 50% = venda 15."><input className="form-control" type="number" step="any" value={pricingBasis==="markup"?form.markupPercentual:pricing.markup} onChange={e=>handleMarkup(e.target.value)}/></FormField>
@@ -217,15 +222,14 @@ function CatalogWorkspace(){
      </div>
      <div className="pv-catalog-pricing" aria-label="Resumo de precificação" aria-live="polite"><div data-tone={pricing.lucro<0?"negative":"success"}><span>Lucro bruto unitário</span><strong>{formatCurrency(pricing.lucro)}</strong></div><div data-tone="purple"><span>Markup</span><strong>{formatPercent(pricing.custo>0?pricing.markup:null)}</strong></div><div data-tone={pricing.margem<0?"negative":"blue"}><span>Margem bruta</span><strong>{formatPercent(pricing.preco>0?pricing.margem:null)}</strong></div></div>
      {pricing.lucro<0&&<div className="pv-catalog-price-warning">O preço de venda está abaixo do custo informado.</div>}
-    </Section>
-    {form.tipo==="PRODUTO"?<Section icon={Warehouse} tone="blue" title="Produto e estoque" description="Unidade de venda e controles de estoque.">
+    </Section>}
+    {form.tipo==="PRODUTO"?<Section icon={Warehouse} tone={isSupply?"supply":"blue"} title={isSupply?"Insumo e estoque":"Produto e estoque"} description={isSupply?"Unidade de consumo, saldo, lotes e validade.":"Unidade de venda e controles de estoque."}>
      <div className="form-grid form-grid--2">
       <FormField label="Unidade" className="form-field--wide" hint={editing?"Após saldo, lote ou histórico de venda, a unidade não pode ser alterada. Para ração a granel, o preço por quilograma exige unidade Quilograma.":"Para ração a granel vendida a R$/kg, selecione Quilograma."}><StyledSelect className="form-control" aria-label="Unidade" value={form.produto.unidade} onChange={e=>updateNested("produto","unidade",e.target.value)}>{unitOptions.map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
       <FormField label="Estoque mínimo"><input className="form-control" type="number" min="0" step="0.001" value={form.produto.estoqueMinimo} onChange={e=>updateNested("produto","estoqueMinimo",e.target.value)}/></FormField>
      </div>
      <div className="pv-catalog-checks">
-      <CheckCard label="Somente insumo" description="Uso interno em serviços; não disponível para venda avulsa." icon={Package} checked={form.produto.somenteInsumo} onChange={v=>setForm(f=>({...f,produto:{...f.produto,somenteInsumo:v,controlaEstoque:v?true:f.produto.controlaEstoque}}))}/>
-      <CheckCard label="Controlar estoque" disabled={form.produto.somenteInsumo} description="Baixar quando for vendido ou consumido em serviço." icon={Warehouse} checked={form.produto.controlaEstoque} onChange={v=>updateNested("produto","controlaEstoque",v)}/>
+      <CheckCard label="Controlar estoque" disabled={form.produto.somenteInsumo} description={isSupply?"Baixar automaticamente ao executar o serviço.":"Baixar quando for vendido ou consumido em serviço."} icon={Warehouse} checked={form.produto.controlaEstoque} onChange={v=>updateNested("produto","controlaEstoque",v)}/>
       <CheckCard label="Controlar lote" description="Indicado para medicamentos e vacinas." icon={Barcode} checked={form.produto.controlaLote} onChange={v=>updateStockControl("controlaLote",v)}/>
       <CheckCard label="Controlar validade" description="Acompanhar vencimento dos lotes (ativa o controle por lote)." icon={CalendarClock} checked={form.produto.controlaValidade} onChange={v=>updateStockControl("controlaValidade",v)}/>
      </div>
@@ -249,8 +253,8 @@ function CatalogWorkspace(){
     <Section icon={Power} tone="slate" title="Disponibilidade" description="Itens inativos permanecem no histórico, mas deixam de ser ofertados.">
      <CheckCard label="Item ativo" description={form.ativo?"Disponível para uso operacional.":"Indisponível no catálogo operacional."} checked={form.ativo} onChange={v=>updateField("ativo",v)}/>
     </Section>
-    {editing&&<Section icon={History} tone="slate" title="Histórico de precificação" description="Últimas alterações registradas pelo PointVet.">
-     {editing.historicosPreco?.length?<div className="pv-catalog-history">{editing.historicosPreco.map(entry=><article key={entry.id}><div className="pv-catalog-history-head"><div><small>Preço de venda</small><strong>{formatCurrency(entry.precoVenda)}</strong></div><span>{formatDateTime(entry.createdAt)}</span></div><dl><div><dt>Custo</dt><dd>{formatCurrency(entry.custoReferencia)}</dd></div><div><dt>Markup</dt><dd>{formatPercent(entry.markupPercentual)}</dd></div><div><dt>Margem</dt><dd><Ratio value={entry.margemBrutaPercentual}/></dd></div><div><dt>Alterado por</dt><dd>{entry.usuario?.nome||"Sistema"}</dd></div></dl></article>)}</div>:<p className="pv-catalog-history-empty">Nenhuma alteração registrada.</p>}
+    {editing&&<Section icon={History} tone="slate" title={isSupply?"Histórico de custos":"Histórico de precificação"} description="Últimas alterações registradas pelo PointVet.">
+     {editing.historicosPreco?.length?<div className="pv-catalog-history">{editing.historicosPreco.map(entry=><article key={entry.id}><div className="pv-catalog-history-head"><div><small>{isSupply?"Custo unitário":"Preço de venda"}</small><strong>{formatCurrency(isSupply?entry.custoReferencia:entry.precoVenda)}</strong></div><span>{formatDateTime(entry.createdAt)}</span></div><dl>{!isSupply&&<><div><dt>Custo</dt><dd>{formatCurrency(entry.custoReferencia)}</dd></div><div><dt>Markup</dt><dd>{formatPercent(entry.markupPercentual)}</dd></div><div><dt>Margem</dt><dd><Ratio value={entry.margemBrutaPercentual}/></dd></div></>}<div><dt>Alterado por</dt><dd>{entry.usuario?.nome||"Sistema"}</dd></div></dl></article>)}</div>:<p className="pv-catalog-history-empty">Nenhuma alteração registrada.</p>}
     </Section>}
    </form>
   </Modal>

@@ -158,7 +158,7 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
       const novoCusto = novoSaldo > 0 ? ((saldoAnterior * custoAntigo) + (qtd * custo)) / novoSaldo : custo;
       await aplicarMovimento(tx, { empresaId, produto, usuarioId, tipo: "ENTRADA", quantidade: qtd, loteId: lote?.id || null, origemTipo: "ENTRADA_ESTOQUE", origemId: entrada.id, custoUnitario: custo, observacao: dados.observacao });
       await tx.produto.update({ where: { id: produto.id }, data: { custoMedio: novoCusto } });
-      const preco = calcularPrecificacao({ custo: novoCusto, precoVenda: n(item.precoVenda) });
+      const preco = calcularPrecificacao({ custo: novoCusto, precoVenda: produto.somenteInsumo?0:n(item.precoVenda), somenteInsumo:produto.somenteInsumo });
       await tx.itemCatalogo.update({ where: { id: item.id }, data: preco });
       await tx.historicoPrecoItem.create({ data: { itemCatalogoId: item.id, usuarioId, ...preco } });
       const subtotal = Math.round(qtd * custo * 100) / 100; total += subtotal;
@@ -224,7 +224,7 @@ export async function cancelarEntrada({ empresaId, usuarioId, id, motivo }) {
       const valorRestante = saldoAntesCancelamento * custoAtual - grupo.valor;
       const custoRestaurado = saldoRestante > 0 ? Math.max(0, valorRestante / saldoRestante) : 0;
       await tx.produto.update({ where: { id: grupo.produto.id }, data: { custoMedio: custoRestaurado } });
-      const preco = calcularPrecificacao({ custo: custoRestaurado, precoVenda: n(grupo.produto.item.precoVenda) });
+      const preco = calcularPrecificacao({ custo: custoRestaurado, precoVenda: grupo.produto.somenteInsumo?0:n(grupo.produto.item.precoVenda), somenteInsumo:grupo.produto.somenteInsumo });
       await tx.itemCatalogo.update({ where: { id: grupo.produto.item.id }, data: preco });
       await tx.historicoPrecoItem.create({ data: { itemCatalogoId: grupo.produto.item.id, usuarioId, ...preco } });
     }

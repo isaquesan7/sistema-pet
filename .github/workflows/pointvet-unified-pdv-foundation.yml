@@ -25,6 +25,7 @@ on:
       - "POINTVET_20_1_UNIFIED_PDV_FOUNDATION.md"
       - "api/prisma/schema.prisma"
       - "api/prisma/migrations/20261218213000_service_supply_execution/**"
+      - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/tests/servico-insumos.*.test.mjs"
       - "api/src/modules/catalogo/servico-insumos*.js"
       - "api/src/modules/estoque/execucao-servico.service.js"

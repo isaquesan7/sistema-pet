@@ -265,3 +265,8 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 - Estorno financeiro não repõe insumos efetivamente utilizados; reprocessamento da mesma execução não duplica consumo.
 - Relatórios de serviços e insumos: custo histórico por execução, receita atribuída, margem bruta direta (não lucro líquido), classificação de recebimento e estimativa proporcional dos créditos de pacote. Sem reconstrução retroativa dos custos de serviços anteriores.
 - Migração exclusivamente aditiva; revisão da API e painel administrativo, portal preservado. Publicação condicionada à aprovação expressa e aprovação dos gates de CI, inclusive migração de legado e testes PostgreSQL descartável.
+
+### Insumos — custo exclusivo e identidade visual (20/12/2026)
+- Frasco e tom terracota no catálogo, filtro de uso (revenda/insumos), indicação de uso interno e ausência de preço de venda, markup e margem. Cadastro identifica o uso antes da precificação e exibe custo unitário e histórico de custos; composição de serviços tem controles, subtotal e total dedicados.
+- API permite cadastrar insumo apenas com custo e rejeita preço/markup não zero na criação e atualização; estoque e cancelamento de entrada mantêm preço zero e margens nulas. Venda e margem pertencem ao serviço. Normalização corretiva 20261220120000 limitada aos campos comerciais atuais dos itens explicitamente internos, sem alteração em históricos, saldos, custos, vendas ou composição.
+- Gate: testes unitários, integração PostgreSQL isolada e ensaio de upgrade 22→58→59 com insumo legado, produto de revenda, histórico e comanda preservados; publicar API e painel após aprovação integral e autorização do operador. Portal preservado.

@@ -22,6 +22,7 @@ function erro(error, res, next) {
     INSUMO_DUPLICADO: [400,"Não repita produtos nem marque mais de uma aplicação principal."],
     INSUMO_APLICACAO_INVALIDA: [400,"O produto principal deve ser uma vacina ou vermífugo; não combine aplicações distintas."],
     INSUMO_APLICACAO_JA_VINCULADA: [409,"Este produto já possui um serviço de aplicação vinculado."],
+    INSUMO_SEM_PRECO_VENDA: [400,"Insumos são de uso interno e não podem ter preço de venda ou markup. Defina o preço no serviço."],
     INSUMO_ESTOQUE_OBRIGATORIO: [400,"Um produto de uso interno precisa controlar estoque."],
     INSUMO_PRODUTO_EM_USO: [409,"Remova o produto das composições antes de alterar sua categoria, unidade, disponibilidade ou controle de estoque."],
     CUSTO_INVALIDO: [400, "Custo inválido."],

@@ -57,7 +57,7 @@ export const itemSchema = z
     produto: produtoSchema,
     servico: servicoSchema,
   })
-  .refine((dados) => dados.precoVenda !== undefined || dados.markupPercentual !== undefined, {
+  .refine((dados) => (dados.tipo==="PRODUTO"&&dados.produto?.somenteInsumo===true) || dados.precoVenda !== undefined || dados.markupPercentual !== undefined, {
     message: "Informe o preço de venda ou o markup percentual.",
     path: ["precoVenda"],
   });

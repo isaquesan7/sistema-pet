@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "58" ]] || die "candidate is not 58 migrations"
+[[ "$(count_dirs "$FULL")" == "59" ]] || die "candidate is not 59 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -90,9 +90,33 @@ read -r fingerprint_before < <(psql_ci -c "
  die "synthetic two-company fixture failed"
 rm -rf -- "$FULL"
 cp -a "$SCRATCH/full" "$FULL"
+# Rehearse the corrective migration against pre-existing internal and retail products.
+SUPPLY_MIGRATION=20261220120000_internal_supply_cost_only
+mv "$FULL/$SUPPLY_MIGRATION" "$SCRATCH/"
 npm run db:deploy
+[[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
+psql_ci <<'SQL'
+BEGIN;
+UPDATE public.itens_catalogo SET "custoReferencia"=4,"lucroBruto"=6,"markupPercentual"=150,"margemBrutaPercentual"=60 WHERE id='m573-cat1';
+UPDATE public.itens_catalogo SET "custoReferencia"=8,"lucroBruto"=12,"markupPercentual"=150,"margemBrutaPercentual"=60 WHERE id='m573-cat2';
+INSERT INTO public.produtos (id,"itemId","somenteInsumo","custoMedio","updatedAt") VALUES
+ ('m573-internal','m573-cat1',true,4,now()),('m573-retail','m573-cat2',false,8,now());
+INSERT INTO public.historico_precos_itens(id,"itemCatalogoId","custoReferencia","precoVenda","lucroBruto","markupPercentual","margemBrutaPercentual")
+ VALUES ('m573-hist','m573-cat1',4,10,6,150,60);
+COMMIT;
+SQL
+mv "$SCRATCH/$SUPPLY_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c "
+SELECT CASE WHEN
+ (SELECT count(*) FROM public.itens_catalogo WHERE id='m573-cat1' AND \"precoVenda\"=0 AND \"custoReferencia\"=4 AND \"lucroBruto\" IS NULL AND \"markupPercentual\" IS NULL AND \"margemBrutaPercentual\" IS NULL)=1
+ AND (SELECT count(*) FROM public.itens_catalogo WHERE id='m573-cat2' AND \"precoVenda\"=20 AND \"custoReferencia\"=8 AND \"lucroBruto\"=12)=1
+ AND (SELECT count(*) FROM public.historico_precos_itens WHERE id='m573-hist' AND \"precoVenda\"=10 AND \"lucroBruto\"=6)=1
+ AND (SELECT count(*) FROM public.produtos WHERE id='m573-internal' AND \"custoMedio\"=4)=1
+ AND (SELECT count(*) FROM public.comanda_itens WHERE id IN ('m573-line1','m573-line3') AND \"valorUnitario\"=10 AND \"valorTotal\"=10)=2
+ THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "internal price correction changed historical or retail data"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "58" ]] || die "36 candidate migrations did not complete"
+[[ "$after" == "59" ]] || die "37 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "

@@ -10,6 +10,8 @@ const clinic=await import("../src/modules/consultorio/consultorio.service.js");
 const pdv=await import("../src/modules/pdv/pdv.service.js");
 const {vacinaSchema}=await import("../src/modules/consultorio/consultorio.schema.js");
 const {serviceExecutionReport}=await import("../src/modules/relatorios/servico-execucao-report.js");
+const stock=await import("../src/modules/estoque/estoque.service.js");
+const {itemSchema}=await import("../src/modules/catalogo/catalogo.schema.js");
 const grooming=await import("../src/modules/banho-tosa/banho-tosa.service.js");
 
 test("service supply composition, clinic atomic application, lot and invoice reversal, manual execution and historical margin",async()=>{
@@ -28,6 +30,30 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   await prisma.pet.create({data:{id:petId,clienteId,especieId:species.id,nome:"Paciente CI"}});
   const category=await catalog.criarCategoria(org,{tipo:"PRODUTO",nome:"Vacinas"});
   const createProduct=(name,cost,tracked=false,company=empresaId)=>catalog.criarItem({...ctx,empresaId:company,dados:{nome:name,tipo:"PRODUTO",categoriaId:tracked?category.id:null,custoReferencia:cost,precoVenda:0,produto:{somenteInsumo:true,controlaEstoque:true,controlaLote:tracked,controlaValidade:tracked}}});
+  // Internal materials have only an acquisition cost; price and margin belong to the service.
+  const costOnly={nome:"Insumo somente custo CI",tipo:"PRODUTO",custoReferencia:4,produto:{somenteInsumo:true,controlaEstoque:true}};
+  const internal=await catalog.criarItem({...ctx,dados:itemSchema.parse(costOnly)});
+  const neutral=item=>{assert.equal(Number(item.precoVenda),0);assert.equal(item.lucroBruto,null);assert.equal(item.markupPercentual,null);assert.equal(item.margemBrutaPercentual,null);};
+  neutral(internal);
+  await assert.rejects(()=>catalog.criarItem({...ctx,dados:{...costOnly,precoVenda:8}}),/INSUMO_SEM_PRECO_VENDA/);
+  await assert.rejects(()=>catalog.criarItem({...ctx,dados:{...costOnly,markupPercentual:50}}),/INSUMO_SEM_PRECO_VENDA/);
+  await assert.rejects(()=>catalog.atualizarItem({...ctx,id:internal.id,dados:{precoVenda:12}}),/INSUMO_SEM_PRECO_VENDA/);
+  await assert.rejects(()=>catalog.atualizarItem({...ctx,id:internal.id,dados:{markupPercentual:20}}),/INSUMO_SEM_PRECO_VENDA/);
+  const revised=await catalog.atualizarItem({...ctx,id:internal.id,dados:{custoReferencia:5}});
+  neutral(revised);assert.equal(Number(revised.produto.custoMedio),5);
+  const retail=await catalog.criarItem({...ctx,dados:{nome:"Revenda CI",tipo:"PRODUTO",custoReferencia:4,precoVenda:10,produto:{controlaEstoque:true}}});
+  assert.equal(Number(retail.lucroBruto),6);
+  const converted=await catalog.atualizarItem({...ctx,id:retail.id,dados:{produto:{somenteInsumo:true}}});
+  neutral(converted);assert.equal(Number(converted.custoReferencia),4);
+  assert.equal(Number(converted.produto.custoMedio),4);
+  assert.ok(await prisma.historicoPrecoItem.findFirst({where:{itemCatalogoId:retail.id,precoVenda:10,lucroBruto:6}}));
+  const receipt=await stock.criarEntrada({...ctx,dados:{itens:[{itemCatalogoId:internal.id,quantidade:2,custoUnitario:7}]}});
+  const received=await catalog.buscarItem({...ctx,id:internal.id});neutral(received);assert.equal(Number(received.custoReferencia),7);
+  await stock.cancelarEntrada({...ctx,id:receipt.id,motivo:"Teste de cancelamento"});
+  neutral(await catalog.buscarItem({...ctx,id:internal.id}));
+  const internalHistory=await prisma.historicoPrecoItem.findMany({where:{itemCatalogoId:internal.id}});
+  internalHistory.forEach(neutral);
+  assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:internal.produto.id}})).quantidade),0);
   const vaccine=await createProduct("V10 CI",30,true),syringe=await createProduct("Seringa CI",1.5),cross=await createProduct("Outro CNPJ CI",1,false,other);
   await prisma.estoqueSaldo.createMany({data:[{produtoId:vaccine.produto.id,quantidade:3},{produtoId:syringe.produto.id,quantidade:2}]});
   const lot=await prisma.loteProduto.create({data:{produtoId:vaccine.produto.id,numeroLote:"CI-001",dataValidade:new Date(Date.now()+180*86400000),quantidadeAtual:3}});

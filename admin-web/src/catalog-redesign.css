@@ -91,3 +91,32 @@
 .pv-catalog-lot-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:9px;border:1px solid #dbe7f3;background:white;border-radius:8px;overflow-wrap:anywhere}
 .pv-catalog-lot-list span{font-size:12px;color:#526783}
 .pv-catalog-add-stock{padding:8px 12px;background:#eaf3ff;color:#2869bb;border-color:#cbdff3}
+
+/* Internal materials have their own warm, neutral terracotta identity. */
+.pv-registration-section--supply .pv-registration-icon,
+.pv-catalog-page .catalog-item-icon[data-service-tone=supply]{background:#fdf0e5;color:#a14b21}
+.pv-supply-badge,.pv-supply-internal{display:inline-flex;align-items:center;gap:5px;color:#99481f;font-size:12px;font-weight:650;white-space:nowrap}
+.pv-supply-badge{width:max-content;padding:3px 8px;border:1px solid #f1d5bf;border-radius:7px;background:#fff5ec;margin-top:3px}
+.pv-catalog-form .pv-catalog-check[data-tone=supply][data-checked=true]{background:#fff8f2;border-color:#edc7ab}
+.pv-catalog-form .pv-catalog-check[data-tone=supply] input{accent-color:#a14b21}
+.pv-catalog-form .pv-catalog-check[data-tone=supply] .pv-catalog-check-icon{color:#a14b21}
+.pv-supply-row{display:grid;gap:12px;padding:14px;border:1px solid #ecdfd4;border-radius:12px;background:#fffaf6}
+.pv-supply-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pv-supply-row-head>span{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:700;color:#8e4928;min-width:0;overflow-wrap:anywhere}
+.pv-supply-row-head svg,.pv-supply-notice svg,.pv-supply-total svg{flex:none}
+.pv-supply-remove{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid #e8ded5;border-radius:8px;background:#fff;color:#6b625d;font-size:12px;font-weight:650;cursor:pointer;flex:none}
+.pv-supply-remove:hover{background:#fff0f0;color:#ab2c2c;border-color:#f0c6c6}
+.pv-supply-cost{display:flex;flex-direction:column;justify-content:center;gap:5px;padding:9px 12px;background:#fff;border:1px solid #ecdfd4;border-radius:9px;color:#99481f}
+.pv-supply-cost small,.pv-supply-total small{font-size:12px;color:#786659;font-weight:500}
+.pv-supply-cost strong{font-size:18px;font-variant-numeric:tabular-nums}
+.pv-supply-add{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;padding:10px 14px;border:1px dashed #d6a47e;border-radius:10px;background:#fff8f2;color:#99481f;font-weight:700;font-size:14px;cursor:pointer;transition:background .15s,border .15s}
+.pv-supply-add:hover:not(:disabled){background:#fcebdd;border-color:#a14b21}
+.pv-supply-add:disabled{opacity:.55;cursor:not-allowed}
+.pv-supply-add:focus-visible,.pv-supply-remove:focus-visible{outline:2px solid #a14b21;outline-offset:2px}
+.pv-supply-total{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;border:1px solid #f0d4bf;background:#fdf0e5;border-radius:11px;color:#94451e;flex-wrap:wrap}
+.pv-supply-total>div,.pv-supply-notice{display:flex;align-items:center;gap:10px}
+.pv-supply-total span,.pv-supply-notice>div{display:grid;gap:4px;font-size:13px;font-weight:700}
+.pv-supply-total>strong{font-size:21px;font-variant-numeric:tabular-nums}
+.pv-supply-empty{display:grid;justify-items:center;text-align:center;gap:6px;padding:22px 12px;border:1px solid #f1e5da;background:#fffcf9;border-radius:11px;color:#99481f}
+.pv-supply-empty strong{font-size:14px}.pv-supply-empty span,.pv-supply-notice small{color:#716559;font-size:12px;font-weight:500;line-height:1.45}
+.pv-supply-notice{align-items:flex-start;padding:12px;border:1px solid #f0d4bf;border-radius:10px;background:#fff8f2;color:#94451e}

@@ -70,6 +70,8 @@ export function calculateFromMarkup(costValue, markupValue) {
   return calculateFromPrice(custo, round(preco));
 }
 
+export const isInternalSupply = item => item?.tipo === "PRODUTO" && item.produto?.somenteInsumo === true;
+
 export function normalizeItem(item) {
   if (!item) return { ...emptyForm, produto: { ...emptyForm.produto }, servico: { ...emptyForm.servico } };
   return {
@@ -80,8 +82,8 @@ export function normalizeItem(item) {
     codigoInterno: item.codigoInterno || "",
     codigoBarras: item.codigoBarras || "",
     custoReferencia: String(item.custoReferencia ?? 0),
-    precoVenda: String(item.precoVenda ?? 0),
-    markupPercentual: String(item.markupPercentual ?? 0),
+    precoVenda: String(isInternalSupply(item)?0:item.precoVenda ?? 0),
+    markupPercentual: String(isInternalSupply(item)?0:item.markupPercentual ?? 0),
     ativo: item.ativo !== false,
     produto: {
       unidade: item.produto?.unidade || "UNIDADE",
@@ -114,7 +116,7 @@ export function catalogPayload(form, editing = false) {
       codigoInterno: form.codigoInterno || null,
       codigoBarras: form.codigoBarras || null,
       custoReferencia: n(form.custoReferencia),
-      precoVenda: n(form.precoVenda),
+      ...(isInternalSupply(form)?{}:{precoVenda:n(form.precoVenda)}),
       ativo: Boolean(form.ativo),
     };
 
@@ -149,6 +151,6 @@ export function catalogPayload(form, editing = false) {
 }
 
 export function catalogSummary(items) {
-  const margins = items.map(item => item.margemBrutaPercentual).filter(value => value !== null && value !== undefined && value !== "").map(Number).filter(Number.isFinite);
+  const margins = items.filter(item=>!isInternalSupply(item)).map(item => item.margemBrutaPercentual).filter(value => value !== null && value !== undefined && value !== "").map(Number).filter(Number.isFinite);
   return {total:items.length,active:items.filter(item=>item.ativo).length,avgMargin:margins.length?margins.reduce((a,b)=>a+b,0)/margins.length:null};
 }
