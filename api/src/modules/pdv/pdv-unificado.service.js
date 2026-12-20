@@ -304,7 +304,7 @@ async function cancelarComandaSemPagamento({organizacaoId,usuarioId,empresaId,id
   const draft=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado},select:{
    id:true,numero:true,status:true,versaoRascunho:true,empresaOrigemId:true,updatedAt:true,
    itens:{select:{id:true,empresaId:true,status:true}},vendas:{select:{id:true}},
-   atendimentosClinicos:{select:{id:true},take:1},ordensBanhoTosa:{select:{id:true},take:1},
+   atendimentosClinicos:{where:{status:{not:"CANCELADO"}},select:{id:true},take:1},ordensBanhoTosa:{select:{id:true},take:1},
    conversaoOrcamentoPdv:{select:{id:true}},
    reservasFechamento:{select:{id:true,status:true,operacoes:{select:{
     empresaId:true,status:true,vendaId:true,intencoesAutorizacao:{select:{id:true},take:1},recebimentosManuais:{select:{id:true},take:1}
@@ -320,6 +320,7 @@ async function cancelarComandaSemPagamento({organizacaoId,usuarioId,empresaId,id
   if([...empresas].some(e=>!permitidos.has(e)||!canceladores.has(e)))throw Error("CANCELAMENTO_SEM_PERMISSAO");
   if(draft.vendas.length||draft.itens.some(i=>i.status==="FATURADO")||draft.reservasFechamento.some(r=>r.recebimentoManual||r.estornoManual||r.operacoes.some(o=>o.vendaId||!["RESERVADA","CANCELADA"].includes(o.status)||o.intencoesAutorizacao.length||o.recebimentosManuais.length)))
    throw Error("CANCELAMENTO_COMANDA_COM_RECEBIMENTO");
+  if(await tx.execucaoServico.count({where:{comandaItemId:{in:draft.itens.map(i=>i.id)}}}))throw Error("CANCELAMENTO_COMANDA_EXECUTADA");
   if(draft.atendimentosClinicos.length||draft.ordensBanhoTosa.length||draft.conversaoOrcamentoPdv)
    throw Error("CANCELAMENTO_COMANDA_VINCULADA");
   if(draft.status==="CANCELADA"){
@@ -341,3 +342,4 @@ async function cancelarComandaSemPagamento({organizacaoId,usuarioId,empresaId,id
   return {id,numero:draft.numero,status:"CANCELADA",reutilizada:false};
  },{isolationLevel:"Serializable",maxWait:5000,timeout:15000});
 }
+

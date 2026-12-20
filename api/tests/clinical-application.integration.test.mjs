@@ -69,10 +69,12 @@ test("clinical applications: category, responsible, lot, idempotency, isolated s
   await assert.rejects(clinic.aplicarVacina({...plannedCtx,dados:{...confirm,chaveAplicacao:randomUUID()}}),/AGENDAMENTO_APLICACAO_INVALIDO/);
   const updated=await clinic.buscarAtendimento({...ctx,id:plan.atendimento.id});assert.equal(updated.aplicacaoAgendada.aplicacaoId,dose.id);assert.ok(updated.aplicacaoAgendada.confirmadaEm);
   const cancelPlan=await clinic.agendarAplicacao(c,{...input,chaveAplicacao:randomUUID(),agendadoPara:new Date(Date.now()+3*86400000).toISOString()});
-  await clinic.cancelarAtendimento({...ctx,id:cancelPlan.atendimento.id});
+  const cancellationPlan=await clinic.contextoCancelamento({...ctx,id:cancelPlan.atendimento.id});
+  await clinic.cancelarAtendimento({...ctx,id:cancelPlan.atendimento.id,dados:{token:cancellationPlan.token,motivo:"Cancelamento de teste",confirmouSemExecucao:true}});
   await assert.rejects(clinic.aplicarVacina({...ctx,atendimentoId:cancelPlan.atendimento.id,dados:{...confirm,chaveAplicacao:randomUUID()}}),/ATENDIMENTO_ENCERRADO/);
   assert.equal(await prisma.vacinaAplicacao.count({where:{petId}}),2);
   assert.equal(await prisma.movimentacaoEstoque.count({where:{produtoId:vaccine.produto.id}}),2);
   assert.equal(await prisma.comanda.count({where:{clienteId}}),2);
  }finally{await prisma.$disconnect();}
 });
+

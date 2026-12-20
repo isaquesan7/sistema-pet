@@ -110,6 +110,7 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   assert.deepEqual(invoiceItems.map(i=>i.itemCatalogoId),[application.id]);
   assert.equal(invoiceItems[0].id,pendingLine.id);
   assert.equal(invoiceItems[0].origemTipo,"VACINA_APLICACAO");
+  await assert.rejects(()=>clinic.contextoCancelamento({...ctx,id:att.id}),/CANCELAMENTO_CLINICO_EXECUTADO/);
   const sales=await pdv.fecharComandaEmpresa({...ctx,comandaId:command.comandaId,dados:{sessaoCaixaId:sessao.id,pagamentos:[{forma:"PIX",valor:75}],desconto:5}});
   assert.equal(await balance(vaccine),2);assert.equal(await balance(syringe),1);
   let report=await serviceExecutionReport(prisma,[empresaId],new Date(today.getTime()-1000),new Date(Date.now()+1000));
@@ -146,6 +147,15 @@ test("service supply composition, clinic atomic application, lot and invoice rev
   const wormOptions=await clinic.contextoAplicacoes(retailCtx,"VERMIFUGO");
   assert.deepEqual(wormOptions.produtos,[]);assert.equal(wormOptions.servicos[0].id,wormService.id);
   assert.ok(!(await clinic.contextoAplicacoes(retailCtx,"VACINA")).servicos.some(i=>i.id===wormService.id));
+  // A not-yet-applied clinical service can be canceled with its linked visit.
+  const cancelCommand=await pdv.criarComanda({...ctx,dados:{clienteId}});
+  const pendingCancel=await pdv.adicionarItemComanda({...ctx,comandaId:cancelCommand.id,dados:{itemCatalogoId:application.id,petId,quantidade:1,desconto:0}});
+  const visitToCancel=await clinic.criarAtendimento({...ctx,dados:{clienteId,petId,comandaId:cancelCommand.id}});
+  const cancelPlan=await clinic.contextoCancelamento({...ctx,id:visitToCancel.id});
+  assert.equal(cancelPlan.modo,"INTEGRAL");assert.equal(cancelPlan.itens[0].id,pendingCancel.id);
+  const cancelResult=await clinic.cancelarAtendimento({...ctx,id:visitToCancel.id,dados:{token:cancelPlan.token,motivo:"Aplicação não realizada CI",confirmouSemExecucao:true}});
+  assert.equal(cancelResult.status,"CANCELADO");assert.equal(cancelResult.comanda.status,"CANCELADA");assert.equal(await balance(vaccine),2);assert.equal(await balance(syringe),0);
+  assert.equal((await prisma.comandaItem.findUnique({where:{id:pendingCancel.id}})).status,"CANCELADO");
   // Ordinary service confirmation operates independently from collection.
   await prisma.estoqueSaldo.update({where:{produtoId:syringe.produto.id},data:{quantidade:3}});
   const ordinary=await createService("Procedimento avulso CI",[{produtoId:syringe.produto.id,quantidade:2}],20,0);
@@ -184,3 +194,4 @@ test("service supply composition, clinic atomic application, lot and invoice rev
 
  }finally{await prisma.$disconnect();}
 });
+

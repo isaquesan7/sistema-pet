@@ -13,6 +13,7 @@ const pet={id:"pet-ci",nome:"Paciente CI",especie:{nome:"Canina"},pesos:[]},clie
 const now=new Date().toISOString(),empty={procedimentos:[],vacinas:[],vermifugacoes:[],prescricoes:[],exames:[],documentos:[]};
 let current={...empty,id:"current-ci",pet,cliente:client,status:"AGUARDANDO",createdAt:now,updatedAt:now,anamnese:"Registro legado",queixaPrincipal:"Avaliação"};
 const old={...empty,id:"old-ci",pet,cliente:client,status:"FINALIZADO",createdAt:now,updatedAt:now,anamnese:"Consulta anterior",queixaPrincipal:"Retorno anterior"};
+let cancelVisit={...empty,id:"cancel-ci",pet,cliente:client,status:"EM_ATENDIMENTO",createdAt:now,updatedAt:now,queixaPrincipal:"Atendimento de teste cancelável",comandaId:"command-ci",comanda:{id:"command-ci",numero:17,status:"ABERTA"}};
 let writes=[],attachments=[];
 api.defaults.adapter=async config=>{
  const p=config.url,m=config.method;let data;
@@ -23,8 +24,10 @@ api.defaults.adapter=async config=>{
   else if(p==="/consultorio/agenda")data={dados:{atendimentos:[],config:null,bloqueios:[],ocupacoesExternas:[]}};
   else if(p==="/consultorio/profissionais")data={dados:[{id:"vet-ci",nome:"Responsável CI"}]};
   else if(p==="/consultorio/resumo")data={dados:{total:1}};
-  else if(p==="/consultorio/atendimentos")data={dados:[current]};
+  else if(p==="/consultorio/atendimentos")data={dados:[current,cancelVisit]};
   else if(p===base)data={atendimento:current};
+  else if(p==="/consultorio/atendimentos/cancel-ci")data={atendimento:cancelVisit};
+  else if(p==="/consultorio/atendimentos/cancel-ci/cancelamento")data={dados:{token:"a".repeat(64),modo:"INTEGRAL",comandaNumero:17,itens:[{id:"item-ci",descricao:"Consulta CI",valorTotal:80}],examesPendentes:0}};
   else if(p==="/consultorio/atendimentos/old-ci")data={atendimento:old};
   else if(p.endsWith("/historico"))data={dados:[old],total:1,pagina:1,limite:15};
   else if(p===base+"/anexos")data={dados:[...attachments]};
@@ -34,6 +37,7 @@ api.defaults.adapter=async config=>{
   const body=config.data?JSON.parse(config.data):{};writes.push({p,m,body});
   if(p===base+"/iniciar"){current={...current,status:"EM_ATENDIMENTO",veterinarioId:"vet-ci",veterinario:{id:"vet-ci",nome:"Responsável CI"},updatedAt:new Date().toISOString()};data={atendimento:current};}
   else if(p===base&&m==="patch"||p===base+"/finalizar"){const {versaoProntuario,peso,...fields}=body;current={...current,...fields,updatedAt:new Date().toISOString(),...(p.endsWith("/finalizar")?{status:"FINALIZADO"}:{})};if(peso)current.pet={...pet,pesos:[{peso,origem:"CONSULTORIO",observacao:"Atendimento current-ci"}]};data={atendimento:current};}
+  else if(p==="/consultorio/atendimentos/cancel-ci/cancelar"){cancelVisit={...cancelVisit,status:"CANCELADO",canceladoEm:new Date().toISOString(),updatedAt:new Date().toISOString(),comanda:{...cancelVisit.comanda,status:"CANCELADA"},cancelamento:{motivo:body.motivo,modo:"INTEGRAL",usuario:"Vet CI"}};data={atendimento:cancelVisit};}
   else if(p===base+"/retornos"){const r={id:"return-ci",status:"AGUARDANDO",agendadoPara:body.agendadoPara,veterinario:{id:body.veterinarioId,nome:"Responsável CI"}};current={...current,retornos:[r]};data={retorno:r};}
   else if(p===base+"/anexos/upload"){attachments=[{id:"file-ci",nomeOriginal:body.nomeOriginal,mimeType:body.mimeType,tamanhoBytes:32,createdAt:now}];data={anexo:attachments[0]};}
   else if(p===base+"/anexos/file-ci"&&m==="delete"){attachments=[];data={success:true};}
@@ -73,5 +77,21 @@ async function run(){
  await until(()=>document.querySelector('[aria-label="Data e horário do retorno"]'),"reopen return");const field=document.querySelector('[aria-label="Data e horário do retorno"]');const future=new Date(Date.now()+86400000);const local=new Date(+future-future.getTimezoneOffset()*60000).toISOString().slice(0,16);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,local);field.dispatchEvent(new Event("input",{bubbles:true}));
  await until(()=>button("Confirmar retorno")&&!button("Confirmar retorno").disabled,"valid return");button("Confirmar retorno").click();
  await until(()=>document.body.textContent.includes("Retorno agendado")&&!document.querySelector('[role="dialog"]'),"return confirmed");const r=writes.find(w=>w.p.endsWith("/retornos"));assert(r.body.veterinarioId==="vet-ci"&&r.body.chaveRetorno&&r.body.agendadoPara,"return payload");assert(!button("Marcar retorno"),"duplicate return allowed");assert(current.status==="FINALIZADO","original reopened");layout();
+ button("Voltar ao consultório").click();
+ await until(()=>button("Atendimentos"),"return to clinic");button("Atendimentos").click();
+ const cancelRow=await until(()=>[...document.querySelectorAll("tr")].find(row=>row.textContent.includes("Atendimento de teste cancelável")),"cancellable row");
+ button("Abrir",cancelRow).click();await until(()=>button("Cancelar atendimento"),"cancel visit action").then(b=>b.click());
+ const modal=await until(()=>document.querySelector('[role="dialog"][aria-label="Cancelar atendimento"]'),"cancel dialog");
+ await until(()=>modal.textContent.includes("Comanda #17")&&modal.textContent.includes("Consulta CI"),"preview");
+ assert(button("Confirmar cancelamento",modal).disabled,"unsafe initial confirmation");
+ const reason=[...modal.querySelectorAll("textarea")][0];Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(reason,"Atendimento criado por engano");reason.dispatchEvent(new Event("input",{bubbles:true}));
+ modal.querySelector('input[type="checkbox"]').click();
+ await until(()=>!button("Confirmar cancelamento",modal).disabled,"cancel valid");
+ button("Confirmar cancelamento",modal).click();
+ await until(()=>document.body.textContent.includes("Atendimento cancelado")&&!document.querySelector('[role="dialog"]'),"cancel shown");
+ assert(!button("Cancelar atendimento")&&!button("Salvar prontuário"),"canceled record still editable");
+ assert(document.body.textContent.includes("Comanda cancelada")&&document.body.textContent.includes("Atendimento criado por engano"),"cancellation result not shown");
+ const cancelled=writes.find(w=>w.p.endsWith("/cancelar"));assert(cancelled.body.token==="a".repeat(64)&&cancelled.body.confirmouSemExecucao&&cancelled.body.motivo==="Atendimento criado por engano","cancel payload");layout();
  document.documentElement.dataset.clinicTest="pass";
 }run().catch(fail);
+

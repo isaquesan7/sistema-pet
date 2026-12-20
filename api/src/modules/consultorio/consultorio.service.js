@@ -1,3 +1,4 @@
+import {loadCancellationPlan,publicCancellationPlan} from "./clinical-cancellation.js";
 import {agendaOverlap,agendaRange,validWeeklyWindows,serviceAgendaKind} from "./agenda-clinica-contract.js";
 import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
 import prisma from "../../config/prisma.js";
@@ -256,7 +257,9 @@ export async function criarAtendimento({ empresaId, organizacaoId, usuarioId, da
 export async function buscarAtendimento({ empresaId, organizacaoId, id }) {
   const atendimento=await validarAtendimento(prisma, { id, empresaId, organizacaoId, include: atendimentoInclude(empresaId) });
   const pesoAtendimento=await prisma.petPeso.findFirst({where:{petId:atendimento.petId,origem:"CONSULTORIO",observacao:`Atendimento ${id}`},orderBy:[{data:"desc"},{id:"desc"}],select:{peso:true,data:true}});
-  return {...atendimento,pesoAtendimento};
+  const log=atendimento.status==="CANCELADO"?await prisma.auditoria.findFirst({where:{organizacaoId,empresaId,entidade:"AtendimentoClinico",entidadeId:id,acao:"CANCELAR_ATENDIMENTO"},orderBy:{createdAt:"desc"},select:{dadosNovos:true,createdAt:true,usuario:{select:{nome:true}}}}):null;
+  const cancelamento=log?{motivo:log.dadosNovos?.motivo||null,modo:log.dadosNovos?.modo||null,usuario:log.usuario?.nome||null,data:log.createdAt}:null;
+  return {...atendimento,pesoAtendimento,cancelamento};
 }
 
 async function atualizarProntuarioNoTx(tx, atual, dados) {
@@ -478,18 +481,39 @@ export async function agendarRetorno({empresaId,organizacaoId,usuarioId,id,dados
   },{maxWait:10000,timeout:30000});
 }
 
-export async function cancelarAtendimento({ empresaId, organizacaoId, id }) {
-  return prisma.$transaction(async tx=>{
-    const atendimento=await validarAtendimento(tx,{id,empresaId,organizacaoId,lock:true});
-    if(atendimento.status==="CANCELADO")return tx.atendimentoClinico.findUnique({where:{id},include:atendimentoInclude(empresaId)});
-    // Desistência simples apenas antes de iniciar e sem cobrança/atividade clínica.
-    // Não apagar uma consulta executada, consumir/repor estoque ou estornar dinheiro.
-    if(atendimento.status!=="AGUARDANDO"||atendimento.comandaId||atendimento.registroClinico?.children?.length)throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
-    if(await tx.arquivoPetRise.count({where:{organizacaoId,empresaId,petId:atendimento.petId,clienteId:atendimento.clienteId,tipo:"CLINICO",status:"ATIVO",AND:[{metadata:{path:["origem"],equals:"ATENDIMENTO_CLINICO"}},{metadata:{path:["atendimentoId"],equals:id}}]}}))throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
-    const registros=await tx.atendimentoClinico.findUnique({where:{id},select:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}}});
-    if(Object.values(registros._count).some(q=>q>0))throw Error("CANCELAMENTO_CLINICO_REQUER_CONFERENCIA");
-    return tx.atendimentoClinico.update({where:{id},data:{status:"CANCELADO",canceladoEm:new Date()},include:atendimentoInclude(empresaId)});
-  });
+export async function contextoCancelamento({empresaId,organizacaoId,id}){
+ const a=await validarAtendimento(prisma,{id,empresaId,organizacaoId});
+ return publicCancellationPlan(await loadCancellationPlan(prisma,{atendimento:a,organizacaoId}));
+}
+
+export async function cancelarAtendimento({empresaId,organizacaoId,usuarioId,id,dados,ip=null}){
+ await prisma.$transaction(async tx=>{
+  const a=await validarAtendimento(tx,{id,empresaId,organizacaoId,lock:true});
+  if(a.status==="CANCELADO")return;
+  const reason=String(dados?.motivo||"").trim();
+  if(!usuarioId||reason.length<5||reason.length>250||dados?.confirmouSemExecucao!==true||!dados.token)throw Error("CANCELAMENTO_CLINICO_INVALIDO");
+  const plan=await loadCancellationPlan(tx,{atendimento:a,organizacaoId,lock:true});
+  if(plan.token!==dados.token)throw Error("CANCELAMENTO_CLINICO_DESATUALIZADO");
+  const now=new Date();
+  const ids=plan.owned.map(i=>i.id);
+  if(ids.length){
+   const changed=await tx.comandaItem.updateMany({where:{id:{in:ids},empresaId,comandaId:a.comandaId,status:"ATIVO"},data:{status:"CANCELADO"}});
+   if(changed.count!==ids.length)throw Error("CANCELAMENTO_CLINICO_DESATUALIZADO");
+  }
+  if(plan.exams.length)await tx.exameClinico.updateMany({where:{id:{in:plan.exams.map(e=>e.id)},atendimentoId:id,status:"SOLICITADO"},data:{status:"CANCELADO"}});
+  if(plan.command&&plan.command.status==="ABERTA"&&(plan.mode==="INTEGRAL"||ids.length)){
+   const entire=plan.mode==="INTEGRAL";
+   const changed=await tx.comanda.updateMany({where:{id:plan.command.id,organizacaoId,status:"ABERTA",versaoRascunho:plan.command.versaoRascunho},
+    data:{updatedAt:now,...(entire?{status:"CANCELADA",fechadaEm:now}:{}),...(plan.command.rascunhoUnificado?{versaoRascunho:{increment:1}}:{})}});
+   if(changed.count!==1)throw Error("CANCELAMENTO_CLINICO_DESATUALIZADO");
+   await tx.auditoria.create({data:{organizacaoId,empresaId,usuarioId,ip,acao:entire?"PDV_COMANDA_CANCELADA_SEM_PAGAMENTO":"PDV_ITENS_CANCELADOS_ATENDIMENTO",entidade:"Comanda",entidadeId:plan.command.id,
+    dadosAnteriores:{status:"ABERTA"},dadosNovos:{status:entire?"CANCELADA":"ABERTA",motivo:reason,confirmouSemPagamento:true,atendimentoId:id,itensCancelados:ids}}});
+  }
+  await tx.atendimentoClinico.update({where:{id},data:{status:"CANCELADO",canceladoEm:now}});
+  await tx.auditoria.create({data:{organizacaoId,empresaId,usuarioId,ip,acao:"CANCELAR_ATENDIMENTO",entidade:"AtendimentoClinico",entidadeId:id,dadosAnteriores:{status:a.status},
+   dadosNovos:{status:"CANCELADO",motivo:reason,modo:plan.mode,comandaId:a.comandaId,itensCancelados:ids,examesCancelados:plan.exams.map(e=>e.id),confirmouSemExecucao:true}}});
+ },{maxWait:10000,timeout:30000});
+ return buscarAtendimento({empresaId,organizacaoId,id});
 }
 
 export async function criarPrescricao({ empresaId, organizacaoId, usuarioId, atendimentoId, dados }) {
@@ -783,3 +807,4 @@ export async function historicoPet({ empresaId, organizacaoId, petId, pagina, bu
   const [dados,total]=await Promise.all([prisma.atendimentoClinico.findMany(query),prisma.atendimentoClinico.count({where})]);
   return {dados,total,pagina:page,limite:15};
 }
+

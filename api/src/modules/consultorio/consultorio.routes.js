@@ -42,6 +42,7 @@ router.get("/atendimentos/:id", exigirPermissao("consultorio.acessar"), controll
 router.patch("/atendimentos/:id", exigirPermissao("consultorio.prontuario"), controller.atualizar);
 router.post("/atendimentos/:id/iniciar", exigirPermissao("consultorio.prontuario"), controller.iniciar);
 router.post("/atendimentos/:id/finalizar", exigirPermissao("consultorio.prontuario"), controller.finalizar);
+router.get("/atendimentos/:id/cancelamento", exigirPermissao("consultorio.prontuario"), controller.contextoCancelamento);
 router.post("/atendimentos/:id/cancelar", exigirPermissao("consultorio.prontuario"), controller.cancelar);
 router.post("/atendimentos/:id/prescricoes", exigirPermissao("consultorio.prescrever"), controller.prescrever);
 router.get("/atendimentos/:id/aplicacoes/:tipo/contexto", exigirPermissao("consultorio.vacinas"), controller.contextoAplicacoes);
@@ -61,3 +62,4 @@ router.delete("/atendimentos/:id/anexos/:anexoId", exigirPermissao("consultorio.
 router.get("/pets/:petId/historico", exigirPermissao("consultorio.acessar"), controller.historicoPet);
 
 export default router;
+

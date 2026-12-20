@@ -1,6 +1,6 @@
 import {
   atendimentoSchema,agendaCreateSchema,agendaMoveSchema,agendaConfirmSchema,agendaConfigSchema,agendaBlockSchema,
-  retornoSchema,
+  retornoSchema,cancelarAtendimentoSchema,
   anexoClinicoSchema,
   atendimentoAtualizarSchema,
   prescricaoSchema,
@@ -82,6 +82,12 @@ function mapError(error, res, next) {
     PERIODO_INVALIDO: [400,"Período inválido."],
     HORARIO_INDISPONIVEL: [409,"O horário selecionado já está ocupado."],
     ATENDIMENTO_NAO_INICIADO: [409,"Inicie o atendimento antes de finalizar."],
+    CANCELAMENTO_CLINICO_INVALIDO:[400,"Informe o motivo e confirme que nenhum serviço foi realizado ou recebido."],
+    CANCELAMENTO_CLINICO_DESATUALIZADO:[409,"O atendimento ou a comanda foi alterado. Atualize a conferência antes de confirmar."],
+    CANCELAMENTO_CLINICO_ENCERRADO:[409,"O atendimento já está encerrado. Consulte o histórico."],
+    CANCELAMENTO_CLINICO_EXECUTADO:[409,"Há aplicação, exame realizado ou consumo de insumos registrado. O cancelamento automático está bloqueado; confira o atendimento e o estoque."],
+    CANCELAMENTO_CLINICO_RECEBIMENTO:[409,"Há histórico financeiro na comanda. Faça a conferência no PDV; nenhum estorno ou reposição será feito automaticamente."],
+    CANCELAMENTO_CLINICO_FECHAMENTO:[409,"Há um fechamento reservado no PDV. Cancele a reserva antes de cancelar o atendimento."],
     CANCELAMENTO_CLINICO_REQUER_CONFERENCIA: [409,"Este atendimento possui vínculo ou registros clínicos. Confira a comanda e o prontuário antes de cancelar."],
     ATENDIMENTO_ENCERRADO: [409, "Este atendimento já está encerrado e não pode receber esta alteração."],
     PRONTUARIO_DESATUALIZADO: [409,"O prontuário foi alterado em outra sessão. Confira a versão atual antes de salvar."],
@@ -199,12 +205,16 @@ export async function retorno(req,res,next){
   }catch(error){mapError(error,res,next);}
 }
 
+export async function contextoCancelamento(req,res,next){
+ try{const dados=await service.contextoCancelamento({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,id:req.params.id});res.json({success:true,dados});}
+ catch(error){mapError(error,res,next);}
+}
 export async function cancelar(req, res, next) {
   try {
-    const atendimento = await service.cancelarAtendimento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, id: req.params.id });
-    await auditar(req, "CANCELAR_ATENDIMENTO", "AtendimentoClinico", atendimento.id);
-    res.json({ success: true, atendimento });
-  } catch (error) { mapError(error, res, next); }
+    const dados=parse(cancelarAtendimentoSchema,req.body,res);if(!dados)return;
+    const atendimento=await service.cancelarAtendimento({empresaId:req.empresa.id,organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,id:req.params.id,dados,ip:req.ip});
+    res.json({success:true,atendimento});
+  } catch(error){mapError(error,res,next);}
 }
 
 export async function prescrever(req, res, next) {
@@ -351,3 +361,4 @@ export const reagendar=agendaWrite(agendaMoveSchema,service.reagendarClinico,"RE
 export const configurarAgenda=agendaWrite(agendaConfigSchema,service.configurarAgendaClinica,"CONFIGURAR_AGENDA","AgendaClinicaConfiguracao");
 export const bloquearAgenda=agendaWrite(agendaBlockSchema,service.bloquearAgendaClinica,"BLOQUEAR_AGENDA","AgendaClinicaBloqueio");
 export const desbloquearAgenda=agendaWrite(null,service.desbloquearAgendaClinica,"DESBLOQUEAR_AGENDA","AgendaClinicaBloqueio");
+

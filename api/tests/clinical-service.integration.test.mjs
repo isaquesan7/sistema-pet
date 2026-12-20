@@ -5,6 +5,7 @@ const url=new URL(process.env.DATABASE_URL||"postgresql://invalid/invalid");
 assert.equal(process.env.NODE_ENV,"test");
 assert.ok(["localhost","127.0.0.1"].includes(url.hostname)&&url.pathname==="/pointvet_unified_ci","Disposable CI database required");
 const {default:prisma}=await import("../src/config/prisma.js");
+const pdv=await import("../src/modules/pdv/pdv.service.js");
 const clinic=await import("../src/modules/consultorio/consultorio.service.js");
 const {exameSchema,procedimentoSchema}=await import("../src/modules/consultorio/consultorio.schema.js");
 test("exam and procedure: category isolation, exactly once, same command, canonical prices and legacy preservation",async()=>{
@@ -63,5 +64,56 @@ test("exam and procedure: category isolation, exactly once, same command, canoni
   assert.equal((await prisma.atendimentoClinico.findUnique({where:{id:second.id}})).comandaId,null);
   await prisma.atendimentoClinico.update({where:{id:second.id},data:{status:"FINALIZADO"}});
   await assert.rejects(clinic.solicitarExame({...ctx,atendimentoId:second.id,dados:data}),/ATENDIMENTO_ENCERRADO/);
+  // Cancellation is compensating status only, never deletion/stock/finance.
+  const makeVisit=()=>clinic.criarAtendimento({...ctx,dados:{clienteId,petId,itemConsultaId:consult.id}});
+  const inspect=id=>clinic.contextoCancelamento({...ctx,id});
+  const cancel=(id,token)=>clinic.cancelarAtendimento({...ctx,id,dados:{token,motivo:"Desistência do tutor CI",confirmouSemExecucao:true}});
+  const dedicated=await makeVisit();
+  await clinic.iniciarAtendimento({...ctx,id:dedicated.id});
+  const pendingExam=await clinic.solicitarExame({...ctx,atendimentoId:dedicated.id,dados:{...data,chaveLancamento:randomUUID()}});
+  const first=await inspect(dedicated.id);assert.equal(first.modo,"INTEGRAL");assert.equal(first.itens.length,2);
+  await clinic.atualizarAtendimento({...ctx,id:dedicated.id,dados:{queixaPrincipal:"Texto preservado no cancelamento"}});
+  await assert.rejects(cancel(dedicated.id,first.token),/CANCELAMENTO_CLINICO_DESATUALIZADO/);
+  assert.equal((await prisma.comanda.findUnique({where:{id:dedicated.comandaId}})).status,"ABERTA");
+  const plan=await inspect(dedicated.id);
+  const [cancelled,replayed]=await Promise.all([cancel(dedicated.id,plan.token),cancel(dedicated.id,plan.token)]);
+  assert.equal(cancelled.status,"CANCELADO");assert.equal(replayed.status,"CANCELADO");
+  assert.equal(cancelled.queixaPrincipal,"Texto preservado no cancelamento");assert.equal(cancelled.cancelamento.motivo,"Desistência do tutor CI");
+  assert.ok(cancelled.canceladoEm);assert.equal(cancelled.comanda.status,"CANCELADA");
+  assert.equal(await prisma.comandaItem.count({where:{comandaId:dedicated.comandaId,status:"CANCELADO"}}),2);
+  assert.equal(await prisma.procedimentoClinico.count({where:{atendimentoId:dedicated.id}}),2);
+  assert.equal((await prisma.exameClinico.findUnique({where:{id:pendingExam.id}})).status,"CANCELADO");
+  assert.equal(await prisma.venda.count({where:{comandaId:dedicated.comandaId}}),0);
+  assert.equal(await prisma.auditoria.count({where:{entidade:"AtendimentoClinico",entidadeId:dedicated.id,acao:"CANCELAR_ATENDIMENTO"}}),1);
+  assert.ok((await clinic.historicoPet({...ctx,petId,status:"CANCELADO"})).some(row=>row.id===dedicated.id));
+  await assert.rejects(clinic.iniciarAtendimento({...ctx,id:dedicated.id}),/ATENDIMENTO_ENCERRADO/);
+  await assert.rejects(clinic.contextoCancelamento({...ctx,empresaId:other,id:dedicated.id}),/ATENDIMENTO_NAO_ENCONTRADO/);
+  // An independently added product, other company service and grooming order
+  // must survive cancellation of a single clinic visit in the shared command.
+  const mixed=await makeVisit();
+  const retailLine=await prisma.comandaItem.create({data:{comandaId:mixed.comandaId,empresaId,itemCatalogoId:product.id,descricao:"Produto avulso",quantidade:1,valorUnitario:40,valorTotal:40}});
+  const crossLine=await prisma.comandaItem.create({data:{comandaId:mixed.comandaId,empresaId:other,itemCatalogoId:cross.id,petId,descricao:"Serviço outro CNPJ",quantidade:1,valorUnitario:40,valorTotal:40}});
+  const os=await prisma.ordemServicoBanhoTosa.create({data:{empresaId:other,clienteId,petId,comandaId:mixed.comandaId,status:"AGUARDANDO"}});
+  const otherVisit=await prisma.atendimentoClinico.create({data:{empresaId:other,clienteId,petId,comandaId:mixed.comandaId}});
+  const mixedPlan=await inspect(mixed.id);assert.equal(mixedPlan.modo,"PARCIAL");assert.equal(mixedPlan.itens.length,1);assert.equal(mixedPlan.outrosItensPreservados,true);
+  const mixedCancelled=await cancel(mixed.id,mixedPlan.token);assert.equal(mixedCancelled.status,"CANCELADO");assert.equal(mixedCancelled.comanda.status,"ABERTA");
+  assert.equal(await prisma.comandaItem.count({where:{id:{in:[retailLine.id,crossLine.id]},status:"ATIVO"}}),2);
+  assert.equal((await prisma.ordemServicoBanhoTosa.findUnique({where:{id:os.id}})).status,"AGUARDANDO");
+  assert.equal((await prisma.atendimentoClinico.findUnique({where:{id:otherVisit.id}})).status,"AGUARDANDO");
+  // Already collected/received work cannot be canceled by this operation.
+  const physical=await makeVisit();
+  const collected=await clinic.solicitarExame({...ctx,atendimentoId:physical.id,dados:{...data,chaveLancamento:randomUUID()}});
+  const beforeCollection=await inspect(physical.id);
+  await clinic.atualizarExame({...ctx,atendimentoId:physical.id,exameId:collected.id,dados:{status:"COLETADO"}});
+  await assert.rejects(cancel(physical.id,beforeCollection.token),/CANCELAMENTO_CLINICO_EXECUTADO/);
+  assert.equal((await prisma.comanda.findUnique({where:{id:physical.comandaId}})).status,"ABERTA");
+  const paid=await makeVisit(),paidPlan=await inspect(paid.id);
+  const cash=await pdv.criarCaixa(empresaId,{nome:"Caixa cancelamento CI"}),session=await pdv.abrirCaixa({empresaId,usuarioId,caixaId:cash.id,dados:{valorAbertura:0}});
+  await pdv.fecharComandaEmpresa({...ctx,comandaId:paid.comandaId,dados:{sessaoCaixaId:session.id,pagamentos:[{forma:"PIX",valor:40}]}});
+  await assert.rejects(cancel(paid.id,paidPlan.token),/CANCELAMENTO_CLINICO_RECEBIMENTO/);
+  assert.equal((await prisma.atendimentoClinico.findUnique({where:{id:paid.id}})).status,"AGUARDANDO");
+  assert.equal(await prisma.venda.count({where:{comandaId:paid.comandaId}}),1);
+
  }finally{await prisma.$disconnect();}
 });
+

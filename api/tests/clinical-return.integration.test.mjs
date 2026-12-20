@@ -56,7 +56,8 @@ test("linked free return: atomic, permission and CNPJ isolation, conflict, cance
   for(const key of ["retornoOrigemId","chaveRetorno","registroClinico","anamnese","diagnostico"])assert.ok(!(key in publicRow));
   assert.equal((await listAppointments({account:{...account,clienteId:"another"}})).consultorio.length,0);
   await assert.rejects(cancelAppointment({account,type:"CONSULTORIO",id:r.id}),/AGENDAMENTO_NAO_ENCONTRADO/);
-  await clinic.cancelarAtendimento({...ctx,id:r.id});
+  const cancellationPlan=await clinic.contextoCancelamento({...ctx,id:r.id});
+  await clinic.cancelarAtendimento({...ctx,id:r.id,dados:{token:cancellationPlan.token,motivo:"Cancelamento de teste",confirmouSemExecucao:true}});
   const otherTime=new Date(+future+3600000).toISOString();
   const rr=await clinic.agendarRetorno({...request,dados:{...data,chaveRetorno:randomUUID(),agendadoPara:otherTime}});
   await assert.rejects(clinic.iniciarAtendimento({...ctx,id:rr.id,usuarioId:secondVet}),/RETORNO_PROFISSIONAL_DIVERGENTE/);
@@ -65,3 +66,4 @@ test("linked free return: atomic, permission and CNPJ isolation, conflict, cance
   const before=await clinic.buscarAtendimento({...ctx,id:original.id});assert.equal(before.status,"FINALIZADO");assert.equal(before.comandaId,original.comandaId);assert.equal(await prisma.comandaItem.count({where:{comandaId:original.comandaId}}),1);
  }finally{await prisma.$disconnect();}
 });
+

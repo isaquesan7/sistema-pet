@@ -442,6 +442,7 @@ export default function PdvPage() {
   const pendingPackages = pendingPackagesQuery.data || [];
   const commandDetail = commandDetailQuery.data || null;
   const groomingOrders=commandDetail?.ordensBanhoTosa||[];
+  const linkedClinicalVisits=commandDetail?.atendimentosClinicos||[];
   const groomingWaiting=groomingOrders.some(o=>["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(o.agendamento?.status));
   const unifiedOrderForSelectedSale=closedUnifiedOrder||(unifiedCompletedQuery.data||[]).find(order=>order.id===saleDetailQuery.data?.comandaId)||null;
   const ordinarySaleConfirmed=Boolean(saleDetailQuery.data&&(!saleDetailQuery.data.comandaId||(!ordinaryClosedQuery.isFetching&&!ordinaryClosedQuery.isError&&ordinaryClosedQuery.data?.id===saleDetailQuery.data.comandaId)));
@@ -757,7 +758,7 @@ export default function PdvPage() {
     onSettled:()=>{cancelUnpaidLock.current=false;}
   });
   function confirmCancelUnpaid(){if(cancelUnpaidLock.current||resumeLock.current||cancelUnpaidMutation.isError||!canCancelUnpaid||!cancelUnpaidConfirmed)return;cancelUnpaidLock.current=true;cancelUnpaidMutation.mutate();}
-  const canCancelOrdinary=Boolean(!groomingOrders.length&&canCancel&&commandDetail?.status==="ABERTA"&&!commandDetailQuery.isFetching&&!commandDetailQuery.isError&&!(commandDetail.vendas||[]).length&&activeCommandItems.every(i=>i.status==="ATIVO"));
+  const canCancelOrdinary=Boolean(!groomingOrders.length&&!linkedClinicalVisits.length&&canCancel&&commandDetail?.status==="ABERTA"&&!commandDetailQuery.isFetching&&!commandDetailQuery.isError&&!(commandDetail.vendas||[]).length&&activeCommandItems.every(i=>i.status==="ATIVO"));
   const cancelOrdinaryMutation=useMutation({retry:false,mutationFn:async()=>{
     const snapshot=cancelOrdinary;
     if(!snapshot||!cancelOrdinaryConfirmed||cancelOrdinaryReason.trim().length<5||cancelOrdinaryReason.trim().length>250||getSelectedCompanyId()!==snapshot.companyId)throw Error("Confira a comanda antes de cancelar.");
@@ -1126,6 +1127,7 @@ export default function PdvPage() {
             {serviceNeedsTutorAndPet(selectedCommandItem)&&!commandClient?.id&&<small>Para adicionar este serviço, vincule o tutor na identificação da comanda.</small>}
            </div>
            <InlineNotice tone="error">{centralCatalogQuery.isError&&intelligentPreference?"Não foi possível consultar o catálogo conjunto.":commandCloseError}</InlineNotice>
+           {linkedClinicalVisits.length>0&&<div className="panel" style={{padding:12,marginBottom:12}}><strong><Stethoscope size={16}/> Atendimentos clínicos vinculados</strong><p>Para cancelar um atendimento e seus lançamentos, utilize o Consultório.</p>{linkedClinicalVisits.map(v=><div className="pdv-command-summary-line" key={v.id}><span>{v.pet?.nome||"Paciente"} · {v.status==="FINALIZADO"?"Finalizado":v.status==="EM_ATENDIMENTO"?"Em atendimento":"Aguardando"}</span>{v.empresaId===selectedCompany?.id&&hasPermission("consultorio.acessar")?<button type="button" className="secondary-button" onClick={()=>navigate(`/consultorio/atendimentos/${v.id}`)}>Abrir atendimento</button>:<small>Acesse o Consultório do CNPJ responsável</small>}</div>)}</div>}
            {groomingOrders.length>0&&<div className="panel" style={{padding:12,marginBottom:12}}><strong>Ordens de banho e tosa vinculadas</strong>{groomingWaiting&&<InlineNotice>Agendamento reservado. Confirme o check-in para lançar os serviços avulsos e liberar o recebimento.</InlineNotice>}{groomingOrders.map(o=><div key={o.id} style={{marginTop:8}}><strong>OS #{o.numero} · {o.pet?.nome}</strong><small> · {o.status==="CANCELADO"?"Cancelada": ["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(o.agendamento?.status)?"Aguardando check-in":o.status==="ENTREGUE"?"Entregue":"Em atendimento"}</small>{(o.itens||[]).filter(i=>!i.comandaItemId).map(i=><div className="pdv-command-summary-line" key={i.id}><span>{i.itemCatalogo?.nome} · {Number(i.quantidade)}×</span><strong>{i.viaPacote?(o.status==="CANCELADO"?"Cancelado":i.creditoPendente?"Pacote · reservado":"Pacote · consumido"):(o.status==="CANCELADO"?"Cancelado":formatCurrency(Number(i.quantidade)*Number(i.valorUnitario))+" · previsto")}</strong></div>)}</div>)}</div>}
            <div className="pdv-command-line-list">
             {activeCommandItems.length?activeCommandItems.map(item=><div className={`pdv-command-line ${item.status!=="ATIVO"?"is-processed":""}`} key={item.id}>
@@ -1315,4 +1317,5 @@ export default function PdvPage() {
     </div>
   );
 }
+
 

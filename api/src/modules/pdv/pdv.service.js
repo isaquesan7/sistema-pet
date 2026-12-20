@@ -840,6 +840,7 @@ export async function buscarComandaCentral({ organizacaoId, usuarioId, id }) {
     where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoCentralComandas(ids)] },
     include: {
       ordensBanhoTosa:groomingCommandInclude({in:ids}),
+      atendimentosClinicos:{where:{empresaId:{in:ids},status:{not:"CANCELADO"}},select:{id:true,empresaId:true,status:true,pet:{select:{nome:true}}}},
       cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
       itens: {
         where: { empresaId: { in: ids }, status: { not: "CANCELADO" } },
@@ -918,6 +919,7 @@ export async function buscarComanda({ organizacaoId, empresaId, id }) {
     where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoComandaEmpresa(empresaId)] },
     include: {
       ordensBanhoTosa:groomingCommandInclude(empresaId),
+      atendimentosClinicos:{where:{empresaId,status:{not:"CANCELADO"}},select:{id:true,empresaId:true,status:true,pet:{select:{nome:true}}}},
       cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
       itens: {
         where: { empresaId, status: { not: "CANCELADO" } },
@@ -1257,3 +1259,4 @@ export async function receberPacote({ empresaId, organizacaoId, usuarioId, pacot
   await criarDocumentoAutomaticoVenda({ empresaId, organizacaoId, usuarioId, vendaId: venda.id });
   return venda;
 }
+

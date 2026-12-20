@@ -17,6 +17,12 @@ export const atendimentoSchema = z.object({
   lancarComanda: z.boolean().optional().default(true),
 });
 
+export const cancelarAtendimentoSchema=z.object({
+ motivo:z.string().trim().min(5).max(250),
+ token:z.string().regex(/^[a-f0-9]{64}$/),
+ confirmouSemExecucao:z.literal(true)
+}).strict();
+
 export const retornoSchema = z.object({
   chaveRetorno:z.string().uuid(),
   agendadoPara:z.string().datetime({offset:true}),
@@ -134,3 +140,4 @@ export const agendaMoveSchema=z.object({agendadoPara:agendaDate,veterinarioId:ag
 export const agendaConfirmSchema=z.object({versao:z.string().datetime({offset:true})});
 export const agendaConfigSchema=z.object({horarios:z.array(z.object({dia:z.number().int().min(0).max(6),inicio:z.string(),fim:z.string()})).max(14),versao:z.string().datetime({offset:true}).nullable()});
 export const agendaBlockSchema=z.object({inicio:agendaDate,fim:agendaDate,veterinarioId:agendaVet.optional().nullable(),motivo:z.string().trim().min(1).max(200)});
+

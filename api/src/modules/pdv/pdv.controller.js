@@ -71,7 +71,8 @@ function mapError(error, res, next) {
     CANCELAMENTO_SEM_PERMISSAO:[403,"O cancelamento exige acesso e permissão em todas as empresas participantes."],
     CANCELAMENTO_COMANDA_INVALIDO:[400,"Informe o motivo e confirme que nenhum pagamento foi recebido."],
     CANCELAMENTO_COMANDA_COM_RECEBIMENTO:[409,"Existe venda ou recebimento vinculado. Solicite revisão."],
-    CANCELAMENTO_COMANDA_VINCULADA:[409,"Comanda vinculada a atendimento, ordem de serviço ou orçamento. Revise o vínculo antes de cancelar."],
+    CANCELAMENTO_COMANDA_EXECUTADA:[409,"Há execução de serviço registrada. Confira o consumo e os registros antes de cancelar."],
+    CANCELAMENTO_COMANDA_VINCULADA:[409,"Comanda vinculada a atendimento, ordem de serviço ou orçamento. Cancele o atendimento pelo módulo de origem."],
     COMANDA_TUTOR_IMUTAVEL: [409, "O tutor desta comanda já foi definido. Não é possível trocá-lo por esse fluxo."],
     COMANDA_RASCUNHO_UNIFICADO: [409, "Rascunho multiempresa: o fechamento só estará disponível após homologação."],
     ITEM_COMANDA_NAO_ENCONTRADO: [404, "Item ativo da comanda não encontrado."],
@@ -408,3 +409,4 @@ export async function listarComandasParaServico(req,res,next){try{
  const dados=await listarComandasVinculaveis(prisma,{organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,clienteId});
  return res.set("Cache-Control","no-store").json({success:true,dados});
 }catch(error){mapError(error,res,next);}}
+

@@ -13,7 +13,7 @@ import {
   Search,
   ShieldCheck,
   Stethoscope,
-  Syringe, ArrowLeft, History, PawPrint, UserRound, Clock3, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, Eye, CalendarDays, Wallet,
+  Syringe, ArrowLeft, History, PawPrint, UserRound, Clock3, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, Eye, CalendarDays, Wallet, XCircle,
 } from "lucide-react";
 import api, { getApiErrorMessage } from "../lib/api.js";
 import { formatCurrency, formatDateTime } from "../lib/formatters.js";
@@ -147,6 +147,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   const [status, setStatus] = useState("");
   const [vetFilter,setVetFilter]=useState("");
   const [returnOpen,setReturnOpen]=useState(false);
+  const [cancelOpen,setCancelOpen]=useState(false),[cancelError,setCancelError]=useState("");
   const [date, setDate] = useState(todayInput());
   const [createOpen, setCreateOpen] = useState(false);
   // A pet-hub launch is a one-time intent, validated against the current
@@ -248,6 +249,11 @@ function ConsultorioWorkspace({detailId,tab}) {
       queryClient.invalidateQueries({ queryKey: ["pdv"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv-commands"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv-command-detail"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-summary"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-unified-order-list"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-resume-order"] }),
+      queryClient.invalidateQueries({ queryKey: ["pdv-closed-command"] }),
+      queryClient.invalidateQueries({ queryKey: ["clinic-history-detail"] }),
       queryClient.invalidateQueries({ queryKey: ["pdv-service-commands"] }),
     ]);
   };
@@ -307,7 +313,7 @@ function ConsultorioWorkspace({detailId,tab}) {
   }
   // Keep a single request in flight. Save deltas only: a new weight is appended once,
   // then reset locally while the latest measured weight remains visible.
-  async function perform(action){
+  async function perform(action,actionData={}){
     if(pendingRef.current||!detailId||!companyId||getSelectedCompanyId()!==companyId)return false;
     if(action==="save"&&!canWriteRecord)return false;
     const snapshot={...formRef.current};
@@ -320,7 +326,7 @@ function ConsultorioWorkspace({detailId,tab}) {
       let response;
       if(action==="save")response=await api.patch(path,payload);
       else if(action==="finalizar")response=await api.post(path+"/finalizar",payload);
-      else response=await api.post(path+"/"+action,{});
+      else response=await api.post(path+"/"+action,actionData);
       const updated=response.data.atendimento;
       if(!updated||updated.id!==detailId)throw Error("Não foi possível confirmar a gravação do prontuário.");
       const normalized=normalizeRecord(updated);
@@ -338,20 +344,30 @@ function ConsultorioWorkspace({detailId,tab}) {
       if(action!=="save"){await refreshClinic();}
       else if(Object.hasOwn(delta,"peso")){void queryClient.invalidateQueries({queryKey:["pets"]});void queryClient.invalidateQueries({queryKey:["pet-hub"]});}
       return true;
-    }catch(e){const message=getApiErrorMessage(e);if(action==="save"||action==="finalizar")setSaveError(message);else setError(message);return false;}
+    }catch(e){const message=getApiErrorMessage(e);if(action==="save"||action==="finalizar")setSaveError(message);else if(action==="cancelar")setCancelError(message);else setError(message);return false;}
     finally{pendingRef.current=false;setPending(false);setActiveAction(null);}
   }
   useEffect(()=>{
-    if(!canWriteRecord||!recordDirty||pending||saveError||attachmentBusy)return;
+    if(!canWriteRecord||!recordDirty||pending||saveError||attachmentBusy||cancelOpen)return;
     const timer=setTimeout(()=>{void perform("save");},1800);
     return ()=>clearTimeout(timer);
-  },[recordForm,recordDirty,canWriteRecord,pending,saveError,attachmentBusy]);
+  },[recordForm,recordDirty,canWriteRecord,pending,saveError,attachmentBusy,cancelOpen]);
   async function startRecord(){if(dirtyRef.current&&!(await perform("save")))return;await perform("iniciar");}
   async function finishRecord(){
     if(pending||attachmentBusy)return;
     if(issuanceDraft){window.alert("Conclua ou descarte o registro em edição antes de finalizar.");return;}
     if(!window.confirm("Finalizar o atendimento? As alterações do prontuário serão salvas, o registro ficará somente para leitura e o recebimento permanece no PDV."))return;
     if(await perform("finalizar"))setReturnOpen(true);
+  }
+  async function openCancellation(){
+    if(pendingRef.current||attachmentBusy||!canWriteRecord)return;
+    if(issuanceDraft){window.alert("Conclua ou descarte o registro em edição antes de cancelar.");return;}
+    if(dirtyRef.current&&!(await perform("save")))return;
+    setCancelError("");setCancelOpen(true);
+  }
+  async function confirmCancellation(dados){
+    setCancelError("");
+    if(await perform("cancelar",dados)){setCancelOpen(false);setReturnOpen(false);}
   }
   function closeDetail(){
     if(pending||attachmentBusy)return;
@@ -366,7 +382,9 @@ function ConsultorioWorkspace({detailId,tab}) {
      <div><Wallet size={19}/><span><small>Comanda</small><strong>{detail.comanda?`#${detail.comanda.numero} · ${detail.comanda.status}`:"Ainda não aberta"}</strong></span></div>
      <div><Clock3 size={19}/><span><small>Entrada</small><strong>{formatDateTime(detail.agendadoPara||detail.createdAt)}</strong></span></div>
     </div></section>
+    {detail.status==="CANCELADO"&&<div className="pv-clinical-cancelled" role="status"><XCircle size={23}/><div><strong>Atendimento cancelado</strong><p>{detail.canceladoEm?formatDateTime(detail.canceladoEm):"Registro preservado"}{detail.cancelamento?.usuario?" · "+detail.cancelamento.usuario:""}{detail.cancelamento?.motivo?" · "+detail.cancelamento.motivo:""}</p><small>Prontuário preservado no histórico, somente para consulta.{detail.cancelamento?.modo==="PARCIAL"?" Os demais itens da comanda foram mantidos.":detail.comanda?.status==="CANCELADA"?" Comanda cancelada.":""}</small></div></div>}
     <ClinicalReturnSummary detail={detail}/>
+    {cancelOpen&&<ClinicalCancelModal detail={detail} orgId={orgId} companyId={companyId} busy={pending} error={cancelError} onClose={()=>{if(!pendingRef.current)setCancelOpen(false);}} onConfirm={confirmCancellation}/>}
     {returnOpen&&canScheduleReturn(detail)&&<ClinicalReturnModal detail={detail} orgId={orgId} companyId={companyId} onClose={()=>setReturnOpen(false)} onBusy={setAttachmentBusy} refresh={refreshClinic}/>}
     {detail.itemAgendado&&<InlineNotice tone="info">Serviço agendado: {detail.itemAgendado.nome}. {detail.status==="AGUARDANDO"?"O serviço será lançado ao iniciar, se ainda não registrado.":"Confira os procedimentos e a comanda."}</InlineNotice>}
     {error&&<InlineNotice tone="error">{error}</InlineNotice>}
@@ -382,7 +400,7 @@ function ConsultorioWorkspace({detailId,tab}) {
       {tab==="procedimentos"&&<ClinicalServices key="PROCEDIMENTO" kind="PROCEDIMENTO" detail={detail} orgId={orgId} companyId={companyId} canEdit={canEdit&&canWriteDetail} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
       {tab==="documentos"&&<ClinicalIssuance key="documento" kind="DOCUMENTO" detail={detail} companyId={companyId} orgId={orgId} canEdit={canDocuments} refresh={refreshClinic} onDraft={setIssuanceDraft} onBusy={setAttachmentBusy}/>}
     </section>
-    <footer className="pv-clinical-footer"><div className="pv-clinical-save-status" role="status">{pending?<><Clock3 size={17}/> Salvando...</>:saveError?<><AlertCircle size={17}/> Alterações não salvas</>:recordDirty?<><Clock3 size={17}/> Rascunho pendente</>:<><CheckCircle2 size={17}/> {savedAt?"Alterações salvas":detail.status==="FINALIZADO"?"Prontuário finalizado":"Prontuário atualizado"}</>}</div><div className="pv-clinical-footer-actions"><DetailFooter detail={detail} canEdit={canEdit} pending={pending||attachmentBusy} onStart={startRecord} onFinish={finishRecord} onReturn={()=>setReturnOpen(true)} onSave={()=>perform("save")} onCancel={()=>{if(window.confirm("Cancelar este agendamento sem cobrança?"))void perform("cancelar");}}/></div></footer>
+    <footer className="pv-clinical-footer"><div className="pv-clinical-save-status" role="status">{pending?<><Clock3 size={17}/> Salvando...</>:saveError?<><AlertCircle size={17}/> Alterações não salvas</>:recordDirty?<><Clock3 size={17}/> Rascunho pendente</>:<><CheckCircle2 size={17}/> {detail.status==="CANCELADO"?"Prontuário cancelado":savedAt?"Alterações salvas":detail.status==="FINALIZADO"?"Prontuário finalizado":"Prontuário atualizado"}</>}</div><div className="pv-clinical-footer-actions"><DetailFooter detail={detail} canEdit={canEdit} pending={pending||attachmentBusy} onStart={startRecord} onFinish={finishRecord} onReturn={()=>setReturnOpen(true)} onSave={()=>perform("save")} onCancel={openCancellation}/></div></footer>
     </>}
   </div>;
   return (
@@ -468,12 +486,30 @@ function Summary({ icon: Icon, label, value }) {
 
 function DetailFooter({ detail, canEdit, pending, onStart, onFinish, onSave,onCancel,onReturn }) {
   return <>
-    {detail.status === "AGUARDANDO" && canEdit && !detail.comandaId && !detail.registroClinico?.children?.length && !["procedimentos","vacinas","vermifugacoes","prescricoes","exames","documentos"].some(k=>detail[k]?.length) ? <button className="secondary-button" disabled={pending} onClick={onCancel}>Cancelar agendamento</button> : null}
+    {["AGUARDANDO","EM_ATENDIMENTO"].includes(detail.status)&&canEdit&&<button className="secondary-button pv-clinical-cancel-button" type="button" disabled={pending} onClick={onCancel}><XCircle size={17}/> Cancelar atendimento</button>}
     {detail.status === "AGUARDANDO" && canEdit ? <button className="secondary-button" disabled={pending} onClick={onStart}>Iniciar atendimento</button> : null}
     {detail.status === "EM_ATENDIMENTO" && canEdit ? <button className="secondary-button" disabled={pending} onClick={onFinish}>Finalizar atendimento</button> : null}
     {canEdit&&canScheduleReturn(detail)&&<button className="primary-button" disabled={pending} onClick={onReturn}><CalendarDays size={17}/> Marcar retorno</button>}
     {canEdit && !["CANCELADO","FINALIZADO"].includes(detail.status) ? <button className="primary-button" disabled={pending} onClick={onSave}>{pending ? "Salvando..." : "Salvar prontuário"}</button> : null}
   </>;
+}
+
+function ClinicalCancelModal({detail,orgId,companyId,busy,error,onClose,onConfirm}){
+ const [reason,setReason]=useState(""),[confirmed,setConfirmed]=useState(false);
+ const query=useQuery({queryKey:["clinic-cancellation",orgId,companyId,detail.id],queryFn:async()=>(await api.get(`/consultorio/atendimentos/${detail.id}/cancelamento`)).data.dados,retry:false,staleTime:0,refetchOnMount:"always"});
+ const plan=query.data;
+ const valid=Boolean(plan&&!query.isFetching&&!query.isError&&confirmed&&reason.trim().length>=5&&reason.trim().length<=250);
+ const description=plan?.modo==="INTEGRAL"?"A comanda e os itens deste atendimento serão cancelados.":plan?.modo==="PARCIAL"?"Somente os itens identificados como deste atendimento serão cancelados. A comanda permanecerá aberta para as demais operações.":plan?.modo==="JA_CANCELADA"?"A comanda já está cancelada. O atendimento será registrado como cancelado.":"O atendimento será cancelado sem movimentar nenhuma comanda.";
+ return <Modal open title="Cancelar atendimento" subtitle={`${detail.pet?.nome||"Paciente"} · ${detail.cliente?.nome||"Tutor"}`} onClose={busy?()=>{}:onClose} footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Voltar</button><button type="button" className="pv-clinical-cancel-confirm" disabled={busy||!valid} onClick={()=>{if(valid)void onConfirm({motivo:reason.trim(),token:plan.token,confirmouSemExecucao:true});}}><XCircle size={17}/>{busy?"Cancelando...":"Confirmar cancelamento"}</button></>}>
+  {query.isFetching?<div className="loading-state">Conferindo atendimento, comanda e estoque...</div>:query.isError?<InlineNotice tone="error">{getApiErrorMessage(query.error)} <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setConfirmed(false);void query.refetch();}}>Atualizar conferência</button></InlineNotice>:plan&&<>
+   <div className="pv-clinical-cancel-summary"><span><XCircle size={23}/></span><div><strong>{plan.comandaNumero?`Comanda #${plan.comandaNumero}`:"Sem comanda vinculada"}</strong><p>{description}</p>{plan.examesPendentes>0&&<small>{plan.examesPendentes} exame(s) solicitado(s) também serão marcados como cancelados.</small>}</div></div>
+   {Boolean(plan.itens?.length)&&<div className="pv-clinical-cancel-items"><strong>Itens a cancelar</strong>{plan.itens.map(i=><div key={i.id}><span>{i.descricao}</span><b>{formatCurrency(i.valorTotal)}</b></div>)}</div>}
+   <InlineNotice tone="info">O histórico, o prontuário e os documentos já salvos serão preservados. Nenhum estorno ou reposição de estoque será realizado.</InlineNotice>
+   <FormField label="Motivo do cancelamento *"><textarea className="form-control" rows={3} maxLength={250} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ex.: desistência do tutor ou atendimento aberto por engano"/></FormField>
+   <label className="check-card"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/><span><strong>Confirmo que os serviços deste atendimento não foram executados nem recebidos.</strong><small>Se já houve execução ou pagamento, retorne para conferência.</small></span></label>
+  </>}
+  {error&&<InlineNotice tone="error">{error} <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setConfirmed(false);void query.refetch();}}>Atualizar conferência</button></InlineNotice>}
+ </Modal>;
 }
 
 function ProntuarioTab({ form, setForm, detail,readOnly }) {
@@ -523,4 +559,5 @@ function PetClinicalHistory({petId,currentId}){
  {query.data&&<div className="pv-clinical-pagination"><span>Página {page} de {Math.max(1,Math.ceil(query.data.total/query.data.limite))}</span><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setSelected(null);}}><ChevronLeft size={16}/> Anterior</button><button className="secondary-button" disabled={page*query.data.limite>=query.data.total} onClick={()=>{setPage(p=>p+1);setSelected(null);}}>Próxima <ChevronRight size={16}/></button></div>}
  </section>;
 }
+
 

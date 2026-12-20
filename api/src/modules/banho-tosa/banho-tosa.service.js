@@ -142,7 +142,7 @@ export async function criarVinculosAgendamentoNoTx(tx,{agendamento,organizacaoId
 async function encerrarComandaOperacional(tx,{comandaId,organizacaoId}){
  if(!comandaId)return;
  await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
- const c=await tx.comanda.findFirst({where:{id:comandaId,organizacaoId,status:"ABERTA",rascunhoUnificado:false},include:{itens:{select:{status:true}},vendas:{select:{id:true}},atendimentosClinicos:{select:{id:true}},conversaoOrcamentoPdv:{select:{id:true}},ordensBanhoTosa:{select:{status:true}}}});
+ const c=await tx.comanda.findFirst({where:{id:comandaId,organizacaoId,status:"ABERTA",rascunhoUnificado:false},include:{itens:{select:{status:true}},vendas:{select:{id:true}},atendimentosClinicos:{where:{status:{not:"CANCELADO"}},select:{id:true}},conversaoOrcamentoPdv:{select:{id:true}},ordensBanhoTosa:{select:{status:true}}}});
  if(!c||c.vendas.length||c.atendimentosClinicos.length||c.conversaoOrcamentoPdv||c.itens.some(i=>i.status!=="CANCELADO")||!c.ordensBanhoTosa.length||c.ordensBanhoTosa.some(o=>!["ENTREGUE","CANCELADO"].includes(o.status)))return;
  await tx.comanda.update({where:{id:comandaId},data:{status:c.ordensBanhoTosa.some(o=>o.status==="ENTREGUE")?"FECHADA":"CANCELADA",fechadaEm:new Date()}});
 }
@@ -808,3 +808,4 @@ export async function historicoChecklists({empresaId,organizacaoId,petId,pagina=
  ]);
  return {dados:dados.map(({checklistRegistro,...ordem})=>({...ordem,checklistEntrada:checklistRegistro.dados})),total,pagina:page,limite:limit};
 }
+
