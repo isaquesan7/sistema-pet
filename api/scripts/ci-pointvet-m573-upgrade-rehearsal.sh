@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "59" ]] || die "candidate is not 59 migrations"
+[[ "$(count_dirs "$FULL")" == "60" ]] || die "candidate is not 60 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -92,7 +92,8 @@ rm -rf -- "$FULL"
 cp -a "$SCRATCH/full" "$FULL"
 # Rehearse the corrective migration against pre-existing internal and retail products.
 SUPPLY_MIGRATION=20261220120000_internal_supply_cost_only
-mv "$FULL/$SUPPLY_MIGRATION" "$SCRATCH/"
+SUPPORT_MIGRATION=20261220160000_platform_support_attachments
+mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$SCRATCH/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
 psql_ci <<'SQL'
@@ -115,8 +116,29 @@ SELECT CASE WHEN
  AND (SELECT count(*) FROM public.produtos WHERE id='m573-internal' AND \"custoMedio\"=4)=1
  AND (SELECT count(*) FROM public.comanda_itens WHERE id IN ('m573-line1','m573-line3') AND \"valorUnitario\"=10 AND \"valorTotal\"=10)=2
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "internal price correction changed historical or retail data"
+[[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "59" ]] || die "pre-support migration count mismatch"
+# A previously opened ticket and its original response must survive the new
+# table with no retroactive attachments and no change to existing text/status.
+psql_ci <<'SQL'
+BEGIN;
+INSERT INTO public.usuarios(id,nome,email,"senhaHash","updatedAt")
+ VALUES ('m573-support-user','Synthetic Support','m573-support@ci.invalid','synthetic',now());
+INSERT INTO public.platform_support_tickets(id,organization_id,subject,category,status,opened_by)
+ VALUES ('10000000-0000-4000-8000-000000000001','m573-org','Legacy support subject','GERAL','AGUARDANDO_CLIENTE','m573-support-user');
+INSERT INTO public.platform_support_messages(id,ticket_id,author_id,body,is_staff)
+ VALUES ('10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','m573-support-user','Legacy support message',true);
+COMMIT;
+SQL
+mv "$SCRATCH/$SUPPORT_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c "
+SELECT CASE WHEN
+ (SELECT count(*) FROM public.platform_support_tickets WHERE id='10000000-0000-4000-8000-000000000001'::uuid AND subject='Legacy support subject' AND status='AGUARDANDO_CLIENTE')=1
+ AND (SELECT count(*) FROM public.platform_support_messages WHERE id='10000000-0000-4000-8000-000000000002'::uuid AND body='Legacy support message' AND is_staff AND NOT has_attachments)=1
+ AND (SELECT count(*) FROM public.platform_support_attachments)=0
+ THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "support migration altered legacy messages"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "59" ]] || die "37 candidate migrations did not complete"
+[[ "$after" == "60" ]] || die "38 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "
@@ -137,4 +159,5 @@ SELECT CASE WHEN
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")"
 [[ "$result" == "CONSISTENT" ]] || die "legacy multi-CNPJ invariant mismatch"
 printf 'POINTVET_M573_SYNTHETIC_UPGRADE_CONSISTENT baselineMigrations=%s candidateMigrations=%s appliedNew=%s legacyComandas=2 mixedComandas=1 retainedItems=3 clinical=1 bath=1 sales=0 productionAuthorized=false\n' "$before" "$after" "$((after-before))"
+
 
