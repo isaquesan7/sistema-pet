@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { calcularPrecificacao } from "../catalogo/catalogo.service.js";
+import {travarUnidadesProdutos,validarQuantidadeNaUnidade} from "../catalogo/catalogo-unidade.service.js";
 
 const n = (v) => Number(v ?? 0);
 const round = (v, c = 3) => Math.round((n(v) + Number.EPSILON) * 10 ** c) / 10 ** c;
@@ -7,6 +8,8 @@ const dateOnly = (v) => (v ? new Date(`${v}T00:00:00.000Z`) : null);
 const cleanDoc = (v) => (v ? String(v).replace(/\D/g, "") || null : null);
 
 async function produtoDaEmpresa(tx, empresaId, itemCatalogoId) {
+  await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=${itemCatalogoId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT es."id" FROM "estoque_saldos" es JOIN "produtos" p ON p."id"=es."produtoId" WHERE p."itemId"=${itemCatalogoId} FOR UPDATE OF es`;
   const item = await tx.itemCatalogo.findFirst({
     where: { id: itemCatalogoId, empresaId, tipo: "PRODUTO" },
     include: { produto: { include: { estoque: true, lotes: true } } },
@@ -17,6 +20,9 @@ async function produtoDaEmpresa(tx, empresaId, itemCatalogoId) {
 }
 
 async function aplicarMovimento(tx, { empresaId, produto, usuarioId, tipo, quantidade, loteId = null, origemTipo, origemId, custoUnitario, observacao }) {
+  validarQuantidadeNaUnidade(produto.unidade, quantidade);
+  await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${produto.id} FOR UPDATE`;
+  if(loteId)await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "id"=${loteId} FOR UPDATE`;
   const saldo = await tx.estoqueSaldo.findUnique({ where: { produtoId: produto.id } });
   const anterior = n(saldo?.quantidade);
   const deltaPositivo = ["ENTRADA", "AJUSTE_POSITIVO", "DEVOLUCAO_CLIENTE", "CANCELAMENTO"].includes(tipo);
@@ -59,9 +65,9 @@ export async function resumo(empresaId) {
   return { produtos: produtos.length, semEstoque, estoqueBaixo: baixo, lotesVencidos: vencidos, lotesVencendo: vencendo, valorEstoque: Math.round(valor * 100) / 100 };
 }
 
-export async function listarProdutos({ empresaId, busca, alerta }) {
+export async function listarProdutos({ empresaId, busca, alerta, itemCatalogoId }) {
   const dados = await prisma.itemCatalogo.findMany({
-    where: { empresaId, tipo: "PRODUTO", ...(busca ? { OR: [{ nome: { contains: busca, mode: "insensitive" } }, { codigoInterno: { contains: busca, mode: "insensitive" } }, { codigoBarras: { contains: busca } }] } : {}) },
+    where: { empresaId, tipo: "PRODUTO", ...(itemCatalogoId ? {id:itemCatalogoId} : {}), ...(busca ? { OR: [{ nome: { contains: busca, mode: "insensitive" } }, { codigoInterno: { contains: busca, mode: "insensitive" } }, { codigoBarras: { contains: busca } }] } : {}) },
     orderBy: { nome: "asc" },
     include: { categoria: true, produto: { include: { estoque: true, lotes: { where: { quantidadeAtual: { gt: 0 } }, orderBy: [{ dataValidade: "asc" }, { createdAt: "asc" }] } } } },
   });
@@ -118,6 +124,7 @@ export async function listarEntradas(empresaId) {
 
 export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados }) {
   return prisma.$transaction(async (tx) => {
+    for(const itemId of [...new Set(dados.itens.map(linha=>linha.itemCatalogoId))].sort())await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "itemId"=${itemId} FOR UPDATE`;
     if (dados.fornecedorId) {
       const f = await tx.fornecedor.findFirst({ where: { id: dados.fornecedorId, organizacaoId, ativo: true } });
       if (!f) throw new Error("FORNECEDOR_NAO_ENCONTRADO");
@@ -127,10 +134,17 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
     for (const linha of dados.itens) {
       const item = await produtoDaEmpresa(tx, empresaId, linha.itemCatalogoId);
       const produto = item.produto;
-      if (produto.controlaLote && !linha.numeroLote) throw new Error("LOTE_OBRIGATORIO");
+      if ((produto.controlaLote || produto.controlaValidade || linha.dataValidade || linha.dataFabricacao) && !linha.numeroLote) throw new Error("LOTE_OBRIGATORIO");
       if (produto.controlaValidade && !linha.dataValidade) throw new Error("VALIDADE_OBRIGATORIA");
       let lote = null;
       if (linha.numeroLote) {
+        // Do not overwrite a lot's expiry/manufacturing date on receipt of the
+        // same batch. Missing historical metadata can be filled, not replaced.
+        const atual=produto.lotes.find(l=>l.numeroLote===linha.numeroLote.trim());
+        for(const field of ["dataFabricacao","dataValidade"]){
+          if(atual?.[field]&&linha[field]&&atual[field].toISOString().slice(0,10)!==linha[field])throw Error("LOTE_DATA_DIVERGENTE");
+        }
+        if(linha.dataFabricacao&&linha.dataValidade&&linha.dataFabricacao>linha.dataValidade)throw Error("LOTE_DATA_DIVERGENTE");
         lote = await tx.loteProduto.upsert({
           where: { produtoId_numeroLote: { produtoId: produto.id, numeroLote: linha.numeroLote.trim() } },
           update: { ...(linha.dataFabricacao ? { dataFabricacao: dateOnly(linha.dataFabricacao) } : {}), ...(linha.dataValidade ? { dataValidade: dateOnly(linha.dataValidade) } : {}) },
@@ -144,7 +158,7 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
       const novoCusto = novoSaldo > 0 ? ((saldoAnterior * custoAntigo) + (qtd * custo)) / novoSaldo : custo;
       await aplicarMovimento(tx, { empresaId, produto, usuarioId, tipo: "ENTRADA", quantidade: qtd, loteId: lote?.id || null, origemTipo: "ENTRADA_ESTOQUE", origemId: entrada.id, custoUnitario: custo, observacao: dados.observacao });
       await tx.produto.update({ where: { id: produto.id }, data: { custoMedio: novoCusto } });
-      const preco = calcularPrecificacao({ custo: novoCusto, precoVenda: n(item.precoVenda) });
+      const preco = calcularPrecificacao({ custo: novoCusto, precoVenda: produto.somenteInsumo?0:n(item.precoVenda), somenteInsumo:produto.somenteInsumo });
       await tx.itemCatalogo.update({ where: { id: item.id }, data: preco });
       await tx.historicoPrecoItem.create({ data: { itemCatalogoId: item.id, usuarioId, ...preco } });
       const subtotal = Math.round(qtd * custo * 100) / 100; total += subtotal;
@@ -156,13 +170,19 @@ export async function criarEntrada({ empresaId, organizacaoId, usuarioId, dados 
 
 export async function cancelarEntrada({ empresaId, usuarioId, id, motivo }) {
   return prisma.$transaction(async (tx) => {
-    const entrada = await tx.entradaEstoque.findFirst({
+    await tx.$queryRaw`SELECT "id" FROM "entradas_estoque" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
+    let entrada = await tx.entradaEstoque.findFirst({
       where: { id, empresaId, status: "CONCLUIDA" },
       include: { itens: { include: { produto: { include: { estoque: true, item: true } }, lote: true } } },
     });
     if (!entrada) throw new Error("ENTRADA_NAO_ENCONTRADA");
 
-    const produtoIds = [...new Set(entrada.itens.map((item) => item.produtoId))];
+    const produtoIds = [...new Set(entrada.itens.map((item) => item.produtoId))].sort();
+    for(const pid of produtoIds){
+      await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "id"=${pid} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${pid} FOR UPDATE`;
+    }
+    entrada=await tx.entradaEstoque.findUniqueOrThrow({where:{id},include:{itens:{include:{produto:{include:{estoque:true,item:true}},lote:true}}}});
     const posterior = await tx.movimentacaoEstoque.findFirst({
       where: {
         empresaId,
@@ -204,7 +224,7 @@ export async function cancelarEntrada({ empresaId, usuarioId, id, motivo }) {
       const valorRestante = saldoAntesCancelamento * custoAtual - grupo.valor;
       const custoRestaurado = saldoRestante > 0 ? Math.max(0, valorRestante / saldoRestante) : 0;
       await tx.produto.update({ where: { id: grupo.produto.id }, data: { custoMedio: custoRestaurado } });
-      const preco = calcularPrecificacao({ custo: custoRestaurado, precoVenda: n(grupo.produto.item.precoVenda) });
+      const preco = calcularPrecificacao({ custo: custoRestaurado, precoVenda: grupo.produto.somenteInsumo?0:n(grupo.produto.item.precoVenda), somenteInsumo:grupo.produto.somenteInsumo });
       await tx.itemCatalogo.update({ where: { id: grupo.produto.item.id }, data: preco });
       await tx.historicoPrecoItem.create({ data: { itemCatalogoId: grupo.produto.item.id, usuarioId, ...preco } });
     }
@@ -232,6 +252,11 @@ export async function criarInventario({ empresaId, usuarioId, dados }) {
   return prisma.$transaction(async (tx) => {
     const aberto = await tx.inventarioEstoque.findFirst({ where: { empresaId, status: "ABERTO" } });
     if (aberto) throw new Error("INVENTARIO_JA_ABERTO");
+    const ids = await tx.itemCatalogo.findMany({
+      where: { empresaId, tipo: "PRODUTO", ativo: true, produto: { controlaEstoque: true } },
+      select: { id: true },
+    });
+    await travarUnidadesProdutos(tx, ids.map((item) => item.id));
     const inventario = await tx.inventarioEstoque.create({ data: { empresaId, usuarioId, descricao: dados.descricao || null, observacao: dados.observacao || null } });
     const produtos = await tx.itemCatalogo.findMany({ where: { empresaId, tipo: "PRODUTO", ativo: true, produto: { controlaEstoque: true } }, include: { produto: { include: { estoque: true, lotes: true } } } });
     for (const item of produtos) {
@@ -257,6 +282,8 @@ export async function contarInventario({ empresaId, id, itemId, quantidadeContad
   return prisma.$transaction(async (tx) => {
     const inv = await tx.inventarioEstoque.findFirst({ where: { id, empresaId, status: "ABERTO" } }); if (!inv) throw new Error("INVENTARIO_NAO_ABERTO");
     const item = await tx.inventarioEstoqueItem.findFirst({ where: { id: itemId, inventarioId: id } }); if (!item) throw new Error("ITEM_INVENTARIO_NAO_ENCONTRADO");
+    const produto = await tx.produto.findUnique({ where: { id: item.produtoId }, select: { unidade: true } });
+    validarQuantidadeNaUnidade(produto?.unidade, quantidadeContada, { permitirZero: true });
     return tx.inventarioEstoqueItem.update({ where: { id: item.id }, data: { quantidadeContada, diferenca: round(quantidadeContada - n(item.saldoSistema)) } });
   });
 }

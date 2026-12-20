@@ -26,12 +26,14 @@ const produtoSchema = z.object({
   ]).optional(),
   marca: textoOpcional,
   estoqueMinimo: decimal.optional(),
+  somenteInsumo: z.boolean().optional(),
   controlaEstoque: z.boolean().optional(),
   controlaLote: z.boolean().optional(),
   controlaValidade: z.boolean().optional(),
 }).optional();
 
 const servicoSchema = z.object({
+  insumos: z.array(z.object({produtoId:z.string().min(1),quantidade:decimal,aplicacaoClinica:z.boolean().optional()})).max(100).optional(),
   duracaoMinutos: z.number().int().positive().optional().nullable(),
   geraComissao: z.boolean().optional(),
   percentualComissao: decimal.optional().nullable(),
@@ -55,7 +57,7 @@ export const itemSchema = z
     produto: produtoSchema,
     servico: servicoSchema,
   })
-  .refine((dados) => dados.precoVenda !== undefined || dados.markupPercentual !== undefined, {
+  .refine((dados) => (dados.tipo==="PRODUTO"&&dados.produto?.somenteInsumo===true) || dados.precoVenda !== undefined || dados.markupPercentual !== undefined, {
     message: "Informe o preço de venda ou o markup percentual.",
     path: ["precoVenda"],
   });

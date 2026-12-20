@@ -26,7 +26,10 @@ async function assertRefs({ organizacaoId, clienteId, petId }) {
   }
 }
 
-export async function uploadArquivo({ organizacaoId, empresaId, usuarioId, data }) {
+const origemClinicaPrivada = (metadata) => ["ATENDIMENTO_CLINICO","ATENDIMENTO_CLINICO_PENDENTE"].includes(metadata?.origem);
+
+export async function uploadArquivo({ organizacaoId, empresaId, usuarioId, data, internoClinico = false }) {
+  if (origemClinicaPrivada(data.metadata) && !internoClinico) throw new Error("ORIGEM_ARQUIVO_INVALIDA");
   if (!storageConfigured()) throw new Error("STORAGE_NAO_CONFIGURADO");
   if (!ALLOWED_MIME.has(data.mimeType)) throw new Error("TIPO_ARQUIVO_NAO_PERMITIDO");
   await assertRefs({ organizacaoId, clienteId: data.clienteId, petId: data.petId });
@@ -58,22 +61,23 @@ export async function uploadArquivo({ organizacaoId, empresaId, usuarioId, data 
 }
 
 export async function listarArquivos({ organizacaoId, clienteId, petId, tipo, limite = 100 }) {
-  return prisma.arquivoPetRise.findMany({
+  const arquivos = await prisma.arquivoPetRise.findMany({
     where: { organizacaoId, status: "ATIVO", ...(clienteId ? { clienteId } : {}), ...(petId ? { petId } : {}), ...(tipo ? { tipo } : {}) },
     orderBy: { createdAt: "desc" }, take: Math.min(Math.max(Number(limite) || 100, 1), 200),
     select: { id: true, tipo: true, nomeOriginal: true, mimeType: true, tamanhoBytes: true, clienteId: true, petId: true, metadata: true, confirmadoEm: true, createdAt: true },
   });
+  return arquivos.filter(arquivo => arquivo.metadata?.origem !== "OS_BANHO_TOSA" && !origemClinicaPrivada(arquivo.metadata));
 }
 
 export async function urlArquivo({ organizacaoId, id }) {
   const arquivo = await prisma.arquivoPetRise.findFirst({ where: { id, organizacaoId, status: "ATIVO" } });
-  if (!arquivo) throw new Error("ARQUIVO_NAO_ENCONTRADO");
+  if (!arquivo || arquivo.metadata?.origem === "OS_BANHO_TOSA" || origemClinicaPrivada(arquivo.metadata)) throw new Error("ARQUIVO_NAO_ENCONTRADO");
   return { arquivo, url: presignObject({ key: arquivo.chave, method: "GET" }) };
 }
 
-export async function excluirArquivo({ organizacaoId, id }) {
+export async function excluirArquivo({ organizacaoId, id, internoOS = false, internoClinico = false }) {
   const arquivo = await prisma.arquivoPetRise.findFirst({ where: { id, organizacaoId, status: "ATIVO" } });
-  if (!arquivo) throw new Error("ARQUIVO_NAO_ENCONTRADO");
+  if (!arquivo || (!internoOS && arquivo.metadata?.origem === "OS_BANHO_TOSA") || (!internoClinico && origemClinicaPrivada(arquivo.metadata))) throw new Error("ARQUIVO_NAO_ENCONTRADO");
   await deleteObject(arquivo.chave);
   return prisma.arquivoPetRise.update({ where: { id }, data: { status: "EXCLUIDO", excluidoEm: new Date() } });
 }
@@ -168,3 +172,4 @@ export async function listarSolicitacoes({ organizacaoId, limite = 100 }) {
     include: { cliente: { select: { id: true, nome: true } }, solicitadoPor: { select: { id: true, nome: true } }, exportArquivo: { select: { id: true, nomeOriginal: true, status: true } } },
   });
 }
+

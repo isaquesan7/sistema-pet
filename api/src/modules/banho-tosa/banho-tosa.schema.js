@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checklistSchema } from "./grooming-checklist.js";
 
 const decimalPositivo = z
   .union([z.number(), z.string()])
@@ -21,7 +22,7 @@ export const agendamentoSchema = z.object({
   status: z.enum(["AGUARDANDO_PAGAMENTO", "PENDENTE", "CONFIRMADO"]).optional(),
   observacoesCliente: z.string().trim().optional().nullable(),
   observacoesInternas: z.string().trim().optional().nullable(),
-  itens: z.array(itemServicoSchema.omit({ pacoteClienteItemId: true })).min(1),
+  itens: z.array(itemServicoSchema).min(1),
 });
 
 export const agendamentoAtualizarSchema = z.object({
@@ -31,10 +32,12 @@ export const agendamentoAtualizarSchema = z.object({
   status: z.enum(["AGUARDANDO_PAGAMENTO", "PENDENTE", "CONFIRMADO", "CANCELADO", "FALTOU"]).optional(),
   observacoesCliente: z.string().trim().optional().nullable(),
   observacoesInternas: z.string().trim().optional().nullable(),
-  itens: z.array(itemServicoSchema.omit({ pacoteClienteItemId: true })).min(1).optional(),
+  itens: z.array(itemServicoSchema).min(1).optional(),
 });
 
 export const ordemDiretaSchema = z.object({
+  checklist: checklistSchema,
+  comandaId: z.string().trim().min(1).optional().nullable(),
   clienteId: z.string().min(1),
   petId: z.string().min(1),
   profissionalId: z.string().optional().nullable(),
@@ -44,6 +47,8 @@ export const ordemDiretaSchema = z.object({
 });
 
 export const checkinSchema = z.object({
+  checklist: checklistSchema,
+  comandaId: z.string().trim().min(1).optional().nullable(),
   profissionalId: z.string().optional().nullable(),
   previsaoSaida: z.string().optional().nullable(),
   observacoesEntrada: z.string().trim().optional().nullable(),
@@ -62,6 +67,7 @@ export const statusOrdemSchema = z.object({
     "CANCELADO",
   ]),
   observacoesSaida: z.string().trim().optional().nullable(),
+  motivoCancelamento: z.string().trim().min(5).max(250).optional(),
 });
 
 export const fichaSchema = z.object({
@@ -78,6 +84,14 @@ export const fichaSchema = z.object({
 
 export const anexoSchema = z.object({
   tipo: z.enum(["ENTRADA", "ANTES", "DEPOIS", "LESAO", "OBSERVACAO"]),
-  url: z.string().url("Informe uma URL válida."),
+  url: z.string().max(2048).url("Informe uma URL válida.").refine(url => /^https?:\/\//i.test(url), "Use uma URL HTTP ou HTTPS."),
   legenda: z.string().trim().optional().nullable(),
 });
+
+
+export const anexoUploadSchema = anexoSchema.omit({ url: true }).extend({
+  legenda: z.string().trim().max(300).optional().nullable(),
+  nomeOriginal: z.string().trim().min(1).max(200),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  base64: z.string().min(1).max(14 * 1024 * 1024),
+}).strict();

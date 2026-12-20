@@ -1,0 +1,7 @@
+.pv-quick-select-row{display:flex;align-items:stretch;gap:8px;min-width:0}
+.pv-quick-select-row>.pv-select{flex:1;min-width:0}
+.pv-quick-select-button{position:relative;display:grid;place-items:center;width:44px;min-height:42px;flex:none;border:1px solid #d9d4fa;border-radius:9px;background:#f3f0ff;color:#5b50ce;cursor:pointer}
+.pv-quick-select-button:hover:not(:disabled){background:#e8e3ff;border-color:#a69be8}
+.pv-quick-select-button:focus-visible{outline:2px solid #6558d3;outline-offset:2px}
+.pv-quick-select-button:disabled{opacity:.5;cursor:not-allowed}
+.pv-quick-plus{position:absolute;right:5px;bottom:5px;background:#f3f0ff;border-radius:3px}

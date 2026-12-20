@@ -1,6 +1,12 @@
+import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
+import {saleableCatalog,supplyCommandStates,requireCommandSupplyReadiness,operationalOrigin,clinicalPendingOrigin} from "./pdv-insumos.service.js";
 import prisma from "../../config/prisma.js";
+import {lockPacote} from "../pacotes/pacote-lock.js";
 import { criarRecebivelFiadoNoTx } from "../financeiro/financeiro.service.js";
 import { criarDocumentoAutomaticoVenda } from "../fiscal/fiscal.service.js";
+import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
+import {buscarCatalogo as buscarCatalogoUnificado} from "./pdv-unificado.service.js";
+import {checkoutManualHabilitado,empresaManualAutorizada} from "./pdv-unificado-checkout-manual.gate.js";
 
 function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -39,8 +45,9 @@ async function validarPet(tx, organizacaoId, petId, clienteId) {
   return pet;
 }
 
-async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens }) {
+async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens, permitirAplicacaoPendente=false }) {
   const ids = [...new Set(itens.map((item) => item.itemCatalogoId))];
+  await travarUnidadesProdutos(tx, ids);
   const catalogo = await tx.itemCatalogo.findMany({
     where: {
       id: { in: ids },
@@ -48,7 +55,7 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
       ativo: true,
       empresa: { organizacaoId },
     },
-    include: { produto: { include: { estoque: true } }, servico: true },
+    include: { produto: { include: { estoque: true } }, servico: {include:{insumos:{select:{aplicacaoClinica:true}}}} },
   });
 
   if (catalogo.length !== ids.length) throw new Error("ITEM_NAO_ENCONTRADO");
@@ -57,14 +64,20 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
   const preparados = [];
   for (const entrada of itens) {
     const item = byId.get(entrada.itemCatalogoId);
+    if(item.produto?.somenteInsumo)throw Error("PRODUTO_SOMENTE_INSUMO");
+    const aplicacaoClinica=Boolean(item.servico?.insumos?.some(i=>i.aplicacaoClinica));
+    if(aplicacaoClinica&&!permitirAplicacaoPendente)throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
     const quantidade = number(entrada.quantidade);
     const desconto = roundMoney(number(entrada.desconto));
+    if(aplicacaoClinica&&quantidade!==1)throw Error("APLICACAO_QUANTIDADE_UNITARIA");
     if (quantidade <= 0 || desconto < 0) throw new Error("VALORES_INVALIDOS");
-
-    const pet = await validarPet(tx, organizacaoId, entrada.petId, clienteId);
-    if (item.tipo === "SERVICO" && item.servico?.exigePet && !pet) {
-      throw new Error("PET_OBRIGATORIO_SERVICO");
+    // Serviços são atos indivisíveis: 1, 2, 3... Produto a granel preserva frações.
+    if (item.tipo === "SERVICO" && (!Number.isInteger(quantidade) || quantidade < 1)) {
+      throw new Error("QUANTIDADE_SERVICO_INTEIRA");
     }
+    if (item.tipo === "SERVICO" && !clienteId) throw new Error("CLIENTE_OBRIGATORIO_SERVICO");
+    const pet = await validarPet(tx, organizacaoId, entrada.petId, clienteId);
+    if (item.tipo === "SERVICO" && !pet) throw new Error("PET_OBRIGATORIO_SERVICO");
 
     const bruto = roundMoney(number(item.precoVenda) * quantidade);
     if (desconto > bruto) throw new Error("DESCONTO_INVALIDO");
@@ -76,6 +89,8 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
       desconto,
       valorUnitario: roundMoney(item.precoVenda),
       valorTotal: roundMoney(bruto - desconto),
+      execucaoConfirmada: entrada.execucaoConfirmada===true,
+      aplicacaoClinica,
     });
   }
 
@@ -113,6 +128,11 @@ function validarTotais({ itens, desconto, acrescimo, pagamentos }) {
 }
 
 async function baixarEstoque(tx, { empresaId, usuarioId, vendaId, itens }) {
+  const ids=[...new Set(itens.filter(l=>l.item.produto?.controlaEstoque).map(l=>l.item.produto.id))].sort();
+  for(const id of ids){
+    await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${id} ORDER BY "id" FOR UPDATE`;
+  }
   for (const linha of itens) {
     const produto = linha.item.produto;
     if (!produto?.controlaEstoque) continue;
@@ -223,6 +243,10 @@ async function restaurarEstoque(tx, { venda, usuarioId }) {
     orderBy: { createdAt: "asc" },
   });
 
+  for(const id of [...new Set(movimentos.map(m=>m.produtoId))].sort()){
+    await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${id} ORDER BY "id" FOR UPDATE`;
+  }
   for (const movimento of movimentos) {
     const quantidade = number(movimento.quantidade);
     const saldo = await tx.estoqueSaldo.findUnique({ where: { produtoId: movimento.produtoId } });
@@ -305,7 +329,7 @@ async function criarVendaNoTx(tx, {
   });
 
   for (const linha of itens) {
-    await tx.vendaItem.create({
+    const vendaItem=await tx.vendaItem.create({
       data: {
         vendaId: venda.id,
         itemCatalogoId: linha.item.id,
@@ -318,6 +342,10 @@ async function criarVendaNoTx(tx, {
         valorTotal: linha.valorTotal,
       },
     });
+    if(!comandaId&&linha.item.servico?.insumos?.length){
+      if(!linha.execucaoConfirmada)throw Error("EXECUCAO_SERVICO_OBRIGATORIA");
+      await executarServicoComInsumos(tx,{empresaId,usuarioId,itemCatalogoId:linha.item.id,quantidade:linha.quantidade,origemTipo:"PDV_VENDA_ITEM",origemId:vendaItem.id,vendaItemId:vendaItem.id,valorPrevisto:linha.valorTotal});
+    }
   }
 
   for (const pagamento of pagamentos) {
@@ -425,6 +453,7 @@ export async function movimentarCaixa({ empresaId, usuarioId, sessaoId, dados })
 
 export async function fecharCaixa({ empresaId, usuarioId, sessaoId, dados }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT s."id" FROM "sessoes_caixa" s JOIN "caixas" c ON c."id"=s."caixaId" WHERE s."id"=${sessaoId} AND c."empresaId"=${empresaId} FOR UPDATE OF s`;
     const sessao = await validarSessao(tx, empresaId, sessaoId);
 
     const pagamentosDinheiro = await tx.pagamento.aggregate({
@@ -471,6 +500,7 @@ export async function resumo(empresaId) {
     prisma.comanda.count({
       where: {
         status: { in: ["ABERTA", "PARCIALMENTE_FECHADA"] },
+        rascunhoUnificado: false,
         itens: { some: { empresaId, status: "ATIVO" } },
       },
     }),
@@ -490,6 +520,7 @@ export async function listarItensPdv({ empresaId, organizacaoId, busca }) {
       empresaId,
       ativo: true,
       empresa: { organizacaoId },
+      ...saleableCatalog,
       ...(busca ? {
         OR: [
           { nome: { contains: busca, mode: "insensitive" } },
@@ -503,7 +534,7 @@ export async function listarItensPdv({ empresaId, organizacaoId, busca }) {
     include: {
       categoria: { select: { id: true, nome: true } },
       produto: { include: { estoque: true } },
-      servico: true,
+      servico: {include:{_count:{select:{insumos:true}},insumos:{where:{aplicacaoClinica:true},select:{aplicacaoClinica:true}}}},
     },
   });
 }
@@ -574,6 +605,7 @@ export async function buscarVenda({ empresaId, id }) {
 
 export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "vendas" WHERE "id"=${id} AND "empresaId"=${empresaId} FOR UPDATE`;
     const venda = await tx.venda.findFirst({
       where: { id, empresaId },
       include: {
@@ -585,11 +617,19 @@ export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
       },
     });
     if (!venda) throw new Error("VENDA_NAO_ENCONTRADA");
+    // Uma Venda filha de comanda unificada não pode ser estornada isoladamente:
+    // seria possível devolver estoque/caixa de um CNPJ e deixar o outro fechado.
+    if (venda.comandaId) {
+      const origem = await tx.comanda.findUnique({
+        where: { id: venda.comandaId }, select: { rascunhoUnificado: true },
+      });
+      if (origem?.rascunhoUnificado) throw new Error("VENDA_UNIFICADA_EXIGE_ESTORNO_INTEGRAL");
+    }
     if (venda.status !== "FINALIZADA") throw new Error("VENDA_NAO_CANCELAVEL");
     if (venda.documentosFiscais?.some((documento) => documento.status === "AUTORIZADO")) {
       throw new Error("VENDA_POSSUI_DOCUMENTO_FISCAL");
     }
-    if (venda.titulosFinanceiros?.some((titulo) => Number(titulo.valorPago || 0) > 0 || titulo.baixas?.length)) {
+    if (venda.titulosFinanceiros?.some((titulo) => Number(titulo.valorPago || 0) > 0 || titulo.baixas?.some(b=>!b.estornadoEm))) {
       throw new Error("VENDA_POSSUI_RECEBIMENTO_FIADO");
     }
 
@@ -677,51 +717,132 @@ export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
   });
 }
 
-export async function listarComandas({ organizacaoId, busca, status }) {
+/** Orçamentos da empresa selecionada, somente leitura; autorização financeiro.visualizar
+ * aplicada na rota. Não converte, não reserva estoque e não emite documentos. */
+export async function listarOrcamentosPdv({organizacaoId,empresaId}){
+ const rows=await prisma.orcamentoCliente.findMany({
+  where:{organizacaoId,empresaId},
+  include:{cliente:{select:{id:true,nome:true,cpfCnpj:true}},itens:{select:{id:true,descricao:true,petId:true}}},
+  orderBy:{createdAt:"desc"},take:100
+ });
+ return rows.map(row=>({
+  id:row.id,numero:row.numero,status:row.status,createdAt:row.createdAt,
+  updatedAt:row.updatedAt,cliente:row.cliente,
+  empresaId:row.empresaId,total:Number(row.total),
+  itens:row.itens
+ }));
+}
+
+/** Tenant scope alone is insufficient: an operator must see only commands whose
+ * originating company or authorized item/sale belongs to the selected CNPJ.
+ * The multi-company engine has its own separately authorized endpoints. */
+function groomingCommandInclude(empresaScope){
+ return {where:{empresaId:empresaScope},select:{id:true,numero:true,status:true,empresaId:true,empresa:{select:{nomeFantasia:true}},pet:{select:{id:true,nome:true}},agendamento:{select:{id:true,status:true,inicio:true}},itens:{select:{id:true,quantidade:true,valorUnitario:true,viaPacote:true,creditoPendente:true,comandaItemId:true,itemCatalogo:{select:{nome:true}}}}}};
+}
+async function exigirCheckinComanda(tx,comandaId){
+ if(await tx.ordemServicoBanhoTosa.count({where:{comandaId,agendamento:{is:{status:{in:["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"]}}}}}))throw Error("COMANDA_AGUARDA_CHECKIN");
+}
+function escopoComandaEmpresa(empresaId) {
+  if (!empresaId) throw new Error("EMPRESA_NAO_INFORMADA");
+  return { OR: [
+    { empresaOrigemId: empresaId },
+    { itens: { some: { empresaId } } },
+    { vendas: { some: { empresaId } } },
+  ] };
+}
+
+export async function listarComandas({ organizacaoId, empresaId, busca, status }) {
   return prisma.comanda.findMany({
     where: {
-      cliente: { organizacaoId },
-      ...(status ? { status } : {}),
-      ...(busca ? {
-        OR: [
+      organizacaoId,
+      rascunhoUnificado: false,
+      AND: [
+        escopoComandaEmpresa(empresaId),
+        ...(busca ? [{ OR: [
           { cliente: { nome: { contains: busca, mode: "insensitive" } } },
-          { itens: { some: { descricao: { contains: busca, mode: "insensitive" } } } },
-        ],
-      } : {}),
+          { itens: { some: { empresaId, descricao: { contains: busca, mode: "insensitive" } } } },
+        ] }] : []),
+      ],
+      ...(status ? { status } : {}),
     },
     orderBy: { updatedAt: "desc" },
     take: 100,
     include: {
-      cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
+      ordensBanhoTosa:groomingCommandInclude(empresaId),
+      cliente: { select: { id: true, nome: true, cpfCnpj: true, telefone: true, whatsapp: true } },
       itens: {
-        where: { status: { not: "CANCELADO" } },
+        where: { empresaId, status: { not: "CANCELADO" } },
         include: {
           empresa: { select: { id: true, nomeFantasia: true, tipo: true } },
           itemCatalogo: { select: { id: true, nome: true, tipo: true } },
           pet: { select: { id: true, nome: true } },
         },
       },
-      vendas: { select: { id: true, numero: true, empresaId: true, status: true, valorTotal: true } },
+      vendas: { where: { empresaId }, select: { id: true, numero: true, empresaId: true, status: true, valorTotal: true } },
     },
   });
 }
 
-export async function criarComanda({ organizacaoId, dados }) {
-  return prisma.$transaction(async (tx) => {
-    await validarCliente(tx, organizacaoId, dados.clienteId, true);
-    return tx.comanda.create({
-      data: { clienteId: dados.clienteId, observacoes: dados.observacoes || null },
-      include: { cliente: true },
-    });
+/** Central compartilhada de comandas: so revela CNPJs aos quais o usuario
+ * tem vinculo ATIVO, cargo ativo e permissao pdv.acessar.
+ * A separacao de caixa/estoque/vendas continua pelas rotas por CNPJ. */
+async function empresasPermitidasNaCentral(organizacaoId, usuarioId, db=prisma) {
+  if (!organizacaoId || !usuarioId) throw new Error("ACESSO_NEGADO");
+  const vinculos = await db.usuarioEmpresa.findMany({
+    where: {
+      usuarioId, ativo: true,
+      empresa: { organizacaoId, ativo: true },
+      cargo: { ativo: true, permissoes: { some: { permissao: { codigo: "pdv.acessar" } } } },
+    },
+    select: { empresaId: true },
+  });
+  return vinculos.map(v => v.empresaId);
+}
+/** Reutiliza o catalogo unificado ja validado: filtra CNPJ e ACL na origem. */
+export async function listarCatalogoCentral({organizacaoId,usuarioId,empresaId,busca=""}){
+ return buscarCatalogoUnificado({organizacaoId,usuarioId,empresaId,busca});
+}
+function escopoCentralComandas(ids) {
+  return { OR: [
+    { empresaOrigemId: { in: ids } },
+    { itens: { some: { empresaId: { in: ids } } } },
+    { vendas: { some: { empresaId: { in: ids } } } },
+    { atendimentosClinicos: { some: { empresaId: { in: ids } } } },
+    { ordensBanhoTosa: { some: { empresaId: { in: ids } } } },
+  ] };
+}
+export async function listarComandasCentral({ organizacaoId, usuarioId }) {
+  const ids = await empresasPermitidasNaCentral(organizacaoId, usuarioId);
+  if (!ids.length) return [];
+  return prisma.comanda.findMany({
+    where: { organizacaoId, rascunhoUnificado: false, AND: [escopoCentralComandas(ids)] },
+    orderBy: { updatedAt: "desc" },
+    take: 100,
+    include: {
+      ordensBanhoTosa:groomingCommandInclude({in:ids}),
+      cliente: { select: { id: true, nome: true, cpfCnpj: true, telefone: true, whatsapp: true } },
+      itens: {
+        where: { empresaId: { in: ids }, status: { not: "CANCELADO" } },
+        include: {
+          empresa: { select: { id: true, nomeFantasia: true, tipo: true } },
+          itemCatalogo: { select: { id: true, nome: true, tipo: true } },
+          pet: { select: { id: true, nome: true } },
+        },
+      },
+      vendas: { where: { empresaId: { in: ids } }, select: { id: true, numero: true, empresaId: true, status: true, valorTotal: true } },
+    },
   });
 }
-
-export async function buscarComanda({ organizacaoId, id }) {
+export async function buscarComandaCentral({ organizacaoId, usuarioId, id }) {
+  const ids = await empresasPermitidasNaCentral(organizacaoId, usuarioId);
+  if (!ids.length) throw new Error("COMANDA_NAO_ENCONTRADA");
   const comanda = await prisma.comanda.findFirst({
-    where: { id, cliente: { organizacaoId } },
+    where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoCentralComandas(ids)] },
     include: {
+      ordensBanhoTosa:groomingCommandInclude({in:ids}),
       cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
       itens: {
+        where: { empresaId: { in: ids }, status: { not: "CANCELADO" } },
         include: {
           empresa: { select: { id: true, nomeFantasia: true, tipo: true } },
           itemCatalogo: { select: { id: true, nome: true, tipo: true, precoVenda: true } },
@@ -730,34 +851,149 @@ export async function buscarComanda({ organizacaoId, id }) {
         orderBy: { createdAt: "asc" },
       },
       vendas: {
+        where: { empresaId: { in: ids } },
         include: { empresa: { select: { id: true, nomeFantasia: true } }, pagamentos: true },
         orderBy: { createdAt: "desc" },
       },
     },
   });
   if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+  comanda.itens=await supplyCommandStates(prisma,comanda.itens);
   return comanda;
 }
 
-export async function adicionarItemComanda({ empresaId, organizacaoId, comandaId, dados }) {
+/** Conversao explicita, sem duplicar comanda nem venda, para o motor atomico
+ * de fechamento inteligente ja homologado. So para comanda aberta, nao faturada.
+ * Nenhum pagamento e realizado aqui e a historia CANCELADA nao e apagada. */
+export async function converterComandaParaUnificada({organizacao,organizacaoId,usuarioId,empresaId,id}){
+ if(!checkoutManualHabilitado(organizacao,empresaId))
+  throw Error("CHECKOUT_MANUAL_DESATIVADO");
+ return prisma.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${id} FOR UPDATE`;
+  const original=await tx.comanda.findFirst({
+   where:{id,organizacaoId,rascunhoUnificado:false},
+   include:{itens:{include:{itemCatalogo:{select:{id:true,ativo:true,precoVenda:true,empresaId:true}}}},
+    vendas:{select:{id:true}}}
+  });
+  if(!original)throw Error("COMANDA_NAO_ENCONTRADA");
+  if(original.status!=="ABERTA"||original.vendas.length)
+   throw Error("COMANDA_COM_HISTORICO_FINANCEIRO");
+  await exigirCheckinComanda(tx,id);
+  const ativos=original.itens.filter(item=>item.status==="ATIVO");
+  if(ativos.some(i=>i.origemTipo===clinicalPendingOrigin))throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
+  if(!ativos.length||original.itens.some(item=>!["ATIVO","CANCELADO"].includes(item.status)))
+   throw Error("COMANDA_CONVERSAO_INVALIDA");
+  const autorizadas=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
+  const participantes=[...new Set(ativos.map(item=>item.empresaId))];
+  if(participantes.some(e=>!autorizadas.includes(e)||!empresaManualAutorizada(e)))
+   throw Error("EMPRESA_SEM_ACESSO");
+  // Pre-close do motor exige precos atuais e totais exatos. Sem alterar valores.
+  for(const linha of ativos){
+   const cat=linha.itemCatalogo;
+   if(!cat?.ativo||cat.empresaId!==linha.empresaId||
+      Math.round(Number(cat.precoVenda)*100)!==Math.round(Number(linha.valorUnitario)*100)||
+      Math.abs(roundMoney(Number(linha.valorUnitario)*Number(linha.quantidade)-Number(linha.desconto))-Number(linha.valorTotal))>0.009)
+    throw Error("COMANDA_REVISAR_VALORES");
+  }
+  const result=await tx.comanda.update({
+   where:{id},data:{rascunhoUnificado:true},
+   select:{id:true,numero:true,versaoRascunho:true}
+  });
+  return {id:result.id,numero:result.numero,versao:result.versaoRascunho,origem:"COMANDA_EXISTENTE"};
+ },{isolationLevel:"Serializable",maxWait:8000,timeout:14000});
+}
+
+export async function criarComanda({ organizacaoId, empresaId, dados }) {
   return prisma.$transaction(async (tx) => {
+    await validarCliente(tx, organizacaoId, dados.clienteId, false);
+    return tx.comanda.create({
+      data: { organizacaoId, clienteId: dados.clienteId || null, empresaOrigemId: empresaId, observacoes: dados.observacoes || null },
+      include: { cliente: true },
+    });
+  });
+}
+
+export async function buscarComanda({ organizacaoId, empresaId, id }) {
+  const comanda = await prisma.comanda.findFirst({
+    where: { id, organizacaoId, rascunhoUnificado: false, AND: [escopoComandaEmpresa(empresaId)] },
+    include: {
+      ordensBanhoTosa:groomingCommandInclude(empresaId),
+      cliente: { include: { pets: { where: { ativo: true }, select: { id: true, nome: true } } } },
+      itens: {
+        where: { empresaId, status: { not: "CANCELADO" } },
+        include: {
+          empresa: { select: { id: true, nomeFantasia: true, tipo: true } },
+          itemCatalogo: { select: { id: true, nome: true, tipo: true, precoVenda: true } },
+          pet: { select: { id: true, nome: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+      vendas: {
+        where: { empresaId },
+        include: { empresa: { select: { id: true, nomeFantasia: true } }, pagamentos: true },
+        orderBy: { createdAt: "desc" },
+      },
+    },
+  });
+  if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+  comanda.itens=await supplyCommandStates(prisma,comanda.itens);
+  return comanda;
+}
+
+/** Comanda de produtos inicialmente anônima pode ganhar tutor uma única vez.
+ * O vínculo não pode ser trocado depois: protege pets e histórico financeiro. */
+export async function atribuirTutorComanda({organizacaoId,empresaId,id,clienteId}){
+ return prisma.$transaction(async tx=>{
+  await validarCliente(tx,organizacaoId,clienteId,true);
+  const updated=await tx.comanda.updateMany({where:{id,organizacaoId,rascunhoUnificado:false,clienteId:null,status:{in:["ABERTA","PARCIALMENTE_FECHADA"]}},data:{clienteId}});
+  if(updated.count!==1){
+   const existing=await tx.comanda.findFirst({where:{id,organizacaoId,rascunhoUnificado:false},select:{id:true,clienteId:true,status:true}});
+   if(!existing)throw new Error("COMANDA_NAO_ENCONTRADA");
+   if(["FECHADA","CANCELADA"].includes(existing.status))throw new Error("COMANDA_FECHADA");
+   throw new Error("COMANDA_TUTOR_IMUTAVEL");
+  }
+  return tx.comanda.findUnique({where:{id},include:{cliente:{include:{pets:{where:{ativo:true},select:{id:true,nome:true}}}}}});
+ });
+}
+
+export async function adicionarItemComanda({ empresaId, organizacaoId, usuarioId, pdvUnificadoHabilitado=false, comandaId, dados }) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const comanda = await tx.comanda.findFirst({
-      where: { id: comandaId, cliente: { organizacaoId } },
+      where: { id: comandaId, organizacaoId, rascunhoUnificado: false },
     });
     if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+    if (comanda.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
     if (["FECHADA", "CANCELADA"].includes(comanda.status)) throw new Error("COMANDA_FECHADA");
 
+    // O CNPJ real vem do catalogo validado no banco, nunca do corpo HTTP.
+    const produto=await tx.itemCatalogo.findFirst({
+      where:{id:dados.itemCatalogoId,ativo:true,empresa:{organizacaoId,ativo:true}},
+      select:{empresaId:true},
+    });
+    if(!produto)throw Error("ITEM_NAO_ENCONTRADO");
+    const empresaAlvoId=produto.empresaId;
+    if(empresaAlvoId!==empresaId){
+      if(!pdvUnificadoHabilitado)throw Error("PDV_UNIFICADO_DESATIVADO");
+      const autorizadas=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
+      if(!autorizadas.includes(empresaAlvoId))throw Error("EMPRESA_SEM_ACESSO");
+    }
     const [linha] = await prepararItens(tx, {
-      empresaId,
+      empresaId:empresaAlvoId,
       organizacaoId,
       clienteId: comanda.clienteId,
       itens: [dados],
+      permitirAplicacaoPendente:true,
     });
+    if(linha.aplicacaoClinica){
+      const existing=await tx.comandaItem.findFirst({where:{comandaId,empresaId:empresaAlvoId,itemCatalogoId:linha.item.id,petId:linha.pet.id,status:"ATIVO",origemTipo:clinicalPendingOrigin}});
+      if(existing)throw Error("APLICACAO_PENDENTE_JA_LANCADA");
+    }
 
     const item = await tx.comandaItem.create({
       data: {
         comandaId,
-        empresaId,
+        empresaId:empresaAlvoId,
         itemCatalogoId: linha.item.id,
         petId: linha.pet?.id || null,
         descricao: linha.item.nome,
@@ -765,6 +1001,7 @@ export async function adicionarItemComanda({ empresaId, organizacaoId, comandaId
         valorUnitario: linha.valorUnitario,
         desconto: linha.desconto,
         valorTotal: linha.valorTotal,
+        ...(linha.aplicacaoClinica?{origemTipo:clinicalPendingOrigin}:{}),
       },
     });
     await tx.comanda.update({ where: { id: comandaId }, data: { status: "ABERTA" } });
@@ -772,26 +1009,51 @@ export async function adicionarItemComanda({ empresaId, organizacaoId, comandaId
   });
 }
 
-export async function cancelarItemComanda({ empresaId, organizacaoId, comandaId, itemId }) {
+export async function cancelarItemComanda({ empresaId, organizacaoId, usuarioId, pdvUnificadoHabilitado=false, comandaId, itemId }) {
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const item = await tx.comandaItem.findFirst({
       where: {
         id: itemId,
         comandaId,
-        empresaId,
         status: "ATIVO",
-        comanda: { cliente: { organizacaoId } },
+        comanda: { organizacaoId },
       },
     });
     if (!item) throw new Error("ITEM_COMANDA_NAO_ENCONTRADO");
+    if(item.empresaId!==empresaId){
+      if(!pdvUnificadoHabilitado)throw Error("PDV_UNIFICADO_DESATIVADO");
+      const autorizadas=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
+      if(!autorizadas.includes(item.empresaId))throw Error("EMPRESA_SEM_ACESSO");
+    }
+    const origem = await tx.comanda.findUnique({where:{id:comandaId},select:{rascunhoUnificado:true,status:true}});
+    if (origem?.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
+    if (!origem||["FECHADA","CANCELADA"].includes(origem.status))throw Error("COMANDA_FECHADA");
+    if(await tx.execucaoServico.findUnique({where:{comandaItemId:item.id},select:{id:true}}))throw Error("EXECUCAO_SERVICO_JA_REGISTRADA");
     return tx.comandaItem.update({ where: { id: item.id }, data: { status: "CANCELADO" } });
   });
 }
 
+export async function confirmarExecucaoComanda({empresaId,organizacaoId,usuarioId,pdvUnificadoHabilitado=false,comandaId,itemId}){
+ return prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+   const linha=await tx.comandaItem.findFirst({where:{id:itemId,comandaId,status:"ATIVO",comanda:{organizacaoId,status:"ABERTA"}},include:{itemCatalogo:{select:{tipo:true,empresaId:true}}}});
+   if(!linha||linha.itemCatalogo?.tipo!=="SERVICO"||linha.itemCatalogo.empresaId!==linha.empresaId)throw Error("ITEM_COMANDA_NAO_ENCONTRADO");
+   const allowed=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
+   if(!allowed.includes(linha.empresaId)||linha.empresaId!==empresaId&&!pdvUnificadoHabilitado)throw Error("EMPRESA_SEM_ACESSO");
+   if(linha.origemTipo===clinicalPendingOrigin)throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
+   if(operationalOrigin(linha.origemTipo))throw Error("EXECUCAO_SERVICO_ORIGEM_OPERACIONAL");
+   const result=await executarServicoComInsumos(tx,{empresaId:linha.empresaId,usuarioId,itemCatalogoId:linha.itemCatalogoId,quantidade:Number(linha.quantidade),origemTipo:"PDV_COMANDA_ITEM",origemId:linha.id,comandaItemId:linha.id,valorPrevisto:Number(linha.valorTotal)});
+   if(!result)throw Error("EXECUCAO_SERVICO_SEM_INSUMOS");
+   return {id:result.id,executadoEm:result.executadoEm};
+ },{maxWait:10000,timeout:30000});
+}
+
 export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId, comandaId, dados }) {
   const venda = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "comandas" WHERE "id"=${comandaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const comanda = await tx.comanda.findFirst({
-      where: { id: comandaId, cliente: { organizacaoId } },
+      where: { id: comandaId, organizacaoId, AND: [escopoComandaEmpresa(empresaId)] },
       include: {
         itens: {
           where: { empresaId, status: "ATIVO" },
@@ -803,8 +1065,38 @@ export async function fecharComandaEmpresa({ empresaId, organizacaoId, usuarioId
       },
     });
     if (!comanda) throw new Error("COMANDA_NAO_ENCONTRADA");
+    if (comanda.rascunhoUnificado) throw new Error("COMANDA_RASCUNHO_UNIFICADO");
+    if (["FECHADA","CANCELADA"].includes(comanda.status))throw Error("COMANDA_FECHADA");
+    await exigirCheckinComanda(tx,comandaId);
+    // Quando a organizacao autorizou checkout manual unificado, uma comanda
+    // ABERTA com itens pendentes de dois CNPJs nao pode sofrer fechamento
+    // INDIVIDUAL: isso cria historico parcial e impede a conversao atomica.
+    // Nao alterar nem reprocessar comandas que ja possuem pagamentos historicos.
+    if(comanda.status==="ABERTA"){
+      const org=await tx.organizacao.findUnique({
+        where:{id:organizacaoId},
+        select:{id:true,configuracao:{select:{pdvUnificadoHabilitado:true}}}
+      });
+      if(checkoutManualHabilitado(org,empresaId)){
+        const outroCnpjPendente=await tx.comandaItem.findFirst({
+          where:{comandaId:comanda.id,status:"ATIVO",empresaId:{not:empresaId}},
+          select:{id:true}
+        });
+        if(outroCnpjPendente)throw new Error("COMANDA_EXIGE_FECHAMENTO_UNIFICADO");
+      }
+    }
     if (!comanda.itens.length) throw new Error("COMANDA_SEM_ITENS_EMPRESA");
 
+    await requireCommandSupplyReadiness(tx,comanda.itens);
+    // Valide também linhas antigas antes da conversão transacional em venda.
+    for (const line of comanda.itens) {
+      const qtd=number(line.quantidade);
+      if (line.itemCatalogo.tipo==="SERVICO") {
+        if (!Number.isInteger(qtd) || qtd<1) throw new Error("QUANTIDADE_SERVICO_INTEIRA");
+        if (!comanda.clienteId) throw new Error("CLIENTE_OBRIGATORIO_SERVICO");
+        if (!line.pet?.id || line.pet.clienteId!==comanda.clienteId) throw new Error("PET_OBRIGATORIO_SERVICO");
+      }
+    }
     const preparados = comanda.itens.map((item) => ({
       item: item.itemCatalogo,
       pet: item.pet,
@@ -863,7 +1155,7 @@ export async function listarPacotesPendentes({ empresaId, organizacaoId }) {
       empresaId,
       organizacaoId,
       vendaId: null,
-      status: "ATIVO",
+      status: { in:["ATIVO","ESGOTADO"] },
     },
     orderBy: { createdAt: "desc" },
     include: {
@@ -877,6 +1169,7 @@ export async function listarPacotesPendentes({ empresaId, organizacaoId }) {
 export async function receberPacote({ empresaId, organizacaoId, usuarioId, pacoteId, dados }) {
   const venda = await prisma.$transaction(async (tx) => {
     await validarSessao(tx, empresaId, dados.sessaoCaixaId);
+    await lockPacote(tx,{pacoteId,organizacaoId,empresaId});
 
     const pacote = await tx.pacoteCliente.findFirst({
       where: {
@@ -884,7 +1177,7 @@ export async function receberPacote({ empresaId, organizacaoId, usuarioId, pacot
         empresaId,
         organizacaoId,
         vendaId: null,
-        status: "ATIVO",
+        status: {in:["ATIVO","ESGOTADO"]},
       },
       include: {
         cliente: { select: { id: true, nome: true } },

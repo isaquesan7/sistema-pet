@@ -1,14 +1,24 @@
 import prisma from "../../config/prisma.js";
+import {codigoEfetivo,consolidarMarcas} from "./catalogo-identificacao.js";
+import {includeServiceSupplies,saveServiceSupplies,withSupplyCost} from "./servico-insumos.service.js";
+import {protegerUnidadeEstoque} from "./catalogo-unidade.service.js";
 
 function arredondar(valor, casas = 2) {
   const fator = 10 ** casas;
   return Math.round((Number(valor) + Number.EPSILON) * fator) / fator;
 }
 
-export function calcularPrecificacao({ custo, precoVenda, markupPercentual }) {
+export function calcularPrecificacao({ custo, precoVenda, markupPercentual, somenteInsumo = false }) {
   const custoNumero = Number(custo ?? 0);
   if (!Number.isFinite(custoNumero) || custoNumero < 0) {
     throw new Error("CUSTO_INVALIDO");
+  }
+
+  if (somenteInsumo) {
+    if ((precoVenda != null && Number(precoVenda) !== 0) || (markupPercentual != null && Number(markupPercentual) !== 0)) {
+      throw new Error("INSUMO_SEM_PRECO_VENDA");
+    }
+    return {custoReferencia:arredondar(custoNumero),precoVenda:0,lucroBruto:null,markupPercentual:null,margemBrutaPercentual:null};
   }
 
   let preco = precoVenda !== undefined && precoVenda !== null ? Number(precoVenda) : null;
@@ -39,6 +49,24 @@ export function calcularPrecificacao({ custo, precoVenda, markupPercentual }) {
   };
 }
 
+
+// Preserve the manually entered direct cost on the item; the history records
+// the full estimated cost of the recipe at the moment of the price change.
+async function finalizeCatalogPrice(tx,{id,usuarioId,dados,recordPrice}){
+  const include={categoria:true,produto:true,servico:{include:includeServiceSupplies}};
+  let item=withSupplyCost(await tx.itemCatalogo.findUnique({where:{id},include}));
+  if(item.servico?.insumos?.length){
+    const fullCost=item.custoTotalEstimado;
+    const pricing=calcularPrecificacao({custo:fullCost,precoVenda:dados.precoVenda===undefined&&dados.markupPercentual!==undefined?undefined:item.precoVenda,markupPercentual:dados.markupPercentual});
+    const {custoReferencia,...other}=pricing;
+    await tx.itemCatalogo.update({where:{id},data:other});
+    if(recordPrice)await tx.historicoPrecoItem.create({data:{itemCatalogoId:id,usuarioId,...pricing}});
+    item=withSupplyCost(await tx.itemCatalogo.findUnique({where:{id},include}));
+  }else if(recordPrice){
+    await tx.historicoPrecoItem.create({data:{itemCatalogoId:id,usuarioId,...calcularPrecificacao({custo:item.custoReferencia,precoVenda:item.precoVenda,somenteInsumo:item.produto?.somenteInsumo})}});
+  }
+  return item;
+}
 
 async function validarCodigos({ empresaId, codigoInterno, codigoBarras, ignorarItemId }) {
   if (codigoInterno) {
@@ -182,8 +210,18 @@ export async function atualizarCategoria(organizacaoId, id, dados) {
   });
 }
 
+// Reuse the existing persisted brand field; do not invent a separate catalogue
+// or expose brands from another company. New names become choices on item save.
+export async function listarMarcas({empresaId,organizacaoId}) {
+  const rows=await prisma.produto.findMany({
+    where:{marca:{not:null},item:{empresaId,empresa:{organizacaoId}}},
+    select:{marca:true},distinct:["marca"],orderBy:{marca:"asc"},
+  });
+  return consolidarMarcas(rows);
+}
+
 export async function listarItens({ empresaId, organizacaoId, tipo, busca, ativo }) {
-  return prisma.itemCatalogo.findMany({
+  const items=await prisma.itemCatalogo.findMany({
     where: {
       empresaId,
       empresa: { organizacaoId },
@@ -203,9 +241,10 @@ export async function listarItens({ empresaId, organizacaoId, tipo, busca, ativo
     include: {
       categoria: true,
       produto: true,
-      servico: true,
+      servico: {include:includeServiceSupplies},
     },
   });
+  return items.map(withSupplyCost);
 }
 
 export async function buscarItem({ empresaId, organizacaoId, id }) {
@@ -214,7 +253,7 @@ export async function buscarItem({ empresaId, organizacaoId, id }) {
     include: {
       categoria: true,
       produto: true,
-      servico: true,
+      servico: {include:includeServiceSupplies},
       fiscalConfig: true,
       historicosPreco: {
         orderBy: { createdAt: "desc" },
@@ -224,7 +263,7 @@ export async function buscarItem({ empresaId, organizacaoId, id }) {
     },
   });
   if (!item) throw new Error("ITEM_NAO_ENCONTRADO");
-  return item;
+  return withSupplyCost(item);
 }
 
 export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) {
@@ -234,14 +273,16 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
     tipo: dados.tipo,
   });
 
+  const codigoInterno=codigoEfetivo({tipo:dados.tipo,informado:dados.codigoInterno});
   await validarCodigos({
     empresaId,
-    codigoInterno: dados.codigoInterno || null,
+    codigoInterno,
     codigoBarras: dados.codigoBarras || null,
   });
 
   const precificacao = calcularPrecificacao({
     custo: dados.custoReferencia,
+    somenteInsumo:dados.tipo==="PRODUTO"&&dados.produto?.somenteInsumo===true,
     precoVenda: dados.precoVenda,
     markupPercentual: dados.markupPercentual,
   });
@@ -254,7 +295,7 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
         tipo: dados.tipo,
         nome: dados.nome.trim(),
         descricao: dados.descricao || null,
-        codigoInterno: dados.codigoInterno || null,
+        codigoInterno,
         codigoBarras: dados.codigoBarras || null,
         ...precificacao,
         ativo: dados.ativo ?? true,
@@ -262,6 +303,7 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
     });
 
     if (dados.tipo === "PRODUTO") {
+      if(dados.produto?.somenteInsumo&&dados.produto?.controlaEstoque===false)throw Error("INSUMO_ESTOQUE_OBRIGATORIO");
       await tx.produto.create({
         data: {
           itemId: item.id,
@@ -269,13 +311,14 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
           marca: dados.produto?.marca || null,
           custoMedio: precificacao.custoReferencia,
           estoqueMinimo: dados.produto?.estoqueMinimo ?? 0,
+          somenteInsumo: dados.produto?.somenteInsumo ?? false,
           controlaEstoque: dados.produto?.controlaEstoque ?? true,
-          controlaLote: dados.produto?.controlaLote ?? false,
+          controlaLote: dados.produto?.controlaValidade === true || (dados.produto?.controlaLote ?? false),
           controlaValidade: dados.produto?.controlaValidade ?? false,
         },
       });
     } else {
-      await tx.servico.create({
+      const servico=await tx.servico.create({
         data: {
           itemId: item.id,
           duracaoMinutos: dados.servico?.duracaoMinutos ?? null,
@@ -286,20 +329,10 @@ export async function criarItem({ empresaId, organizacaoId, usuarioId, dados }) 
           exigeProfissional: dados.servico?.exigeProfissional ?? false,
         },
       });
+      await saveServiceSupplies(tx,{empresaId,servicoId:servico.id,insumos:dados.servico?.insumos});
     }
 
-    await tx.historicoPrecoItem.create({
-      data: {
-        itemCatalogoId: item.id,
-        usuarioId,
-        ...precificacao,
-      },
-    });
-
-    return tx.itemCatalogo.findUnique({
-      where: { id: item.id },
-      include: { categoria: true, produto: true, servico: true },
-    });
+    return finalizeCatalogPrice(tx,{id:item.id,usuarioId,dados,recordPrice:true});
   });
 }
 
@@ -318,30 +351,46 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
     tipo: atual.tipo,
   });
 
+  // Legacy items without SKU receive one when explicitly saved. Existing
+  // identifiers are preserved unless a new nonblank code is supplied.
+  const codigoInterno=codigoEfetivo({tipo:atual.tipo,informado:dados.codigoInterno,atual:atual.codigoInterno});
   await validarCodigos({
     empresaId,
-    codigoInterno: Object.prototype.hasOwnProperty.call(dados, "codigoInterno")
-      ? dados.codigoInterno || null
-      : atual.codigoInterno,
+    codigoInterno,
     codigoBarras: Object.prototype.hasOwnProperty.call(dados, "codigoBarras")
       ? dados.codigoBarras || null
       : atual.codigoBarras,
     ignorarItemId: id,
   });
 
-  const custo = dados.custoReferencia ?? Number(atual.custoReferencia);
-  const precoFoiInformado = dados.precoVenda !== undefined;
-  const markupFoiInformado = dados.markupPercentual !== undefined;
-  const precificacao =
-    precoFoiInformado || markupFoiInformado || dados.custoReferencia !== undefined
+  const alterandoUnidade=atual.tipo==="PRODUTO"&&dados.produto?.unidade&&dados.produto.unidade!==atual.produto?.unidade;
+  return prisma.$transaction(async (tx) => {
+    let currentProduct=null;
+    if(atual.tipo==="PRODUTO"){
+      await tx.$queryRaw`SELECT "id" FROM "produtos" WHERE "id"=${atual.produto.id} FOR UPDATE`;
+      const current=await tx.produto.findUniqueOrThrow({where:{id:atual.produto.id}});
+      currentProduct=current;
+      const linked=await tx.servicoInsumo.count({where:{produtoId:atual.produto.id}});
+      if((dados.produto?.somenteInsumo??current.somenteInsumo)&&(dados.produto?.controlaEstoque??current.controlaEstoque)===false)throw Error("INSUMO_ESTOQUE_OBRIGATORIO");
+      if(linked&&(dados.produto?.controlaEstoque===false||alterandoUnidade||dados.ativo===false||dados.categoriaId!==undefined&&dados.categoriaId!==atual.categoriaId))throw Error("INSUMO_PRODUTO_EM_USO");
+    }
+    if(alterandoUnidade)await protegerUnidadeEstoque(tx,{
+      itemId:id,produtoId:atual.produto.id,unidadeAnterior:atual.produto.unidade,unidadeNova:dados.produto.unidade
+    });
+    const currentItem=currentProduct?await tx.itemCatalogo.findUniqueOrThrow({where:{id}}):atual;
+    const somenteInsumo=Boolean(currentProduct&&(dados.produto?.somenteInsumo??currentProduct.somenteInsumo));
+    const usageChanged=Boolean(currentProduct&&somenteInsumo!==currentProduct.somenteInsumo);
+    const precoFoiInformado=dados.precoVenda!==undefined;
+    const markupFoiInformado=dados.markupPercentual!==undefined;
+    const legacyPrice= somenteInsumo && (Number(currentItem.precoVenda)!==0||currentItem.markupPercentual!=null||currentItem.margemBrutaPercentual!=null||currentItem.lucroBruto!=null);
+    const precificacao=precoFoiInformado||markupFoiInformado||dados.custoReferencia!==undefined||usageChanged||legacyPrice
       ? calcularPrecificacao({
-          custo,
-          precoVenda: precoFoiInformado ? dados.precoVenda : markupFoiInformado ? undefined : Number(atual.precoVenda),
-          markupPercentual: markupFoiInformado ? dados.markupPercentual : undefined,
+          custo:dados.custoReferencia??Number(currentItem.custoReferencia),
+          somenteInsumo,
+          precoVenda:precoFoiInformado?dados.precoVenda:(somenteInsumo||markupFoiInformado)?undefined:Number(currentItem.precoVenda),
+          markupPercentual:dados.markupPercentual,
         })
       : null;
-
-  return prisma.$transaction(async (tx) => {
     await tx.itemCatalogo.update({
       where: { id },
       data: {
@@ -352,9 +401,7 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
         ...(Object.prototype.hasOwnProperty.call(dados, "descricao")
           ? { descricao: dados.descricao || null }
           : {}),
-        ...(Object.prototype.hasOwnProperty.call(dados, "codigoInterno")
-          ? { codigoInterno: dados.codigoInterno || null }
-          : {}),
+        codigoInterno,
         ...(Object.prototype.hasOwnProperty.call(dados, "codigoBarras")
           ? { codigoBarras: dados.codigoBarras || null }
           : {}),
@@ -363,47 +410,45 @@ export async function atualizarItem({ empresaId, organizacaoId, usuarioId, id, d
       },
     });
 
-    if (atual.tipo === "PRODUTO" && dados.produto) {
+    if (atual.tipo === "PRODUTO" && (dados.produto||dados.custoReferencia!==undefined)) {
+      const productFields=dados.produto||{};
       await tx.produto.update({
         where: { itemId: id },
         data: {
-          ...(dados.produto.unidade ? { unidade: dados.produto.unidade } : {}),
-          ...(Object.prototype.hasOwnProperty.call(dados.produto, "marca")
-            ? { marca: dados.produto.marca || null }
+          ...(productFields.unidade ? { unidade: productFields.unidade } : {}),
+          ...(Object.prototype.hasOwnProperty.call(productFields, "marca")
+            ? { marca: productFields.marca || null }
             : {}),
-          ...(dados.produto.estoqueMinimo !== undefined
-            ? { estoqueMinimo: dados.produto.estoqueMinimo }
+          ...(productFields.estoqueMinimo !== undefined
+            ? { estoqueMinimo: productFields.estoqueMinimo }
             : {}),
-          ...(dados.produto.controlaEstoque !== undefined
-            ? { controlaEstoque: dados.produto.controlaEstoque }
+          ...(productFields.somenteInsumo!==undefined?{somenteInsumo:productFields.somenteInsumo}:{}),
+          ...(productFields.controlaEstoque !== undefined
+            ? { controlaEstoque: productFields.controlaEstoque }
             : {}),
-          ...(dados.produto.controlaLote !== undefined
-            ? { controlaLote: dados.produto.controlaLote }
+          ...((productFields.controlaValidade ?? atual.produto.controlaValidade)
+            ? { controlaLote: true }
+            : productFields.controlaLote !== undefined ? { controlaLote: productFields.controlaLote } : {}),
+          ...(productFields.controlaValidade !== undefined
+            ? { controlaValidade: productFields.controlaValidade }
             : {}),
-          ...(dados.produto.controlaValidade !== undefined
-            ? { controlaValidade: dados.produto.controlaValidade }
-            : {}),
-          ...(precificacao ? { custoMedio: precificacao.custoReferencia } : {}),
+          ...(dados.custoReferencia!==undefined&&precificacao ? { custoMedio: precificacao.custoReferencia } : {}),
         },
       });
     }
 
     if (atual.tipo === "SERVICO" && dados.servico) {
-      await tx.servico.update({
+      const {insumos,...fields}=dados.servico;
+      const servico=await tx.servico.update({
         where: { itemId: id },
-        data: dados.servico,
+        data: fields,
       });
+      await saveServiceSupplies(tx,{empresaId,servicoId:servico.id,insumos});
     }
 
-    if (precificacao) {
-      await tx.historicoPrecoItem.create({
-        data: { itemCatalogoId: id, usuarioId, ...precificacao },
-      });
-    }
-
-    return tx.itemCatalogo.findUnique({
-      where: { id },
-      include: { categoria: true, produto: true, servico: true },
-    });
-  });
+    return finalizeCatalogPrice(tx,{id,usuarioId,dados,recordPrice:Boolean(precificacao||dados.servico?.insumos!==undefined)});
+  // M.5.38: a verificação das tabelas-filhas DEVE enxergar linhas que foram
+  // confirmadas enquanto aguardávamos o FOR UPDATE do produto. ReadCommitted
+  // obtém snapshot novo após a trava; Serializable manteria snapshot anterior.
+  },{isolationLevel:"ReadCommitted"});
 }

@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /**
  * PointVet 17.2 — Central de Monitoramento do Console Interno.
  * Show only server-verified state; missing integrations remain "Não verificado".
@@ -126,7 +127,7 @@ export default function MonitoringPage() {
       {rows.length > 0 && <>
         <p><strong>{rows.length}</strong> evidência(s) disponíveis. Última: {new Date(rows[0].completedAt).toLocaleString("pt-BR",{timeZone:"America/Bahia"})}.</p>
         <div className="monitoring-filters">
-          <label>Período <select value={period} onChange={e=>setPeriod(e.target.value)}><option value="7">7 dias</option><option value="30">30 dias</option><option value="90">90 dias</option><option value="all">Todos</option></select></label>
+          <label>Período <StyledSelect value={period} onChange={e=>setPeriod(e.target.value)}><option value="7">7 dias</option><option value="30">30 dias</option><option value="90">90 dias</option><option value="all">Todos</option></StyledSelect></label>
           <label>Buscar objeto <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Arquivo no R2"/></label>
           <button className="ghost-button" type="button" onClick={exportCsv} disabled={!visibleRows.length}>Exportar CSV</button>
         </div>
@@ -142,3 +143,4 @@ export default function MonitoringPage() {
     </section>
   </div>;
 }
+

@@ -2,6 +2,9 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import prisma from "../../config/prisma.js";
+import {fimHorarioClinico,reservarHorarioClinico} from "../consultorio/consultorio-agenda.js";
+import {reservarCapacidade,lerCapacidade,candidatosCapacidade,lockAgenda} from "../banho-tosa/capacidade-agenda.js";
+import {criarVinculosAgendamentoNoTx,cancelarVinculosAgendamentoNoTx} from "../banho-tosa/banho-tosa.service.js";
 import { assinaturaBloqueada, verificarLimiteRecurso } from "../saas/saas.service.js";
 
 const CLIENT_ACCESS_EXPIRES = process.env.JWT_CLIENT_ACCESS_EXPIRES || "30m";
@@ -354,17 +357,16 @@ export async function services({ organizationId, kind }) {
 }
 
 async function expireReservations(organizationId) {
-  const now = new Date();
-  const expired = await prisma.agendamentoBanhoTosa.findMany({
-    where: { empresa: { organizacaoId: organizationId }, status: "AGUARDANDO_PAGAMENTO", reservaExpiraEm: { lt: now } },
-    select: { id: true },
-  });
-  if (!expired.length) return;
-  const ids = expired.map((x) => x.id);
-  await prisma.$transaction([
-    prisma.agendamentoBanhoTosa.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELADO" } }),
-    prisma.transacaoOnline.updateMany({ where: { agendamentoBanhoTosaId: { in: ids }, status: "PENDENTE" }, data: { status: "EXPIRADO" } }),
-  ]);
+  const now=new Date();
+  await prisma.$transaction(async tx=>{
+    await lockAgenda(tx,organizationId);
+    const expired=await tx.agendamentoBanhoTosa.findMany({where:{empresa:{organizacaoId:organizationId},status:"AGUARDANDO_PAGAMENTO",reservaExpiraEm:{lt:now},pagamentoConfirmadoEm:null,transacoes:{none:{status:{in:["APROVADO","PROCESSANDO"]}}}}});
+    for(const appointment of expired){
+      await cancelarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:organizationId});
+      await tx.agendamentoBanhoTosa.update({where:{id:appointment.id},data:{status:"CANCELADO",reservaExpiraEm:null}});
+      await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:appointment.id,status:"PENDENTE"},data:{status:"EXPIRADO"}});
+    }
+  },{maxWait:10000,timeout:30000});
 }
 
 export async function blockedIntervals({ organizationId, kind, start, end }) {
@@ -377,14 +379,21 @@ export async function blockedIntervals({ organizationId, kind, start, end }) {
       where: { empresaId: company.id, inicio: { lt: to }, fim: { gt: from }, status: { notIn: ["CANCELADO", "FALTOU"] } },
       select: { inicio: true, fim: true, status: true },
     });
-    const capacity = Math.max(1, await prisma.funcionario.count({ where: { organizacaoId: organizationId, status: { not: "DESLIGADO" }, empresas: { some: { empresaId: company.id, ativo: true } } } }));
+    const cfg=await lerCapacidade(prisma,{organizacaoId:organizationId,empresaId:company.id});
+    const candidates=await candidatosCapacidade(prisma,{organizacaoId:organizationId,empresaId:company.id});
+    const capacity=cfg?cfg.equipe.filter(e=>candidates.equipe.some(c=>c.id===e.id)).length:0;
     return { empresa: company, capacidade: capacity, bloqueios: appointments };
   }
   const appointments = await prisma.atendimentoClinico.findMany({
-    where: { empresaId: company.id, agendadoPara: { lt: to }, agendamentoFim: { gt: from }, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] } },
+    where: { empresaId: company.id, agendadoPara: { lt: to }, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] },
+      OR:[{agendamentoFim:{gt:from}},{agendamentoFim:null,agendadoPara:{gt:new Date(from.getTime()-30*60000)}}] },
     select: { agendadoPara: true, agendamentoFim: true, status: true },
   });
-  return { empresa: company, capacidade: 1, bloqueios: appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim, status: a.status })) };
+  const [config,blocks]=await Promise.all([
+    prisma.agendaClinicaConfiguracao.findUnique({where:{empresaId:company.id},select:{horarios:true}}),
+    prisma.agendaClinicaBloqueio.findMany({where:{empresaId:company.id,canceladoEm:null,inicio:{lt:to},fim:{gt:from}},select:{inicio:true,fim:true}}),
+  ]);
+  return { empresa: company, capacidade: 1, horarios:config?.horarios??null, bloqueios: [...appointments.map((a) => ({ inicio: a.agendadoPara, fim: a.agendamentoFim||fimHorarioClinico(a.agendadoPara,30), status: a.status })),...blocks.map(b=>({...b,status:"BLOQUEADO"}))] };
 }
 
 export async function scheduleClinic({ account, petId, itemCatalogoId, inicio, complaint }) {
@@ -393,13 +402,14 @@ export async function scheduleClinic({ account, petId, itemCatalogoId, inicio, c
   const item = await prisma.itemCatalogo.findFirst({ where: { id: itemCatalogoId, empresaId: company.id, tipo: "SERVICO", ativo: true }, include: { servico: true } });
   if (!item?.servico?.permiteAgendamento) throw new Error("SERVICO_INDISPONIVEL");
   const start = new Date(inicio);
-  const end = new Date(start.getTime() + Math.max(15, item.servico.duracaoMinutos || 30) * 60_000);
+  const end = fimHorarioClinico(start,item.servico.duracaoMinutos);
   if (start <= new Date()) throw new Error("HORARIO_INVALIDO");
-  const conflict = await prisma.atendimentoClinico.findFirst({ where: { empresaId: company.id, status: { in: ["AGUARDANDO", "EM_ATENDIMENTO"] }, agendadoPara: { lt: end }, agendamentoFim: { gt: start } } });
-  if (conflict) throw new Error("HORARIO_INDISPONIVEL");
-  return prisma.atendimentoClinico.create({
-    data: { empresaId: company.id, clienteId: account.clienteId, petId, itemAgendadoId: item.id, origem: "APP", agendadoPara: start, agendamentoFim: end, queixaPrincipal: text(complaint) },
-    include: { pet: true, itemAgendado: true, empresa: true },
+  return prisma.$transaction(async tx=>{
+    await reservarHorarioClinico(tx,{empresaId:company.id,inicio:start,fim:end});
+    return tx.atendimentoClinico.create({
+      data: { empresaId: company.id, clienteId: account.clienteId, petId, itemAgendadoId: item.id, origem: "APP", agendadoPara: start, agendamentoFim: end, queixaPrincipal: text(complaint) },
+      include: { pet: true, itemAgendado: true, empresa: true },
+    });
   });
 }
 
@@ -425,9 +435,7 @@ export async function scheduleGrooming({ account, petId, itemCatalogoIds, inicio
   const end = new Date(start.getTime() + duration * 60_000);
   if (start <= new Date()) throw new Error("HORARIO_INVALIDO");
 
-  const capacity = Math.max(1, await prisma.funcionario.count({ where: { organizacaoId: account.organizacaoId, status: { not: "DESLIGADO" }, empresas: { some: { empresaId: company.id, ativo: true } } } }));
-  const overlap = await prisma.agendamentoBanhoTosa.count({ where: { empresaId: company.id, inicio: { lt: end }, fim: { gt: start }, status: { notIn: ["CANCELADO", "FALTOU"] } } });
-  if (overlap >= capacity) throw new Error("HORARIO_INDISPONIVEL");
+
 
   const expiresAt = new Date(Date.now() + RESERVA_MINUTOS * 60_000);
   const total = items.reduce((sum, item) => sum + money(item.precoVenda), 0);
@@ -436,14 +444,16 @@ export async function scheduleGrooming({ account, petId, itemCatalogoIds, inicio
   if (provider !== "DESENVOLVIMENTO") throw new Error("GATEWAY_PAGAMENTO_NAO_IMPLEMENTADO");
 
   return prisma.$transaction(async (tx) => {
+    const profissionalId=await reservarCapacidade(tx,{organizacaoId:account.organizacaoId,empresaId:company.id,petId,inicio:start,fim:end,itemIds:items.map(i=>i.id)});
     const appointment = await tx.agendamentoBanhoTosa.create({
       data: {
-        empresaId: company.id, clienteId: account.clienteId, petId, inicio: start, fim: end, origem: "APP", status: "AGUARDANDO_PAGAMENTO",
+        empresaId: company.id, clienteId: account.clienteId, petId, profissionalId,inicio: start, fim: end, origem: "APP", status: "AGUARDANDO_PAGAMENTO",
         reservaExpiraEm: expiresAt, observacoesCliente: text(notes),
         itens: { create: items.map((item) => ({ itemCatalogoId: item.id, quantidade: 1, valorUnitario: item.precoVenda })) },
       },
       include: { itens: { include: { itemCatalogo: true } }, pet: true, empresa: true },
     });
+    await criarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:account.organizacaoId});
     const transaction = await tx.transacaoOnline.create({
       data: {
         organizacaoId: account.organizacaoId, empresaId: company.id, contaClienteId: account.id, clienteId: account.clienteId,
@@ -461,7 +471,7 @@ export async function listAppointments({ account }) {
     prisma.atendimentoClinico.findMany({
       where: { clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, agendadoPara: { not: null } },
       orderBy: { agendadoPara: "desc" }, take: 100,
-      include: { pet: true, empresa: true, itemAgendado: true },
+      select:{id:true,empresaId:true,clienteId:true,petId:true,status:true,origem:true,agendadoPara:true,agendamentoFim:true,retornoOrigemId:true,pet:{select:{id:true,nome:true}},empresa:{select:{id:true,nomeFantasia:true}},itemAgendado:{select:{id:true,nome:true}},veterinario:{select:{nome:true}}},
     }),
     prisma.agendamentoBanhoTosa.findMany({
       where: { clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } },
@@ -469,24 +479,34 @@ export async function listAppointments({ account }) {
       include: { pet: true, empresa: true, itens: { include: { itemCatalogo: true } }, ordem: true, transacoes: { orderBy: { createdAt: "desc" }, take: 1 } },
     }),
   ]);
-  return { consultorio: clinic, banhoTosa: grooming };
+  return { consultorio: clinic.map(({retornoOrigemId,...row})=>({...row,retorno:Boolean(retornoOrigemId)})), banhoTosa: grooming };
 }
 
 export async function cancelAppointment({ account, type, id }) {
   if (type === "CONSULTORIO") {
-    const appointment = await prisma.atendimentoClinico.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } } });
-    if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-    if (["EM_ATENDIMENTO", "FINALIZADO"].includes(appointment.status)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
-    return prisma.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() } });
+    return prisma.$transaction(async tx=>{
+      // Mesma trava do início do atendimento; não cancelar pelo portal
+      // um registro que já entrou em operação clínica ou recebeu comanda.
+      await tx.$queryRaw`SELECT "id" FROM "atendimentos_clinicos" WHERE "id"=${id} AND "clienteId"=${account.clienteId} FOR UPDATE`;
+      const appointment = await tx.atendimentoClinico.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId }, origem:"APP" },
+        include:{_count:{select:{procedimentos:true,vacinas:true,vermifugacoes:true,prescricoes:true,exames:true,documentos:true}}} });
+      if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
+      if (appointment.status==="CANCELADO"){const {registroClinico,...publicAppointment}=appointment;return publicAppointment;}
+      if (appointment.status!=="AGUARDANDO"||appointment.comandaId||appointment.registroClinico?.children?.length||Object.values(appointment._count).some(q=>q>0)) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
+      if(await tx.arquivoPetRise.count({where:{organizacaoId:account.organizacaoId,empresaId:appointment.empresaId,clienteId:appointment.clienteId,petId:appointment.petId,tipo:"CLINICO",status:"ATIVO",AND:[{metadata:{path:["origem"],equals:"ATENDIMENTO_CLINICO"}},{metadata:{path:["atendimentoId"],equals:id}}]}}))throw Error("AGENDAMENTO_NAO_CANCELAVEL");
+      return tx.atendimentoClinico.update({ where: { id }, data: { status: "CANCELADO", canceladoEm: new Date() },omit:{registroClinico:true} });
+    });
   }
-  const appointment = await prisma.agendamentoBanhoTosa.findFirst({ where: { id, clienteId: account.clienteId, empresa: { organizacaoId: account.organizacaoId } }, include: { transacoes: { orderBy: { createdAt: "desc" }, take: 1 }, ordem: true } });
-  if (!appointment) throw new Error("AGENDAMENTO_NAO_ENCONTRADO");
-  if (appointment.ordem) throw new Error("AGENDAMENTO_NAO_CANCELAVEL");
-  if (appointment.transacoes[0]?.status === "APROVADO") throw new Error("CANCELAMENTO_EXIGE_REEMBOLSO");
-  return prisma.$transaction(async (tx) => {
-    await tx.transacaoOnline.updateMany({ where: { agendamentoBanhoTosaId: id, status: "PENDENTE" }, data: { status: "CANCELADO", canceladoEm: new Date() } });
-    return tx.agendamentoBanhoTosa.update({ where: { id }, data: { status: "CANCELADO" } });
-  });
+  return prisma.$transaction(async tx=>{
+    await lockAgenda(tx,account.organizacaoId);
+    const appointment=await tx.agendamentoBanhoTosa.findFirst({where:{id,clienteId:account.clienteId,empresa:{organizacaoId:account.organizacaoId}},include:{transacoes:true,ordem:true}});
+    if(!appointment)throw Error("AGENDAMENTO_NAO_ENCONTRADO");
+    if(!["AGUARDANDO_PAGAMENTO","PENDENTE","CONFIRMADO"].includes(appointment.status)||(appointment.ordem&&appointment.ordem.status!=="AGUARDANDO"))throw Error("AGENDAMENTO_NAO_CANCELAVEL");
+    if(appointment.pagamentoConfirmadoEm||appointment.transacoes.some(t=>["APROVADO","PROCESSANDO"].includes(t.status)))throw Error("CANCELAMENTO_EXIGE_REEMBOLSO");
+    await cancelarVinculosAgendamentoNoTx(tx,{agendamento:appointment,organizacaoId:account.organizacaoId});
+    await tx.transacaoOnline.updateMany({where:{agendamentoBanhoTosaId:id,status:"PENDENTE"},data:{status:"CANCELADO",canceladoEm:new Date()}});
+    return tx.agendamentoBanhoTosa.update({where:{id},data:{status:"CANCELADO",reservaExpiraEm:null}});
+  },{maxWait:10000,timeout:30000});
 }
 
 export async function simulatePayment({ account, transactionId }) {
@@ -497,6 +517,10 @@ export async function simulatePayment({ account, transactionId }) {
   if (transaction.status === "APROVADO") return transaction;
   if (transaction.expiraEm && transaction.expiraEm <= new Date()) throw new Error("TRANSACAO_EXPIRADA");
   return prisma.$transaction(async (tx) => {
+    await lockAgenda(tx,account.organizacaoId);
+    const current=await tx.transacaoOnline.findFirst({where:{id:transaction.id,contaClienteId:account.id,organizacaoId:account.organizacaoId},include:{agendamentoBanhoTosa:true}});
+    if(current?.status==="APROVADO")return current;
+    if(!current||current.status!=="PENDENTE"||(current.expiraEm&&current.expiraEm<=new Date())||(current.agendamentoBanhoTosa&&current.agendamentoBanhoTosa.status!=="AGUARDANDO_PAGAMENTO"))throw Error("TRANSACAO_EXPIRADA");
     const approved = await tx.transacaoOnline.update({ where: { id: transaction.id }, data: { status: "APROVADO", aprovadoEm: new Date(), referenciaExterna: `DEV-${Date.now()}` } });
     if (transaction.agendamentoBanhoTosaId) {
       await tx.agendamentoBanhoTosa.update({ where: { id: transaction.agendamentoBanhoTosaId }, data: { status: "CONFIRMADO", pagamentoConfirmadoEm: new Date(), reservaExpiraEm: null } });
@@ -508,9 +532,9 @@ export async function simulatePayment({ account, transactionId }) {
 export async function petHealth({ account, petId }) {
   await validatePetOwnership({ petId, clientId: account.clienteId, organizationId: account.organizacaoId });
   const [vaccines, worming, documents] = await Promise.all([
-    prisma.vacinaAplicacao.findMany({ where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
-    prisma.vermifugacaoAplicacao.findMany({ where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
-    prisma.documentoClinico.findMany({ where: { atendimento: { petId, clienteId: account.clienteId }, visivelCliente: true, tipo: { in: ["RECEITA", "ATESTADO", "ORIENTACAO"] } }, orderBy: { emitidoEm: "desc" }, take: 50 }),
+    prisma.vacinaAplicacao.findMany({ omit:{registroAplicacao:true,chaveAplicacao:true}, where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
+    prisma.vermifugacaoAplicacao.findMany({ omit:{registroAplicacao:true,chaveAplicacao:true}, where: { petId }, orderBy: { aplicadaEm: "desc" }, take: 50 }),
+    prisma.documentoClinico.findMany({ omit:{emissao:true,chaveEmissao:true}, where: { atendimento: { petId, clienteId: account.clienteId }, visivelCliente: true, tipo: { in: ["RECEITA", "ATESTADO", "ORIENTACAO"] } }, orderBy: { emitidoEm: "desc" }, take: 50 }),
   ]);
   return { vacinas: vaccines, vermifugacoes: worming, documentos: documents };
 }

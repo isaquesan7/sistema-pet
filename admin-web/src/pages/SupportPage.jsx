@@ -1,3 +1,4 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 /** PointVet support: shared presentation, server enforces tenant scope. */
 import {useState} from "react";
 import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
@@ -18,7 +19,7 @@ export default function SupportPage({platform=false}){
   {error&&<div className="alert alert--error">{error}</div>}
   {!platform&&<form className="form-grid" onSubmit={e=>{e.preventDefault();open.mutate();}}>
    <label className="field"><span>Assunto</span><input required minLength={4} maxLength={160} value={subject} onChange={e=>setSubject(e.target.value)}/></label>
-   <label className="field"><span>Categoria</span><select value={category} onChange={e=>setCategory(e.target.value)}>{[["GERAL","Geral"],["ACESSO","Acesso"],["FINANCEIRO","Financeiro"],["ERRO","Problema técnico"],["SUGESTAO","Sugestão"]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+   <label className="field"><span>Categoria</span><StyledSelect value={category} onChange={e=>setCategory(e.target.value)}>{[["GERAL","Geral"],["ACESSO","Acesso"],["FINANCEIRO","Financeiro"],["ERRO","Problema técnico"],["SUGESTAO","Sugestão"]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</StyledSelect></label>
    <label className="field"><span>Descrição</span><textarea required maxLength={4000} value={message} onChange={e=>setMessage(e.target.value)}/></label>
    <button className="primary-button" disabled={open.isPending||subject.trim().length<4||!message.trim()} type="submit">Abrir chamado</button>
   </form>}
@@ -28,7 +29,8 @@ export default function SupportPage({platform=false}){
  </section>{selected&&<section className="panel"><div className="panel__heading"><div><span>Conversa do chamado</span><h2>{thread.data?.subject||"Carregando..."}</h2></div><button className="ghost-button" onClick={()=>setSelected(null)}>Fechar</button></div>
  {thread.isError&&<div className="alert alert--error">{getApiErrorMessage(thread.error)}</div>}
  {thread.data?.messages.map(m=><article className="platform-metric" key={m.id} style={{marginBottom:8}}><div><strong>{m.authorName}{m.isStaff?" · Equipe PointVet":""}</strong><small>{new Date(m.createdAt).toLocaleString("pt-BR")}</small><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{m.body}</p></div></article>)}
- {platform&&<div className="row-actions"><label className="field"><span>Status</span><select value={status||thread.data?.status||"ABERTO"} onChange={e=>setStatus(e.target.value)}>{["ABERTO","EM_ANALISE","AGUARDANDO_CLIENTE","RESOLVIDO"].map(s=><option key={s} value={s}>{s.replaceAll("_"," ")}</option>)}</select></label><button className="ghost-button" onClick={()=>change.mutate(status||thread.data?.status||"ABERTO")} disabled={change.isPending}>Salvar status</button></div>}
+ {platform&&<div className="row-actions"><label className="field"><span>Status</span><StyledSelect value={status||thread.data?.status||"ABERTO"} onChange={e=>setStatus(e.target.value)}>{["ABERTO","EM_ANALISE","AGUARDANDO_CLIENTE","RESOLVIDO"].map(s=><option key={s} value={s}>{s.replaceAll("_"," ")}</option>)}</StyledSelect></label><button className="ghost-button" onClick={()=>change.mutate(status||thread.data?.status||"ABERTO")} disabled={change.isPending}>Salvar status</button></div>}
  <form className="form-grid" onSubmit={e=>{e.preventDefault();respond.mutate();}}><label className="field"><span>Nova resposta</span><textarea required maxLength={4000} value={reply} onChange={e=>setReply(e.target.value)}/></label><button type="submit" className="primary-button" disabled={!reply.trim()||respond.isPending}>Enviar resposta</button></form>
  </section>}</div>;
 }
+

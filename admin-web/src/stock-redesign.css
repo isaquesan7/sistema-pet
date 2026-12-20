@@ -1,0 +1,114 @@
+/* Stock uses the shared PointVet directory, registration and drawer language. */
+.pv-stock-page .pv-client-hero{background:linear-gradient(115deg,#fff 45%,#eaf3ff);border-color:#dce9f9}
+.pv-stock-page .pv-client-hero-icon{background:#eaf3ff;color:#2869bb}
+.pv-stock-hero-actions,.pv-stock-panel-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.pv-stock-primary,.pv-stock-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:10px 15px;border:1px solid transparent;border-radius:10px;font-size:14px;font-weight:750;cursor:pointer;white-space:normal;text-align:center;line-height:1.3}
+.pv-stock-primary{color:white;background:linear-gradient(135deg,#6553ce,#5243ba);box-shadow:0 5px 13px #6553ce26}
+.pv-stock-primary:hover:not(:disabled){background:#5243ba}
+.pv-stock-secondary{color:#53647d;background:#fff;border-color:#dce3ed}
+.pv-stock-secondary:hover:not(:disabled){background:#f0edff;border-color:#d6cffa;color:#6553ce}
+.pv-stock-primary:disabled,.pv-stock-secondary:disabled,.pv-stock-action:disabled{opacity:.55;cursor:not-allowed}
+.pv-stock-primary:focus-visible,.pv-stock-secondary:focus-visible,.pv-stock-action:focus-visible,.pv-stock-tabs button:focus-visible,.pv-stock-lot-link:focus-visible{outline:2px solid #6553ce;outline-offset:2px}
+.pv-stock-metrics .pv-directory-metric[data-tone=blue]{--pv-accent:#2869bb;--pv-tint:#eaf3ff}
+.pv-stock-metrics .pv-directory-metric[data-tone=amber]{--pv-accent:#9a5d09;--pv-tint:#fff3dc}
+.pv-stock-metrics .pv-directory-metric[data-tone=purple]{--pv-accent:#6553ce;--pv-tint:#f0edff}
+.pv-stock-metrics .pv-directory-metric[data-tone=teal]{--pv-accent:#087b5b;--pv-tint:#e7f8f2}
+.pv-stock-metrics .pv-directory-metric strong{overflow-wrap:anywhere}
+.pv-stock-metrics .pv-directory-metric[data-tone=teal] strong{font-size:clamp(16px,1.8vw,22px);color:#087b5b}
+.pv-stock-metric-note{font-size:12px;color:#64738b;line-height:1.4}
+.pv-stock-tabs{display:flex;align-items:center;gap:6px;padding:5px;border:1px solid #e1e6ee;border-radius:13px;background:white;width:max-content;max-width:100%;overflow-x:auto}
+.pv-stock-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;min-height:43px;padding:10px 15px;border:1px solid transparent;border-radius:9px;background:none;color:#5b6980;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.pv-stock-tabs button.is-active{color:#6553ce;background:#f0edff;border-color:#e7dffb}
+.pv-stock-tabs button:hover:not(.is-active){background:#f5f7fb}
+.pv-stock-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.pv-stock-panel-heading h2{display:flex;align-items:center;gap:9px;font-size:18px;margin:0;color:#27364d}
+.pv-stock-panel-heading h2 svg{color:#6553ce}
+.pv-stock-panel-heading p{margin:5px 0 0;color:#63728a;font-size:13px;line-height:1.4}
+.pv-stock-panel-actions{justify-content:flex-end}
+.pv-stock-page .pv-directory-search .search-box{min-width:0}
+.pv-stock-page .search-box input{font-size:14px;min-width:0}
+.pv-stock-page .pv-directory-filter{max-width:230px}
+.pv-stock-table{min-width:780px;font-size:13px}
+.pv-stock-movements{min-width:1040px}
+.pv-stock-table td{font-size:13px;color:#53647b;padding:14px 13px;line-height:1.4}
+.pv-stock-table th{font-size:11px;padding-inline:13px;color:#56647a;background:#f7f8fc}
+.pv-stock-identity{display:flex;align-items:center;gap:10px;min-width:180px;max-width:380px}
+.pv-stock-identity-icon{flex:none;width:40px;height:40px;display:grid;place-items:center;background:#eaf3ff;color:#2869bb;border-radius:12px}
+.pv-stock-identity>div{min-width:0;display:grid;gap:4px}
+.pv-stock-identity strong{font-size:14px;font-weight:750;color:#29384f;overflow-wrap:anywhere}
+.pv-stock-identity small{display:flex;gap:5px;align-items:center;font-size:12px;color:#65748a;overflow-wrap:anywhere}
+.pv-stock-chip{display:inline-block;background:#f0f3f8;color:#4e607b;border-radius:7px;padding:5px 8px;font-size:12px;font-weight:650}
+.pv-stock-balance{font-size:16px;font-weight:750;color:#294b72;font-variant-numeric:tabular-nums}
+.pv-stock-balance--success{color:#087b5b!important}
+.pv-stock-balance--danger{color:#b4232c!important}
+.pv-stock-balance--warning{color:#925a08!important}
+.pv-stock-balance--muted{color:#64748b}
+.pv-stock-unit{display:block;color:#64748b;font-size:10px}
+.pv-stock-money{font-size:14px;font-weight:750;color:#234a79;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pv-stock-status{gap:4px;font-size:11px;white-space:nowrap;padding:6px 9px;line-height:1.2}
+.pv-stock-action,.pv-stock-lot-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border:1px solid #e0dafa;background:#f0edff;color:#6553ce;border-radius:9px;cursor:pointer;padding:7px 10px;font-weight:700;font-size:13px}
+.pv-stock-action{width:38px;padding:0}
+.pv-stock-action:hover,.pv-stock-lot-link:hover{background:#e5dfff}
+.pv-stock-danger-action{color:#b4232c;background:#fff4f5;border-color:#f3d9dd}
+.pv-stock-danger-action:hover:not(:disabled){background:#fee2e2;border-color:#fca5a5}
+.pv-stock-empty{min-height:200px;gap:9px}
+.pv-stock-empty>span{display:grid;place-items:center;width:57px;height:57px;border-radius:16px;background:#eaf3ff;color:#2869bb}
+.pv-stock-empty strong{color:#32435c;font-size:15px}
+.pv-stock-empty p{color:#65748a;font-size:13px;margin:0;line-height:1.4}
+.pv-stock-empty button{margin-top:6px}
+.modal-card:has(.pv-stock-form){max-height:calc(100dvh - 24px)}
+.modal-card.pv-drawer:has(.pv-stock-form){width:min(590px,100vw);height:100dvh;max-height:100dvh}
+.modal-card--lg:has(.pv-stock-entry-form){width:min(900px,100%)}
+.modal-card:has(.pv-stock-form) .pv-care-modal-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.modal-card:has(.pv-stock-form) .pv-care-modal-icon{display:grid;place-items:center;width:45px;height:45px;border-radius:13px;flex:none;background:#eaf3ff;color:#2869bb}
+.modal-card:has(.pv-stock-form) .modal-card__header h2{font-size:20px}
+.modal-card:has(.pv-stock-form) .modal-card__header p{font-size:12px;color:#64738b;line-height:1.4}
+.modal-card:has(.pv-stock-form) .modal-card__body{min-height:0;overflow:auto}
+.modal-card:has(.pv-stock-form) .modal-card__footer{flex-wrap:wrap;flex:0 0 auto}
+.pv-stock-form{display:grid;gap:12px;min-width:0}
+.pv-stock-section{display:grid;gap:12px;overflow:visible;min-width:0}
+.pv-stock-section>header{margin:0;flex-wrap:wrap}
+.pv-stock-section-action{margin-left:auto}
+.pv-stock-form .form-field__label{color:#43536d;font-size:12px;line-height:1.4}
+.pv-stock-form .form-control{font-size:14px;min-height:43px;min-width:0;width:100%;box-sizing:border-box}
+.pv-stock-form .form-control--textarea{padding:10px}
+.pv-stock-form .form-grid,.pv-stock-form .form-grid>*{min-width:0}
+.pv-stock-form .pv-select{min-width:0}
+.pv-stock-entry-lines{display:grid;gap:10px}
+.pv-stock-entry-line.stock-entry-line{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px;background:#f8faff;border:1px solid #dfe7f2;border-radius:12px}
+.pv-stock-entry-line.stock-entry-line>*{grid-column:auto;grid-row:auto}
+.pv-stock-entry-line-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pv-stock-entry-line-head>strong{color:#334661;font-size:13px}
+.pv-stock-entry-fields{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.pv-stock-item-total{display:grid;justify-items:end;gap:5px;border-radius:9px;background:#e7f8f2;color:#087b5b;padding:10px 12px;min-width:0}
+.pv-stock-item-total small{font-size:11px}
+.pv-stock-item-total strong{font-size:15px;overflow-wrap:anywhere}
+.pv-stock-entry-total,.pv-stock-current{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #d1e9de;border-radius:12px;background:#edf9f4;color:#087b5b;padding:13px 15px}
+.pv-stock-entry-total>div:first-child{display:flex;align-items:center;gap:8px;font-size:13px}
+.pv-stock-entry-total>div:last-child{display:grid;gap:3px;text-align:right}
+.pv-stock-entry-total small,.pv-stock-current span{font-size:12px}
+.pv-stock-entry-total strong{font-size:22px;overflow-wrap:anywhere}
+.pv-stock-current strong{font-size:14px;text-align:right}
+.pv-stock-inventory-table{min-width:570px}
+.pv-stock-inventory-table .inventory-count-input{min-width:90px;max-width:115px}
+.pv-stock-lot-card{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:13px;border:1px solid #dce9f9;background:#f6faff;border-radius:10px}
+.pv-stock-lot-card>div{display:grid;gap:5px;overflow-wrap:anywhere}
+.pv-stock-lot-card>div:last-child{text-align:right}
+.pv-stock-lot-card strong{color:#254a77;font-size:15px}
+.pv-stock-lot-card small{color:#63748b;font-size:12px}
+.pv-stock-cancel-summary{display:grid;gap:8px;background:#fff4f5;border:1px solid #f3d9dd;border-radius:12px;padding:15px;color:#82323d}
+.pv-stock-cancel-summary strong{font-size:16px}
+.pv-stock-cancel-summary span,.pv-stock-cancel-summary p{font-size:13px;line-height:1.5;margin:0}
+.pv-stock-danger{background:#b4232c;box-shadow:none}
+.pv-stock-danger:hover:not(:disabled){background:#921b25}
+@media(max-width:1050px){.pv-stock-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.pv-stock-page .pv-client-hero{flex-direction:column;align-items:stretch;gap:14px}.pv-stock-hero-actions>*{flex:1}.pv-stock-tabs{width:100%}.pv-stock-tabs button{padding:10px 11px}.pv-stock-page .pv-directory-filter{max-width:none;flex:1 1 160px}.pv-stock-panel-actions{justify-content:flex-start}.pv-stock-metrics .pv-directory-metric{align-items:flex-start}.pv-stock-metrics .pv-directory-metric strong{font-size:19px}.pv-stock-metric-note{font-size:11px}.modal-card:has(.pv-stock-form) .modal-card__body{padding:12px}.modal-card:has(.pv-stock-form) .modal-card__header,.modal-card:has(.pv-stock-form) .modal-card__footer{padding:12px}.pv-stock-form .form-grid--2,.pv-stock-form .form-grid--3{grid-template-columns:minmax(0,1fr)}.pv-stock-entry-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-stock-entry-product,.pv-stock-item-total{grid-column:1/-1}.pv-stock-section-action{width:100%;margin:0}.pv-stock-section-action button{width:100%}.pv-stock-entry-total strong{font-size:19px}}
+/* Keep legacy stock-entry responsive rules from affecting the new card grid. */
+.pv-stock-form .pv-stock-entry-line.stock-entry-line{grid-template-columns:minmax(0,1fr)}
+.pv-stock-form .pv-stock-entry-line.stock-entry-line>*{grid-column:auto;grid-row:auto}
+.modal-layer:has(.pv-stock-form){animation:pv-stock-fade .14s ease-out}
+@keyframes pv-stock-fade{from{opacity:0}to{opacity:1}}
+.pv-stock-count-field{display:flex;gap:6px;align-items:center;min-width:136px}
+.pv-stock-count-field .inventory-count-input{width:86px;min-width:82px}
+.pv-stock-count-field .pv-stock-action{flex:none;color:#087b5b;background:#e7f8f2;border-color:#cbe9de}
+.pv-stock-count-field .pv-stock-action:hover:not(:disabled){background:#d4f0e5}
