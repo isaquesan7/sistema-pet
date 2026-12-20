@@ -1,5 +1,5 @@
 import {executarServicoComInsumos} from "../estoque/execucao-servico.service.js";
-import {saleableCatalog,supplyCommandStates,requireCommandSupplyReadiness,operationalOrigin} from "./pdv-insumos.service.js";
+import {saleableCatalog,supplyCommandStates,requireCommandSupplyReadiness,operationalOrigin,clinicalPendingOrigin} from "./pdv-insumos.service.js";
 import prisma from "../../config/prisma.js";
 import {lockPacote} from "../pacotes/pacote-lock.js";
 import { criarRecebivelFiadoNoTx } from "../financeiro/financeiro.service.js";
@@ -45,7 +45,7 @@ async function validarPet(tx, organizacaoId, petId, clienteId) {
   return pet;
 }
 
-async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens }) {
+async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens, permitirAplicacaoPendente=false }) {
   const ids = [...new Set(itens.map((item) => item.itemCatalogoId))];
   await travarUnidadesProdutos(tx, ids);
   const catalogo = await tx.itemCatalogo.findMany({
@@ -65,9 +65,11 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
   for (const entrada of itens) {
     const item = byId.get(entrada.itemCatalogoId);
     if(item.produto?.somenteInsumo)throw Error("PRODUTO_SOMENTE_INSUMO");
-    if(item.servico?.insumos?.some(i=>i.aplicacaoClinica))throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
+    const aplicacaoClinica=Boolean(item.servico?.insumos?.some(i=>i.aplicacaoClinica));
+    if(aplicacaoClinica&&!permitirAplicacaoPendente)throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
     const quantidade = number(entrada.quantidade);
     const desconto = roundMoney(number(entrada.desconto));
+    if(aplicacaoClinica&&quantidade!==1)throw Error("APLICACAO_QUANTIDADE_UNITARIA");
     if (quantidade <= 0 || desconto < 0) throw new Error("VALORES_INVALIDOS");
     // Serviços são atos indivisíveis: 1, 2, 3... Produto a granel preserva frações.
     if (item.tipo === "SERVICO" && (!Number.isInteger(quantidade) || quantidade < 1)) {
@@ -88,6 +90,7 @@ async function prepararItens(tx, { empresaId, organizacaoId, clienteId, itens })
       valorUnitario: roundMoney(item.precoVenda),
       valorTotal: roundMoney(bruto - desconto),
       execucaoConfirmada: entrada.execucaoConfirmada===true,
+      aplicacaoClinica,
     });
   }
 
@@ -531,7 +534,7 @@ export async function listarItensPdv({ empresaId, organizacaoId, busca }) {
     include: {
       categoria: { select: { id: true, nome: true } },
       produto: { include: { estoque: true } },
-      servico: {include:{_count:{select:{insumos:true}}}},
+      servico: {include:{_count:{select:{insumos:true}},insumos:{where:{aplicacaoClinica:true},select:{aplicacaoClinica:true}}}},
     },
   });
 }
@@ -877,6 +880,7 @@ export async function converterComandaParaUnificada({organizacao,organizacaoId,u
    throw Error("COMANDA_COM_HISTORICO_FINANCEIRO");
   await exigirCheckinComanda(tx,id);
   const ativos=original.itens.filter(item=>item.status==="ATIVO");
+  if(ativos.some(i=>i.origemTipo===clinicalPendingOrigin))throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
   if(!ativos.length||original.itens.some(item=>!["ATIVO","CANCELADO"].includes(item.status)))
    throw Error("COMANDA_CONVERSAO_INVALIDA");
   const autorizadas=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
@@ -979,7 +983,12 @@ export async function adicionarItemComanda({ empresaId, organizacaoId, usuarioId
       organizacaoId,
       clienteId: comanda.clienteId,
       itens: [dados],
+      permitirAplicacaoPendente:true,
     });
+    if(linha.aplicacaoClinica){
+      const existing=await tx.comandaItem.findFirst({where:{comandaId,empresaId:empresaAlvoId,itemCatalogoId:linha.item.id,petId:linha.pet.id,status:"ATIVO",origemTipo:clinicalPendingOrigin}});
+      if(existing)throw Error("APLICACAO_PENDENTE_JA_LANCADA");
+    }
 
     const item = await tx.comandaItem.create({
       data: {
@@ -992,6 +1001,7 @@ export async function adicionarItemComanda({ empresaId, organizacaoId, usuarioId
         valorUnitario: linha.valorUnitario,
         desconto: linha.desconto,
         valorTotal: linha.valorTotal,
+        ...(linha.aplicacaoClinica?{origemTipo:clinicalPendingOrigin}:{}),
       },
     });
     await tx.comanda.update({ where: { id: comandaId }, data: { status: "ABERTA" } });
@@ -1031,6 +1041,7 @@ export async function confirmarExecucaoComanda({empresaId,organizacaoId,usuarioI
    if(!linha||linha.itemCatalogo?.tipo!=="SERVICO"||linha.itemCatalogo.empresaId!==linha.empresaId)throw Error("ITEM_COMANDA_NAO_ENCONTRADO");
    const allowed=await empresasPermitidasNaCentral(organizacaoId,usuarioId,tx);
    if(!allowed.includes(linha.empresaId)||linha.empresaId!==empresaId&&!pdvUnificadoHabilitado)throw Error("EMPRESA_SEM_ACESSO");
+   if(linha.origemTipo===clinicalPendingOrigin)throw Error("APLICACAO_SERVICO_EXIGE_CONSULTORIO");
    if(operationalOrigin(linha.origemTipo))throw Error("EXECUCAO_SERVICO_ORIGEM_OPERACIONAL");
    const result=await executarServicoComInsumos(tx,{empresaId:linha.empresaId,usuarioId,itemCatalogoId:linha.itemCatalogoId,quantidade:Number(linha.quantidade),origemTipo:"PDV_COMANDA_ITEM",origemId:linha.id,comandaItemId:linha.id,valorPrevisto:Number(linha.valorTotal)});
    if(!result)throw Error("EXECUCAO_SERVICO_SEM_INSUMOS");

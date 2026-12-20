@@ -132,6 +132,7 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
   restoredId.current=openDraftId;reopen(saved);
  },[openDraftId,draftList.data,completedList.data]);
  function add(item){
+  if(item.servico?.insumos?.some(i=>i.aplicacaoClinica))return;
   const key=`nova:${++nextLineId.current}`;
   const petId=initialPetForUnifiedService(item,{
    clientId,initialClientId,initialPetId,
@@ -170,8 +171,8 @@ function UnifiedPdvWorkspace({openDraftId,initialClientId,initialPetId,onReturn}
      {(catalog.data||[]).map(item=><PdvProductCard key={item.id}
       item={{...item,valorFormatado:formatCurrency(item.precoVenda)}}
       subtitle={`${item.empresa?.nomeFantasia||"Empresa"} · ${item.categoria?.nome||"Sem categoria"}`}
-      extra={`Unidade: ${stockUnitLabel(item.unidade)}`}
-      disabled={editingLocked} onAdd={add}/>)}
+      extra={item.servico?.insumos?.some(i=>i.aplicacaoClinica)?"Lançar pela comanda · confirmação no Consultório":`Unidade: ${stockUnitLabel(item.unidade)}`}
+      disabled={editingLocked||item.servico?.insumos?.some(i=>i.aplicacaoClinica)} onAdd={add}/>)}
     </>}
     cartCount={lines.length}
     customerControl={<PdvCustomerPicker

@@ -4,7 +4,8 @@ import prisma from "../../config/prisma.js";
 import {matchesApplicationCategory,applicationHash,brazilDay,validateAppliedDates} from "./clinical-application.contract.js";
 import {matchesClinicalService,clinicalLaunchHash,assertClinicalLaunch} from "./clinical-service.contract.js";
 import { assertClinicalRevision } from "./clinical-record.js";
-import { validarComandaServico } from "../pdv/pdv-comanda-vinculo-servico.js";
+import {clinicalPendingOrigin} from "../pdv/pdv-insumos.service.js";
+import { validarComandaServico, listarComandasVinculaveis } from "../pdv/pdv-comanda-vinculo-servico.js";
 import {travarUnidadesProdutos} from "../catalogo/catalogo-unidade.service.js";
 import {periodoAtendimento,fimHorarioClinico,reservarHorarioClinico,lockClinicAgenda} from "./consultorio-agenda.js";
 import {validarQuantidadeClinica,exigirAtendimentoNaoCancelado,exigirLoteDoProduto} from "./consultorio-integridade.js";
@@ -116,72 +117,6 @@ async function criarProcedimentoNoTx(tx, { atendimento, empresaId, organizacaoId
     where: { id: procedimento.id },
     data: { comandaItemId: comandaItem.id },
   });
-}
-
-async function consumirEstoqueClinico(tx, { empresaId, usuarioId, item, loteProdutoId, quantidade, origemTipo, origemId }) {
-  if (!item?.produto?.controlaEstoque) throw new Error("ITEM_NAO_CONTROLA_ESTOQUE");
-  const produto = item.produto;
-  const qtd = validarQuantidadeClinica(item, quantidade);
-  // Saldo e lote são lidos sob lock antes de calcular o lançamento auditado.
-  await tx.$queryRaw`SELECT "id" FROM "estoque_saldos" WHERE "produtoId"=${produto.id} FOR UPDATE`;
-  await tx.$queryRaw`SELECT "id" FROM "lotes_produtos" WHERE "produtoId"=${produto.id} ORDER BY "id" FOR UPDATE`;
-
-  let lote = null;
-  if (produto.controlaLote || produto.controlaValidade || loteProdutoId) {
-    const hoje = new Date(brazilDay()+"T00:00:00.000Z");
-    if (loteProdutoId) {
-      lote = await tx.loteProduto.findFirst({
-        where: { id: loteProdutoId, produtoId: produto.id, OR: [{dataValidade:null},{dataValidade:{gte:hoje}}] },
-      });
-    } else {
-      lote = await tx.loteProduto.findFirst({
-        where: {
-          produtoId: produto.id,
-          quantidadeAtual: { gte: qtd },
-          OR: [{ dataValidade: null }, { dataValidade: { gte: hoje } }],
-        },
-        orderBy: [{ dataValidade: "asc" }, { createdAt: "asc" }],
-      });
-    }
-    if (!lote || n(lote.quantidadeAtual) + 0.0001 < qtd) throw new Error("ESTOQUE_INSUFICIENTE");
-  }
-
-  const saldo = await tx.estoqueSaldo.findUnique({ where: { produtoId: produto.id } });
-  const saldoAnterior = n(saldo?.quantidade);
-  const saldoPosterior = saldoAnterior - qtd;
-  if (saldoPosterior < -0.0001) throw new Error("ESTOQUE_INSUFICIENTE");
-
-  await tx.estoqueSaldo.upsert({
-    where: { produtoId: produto.id },
-    update: { quantidade: saldoPosterior },
-    create: { produtoId: produto.id, quantidade: saldoPosterior },
-  });
-
-  if (lote) {
-    await tx.loteProduto.update({
-      where: { id: lote.id },
-      data: { quantidadeAtual: n(lote.quantidadeAtual) - qtd },
-    });
-  }
-
-  await tx.movimentacaoEstoque.create({
-    data: {
-      empresaId,
-      produtoId: produto.id,
-      loteId: lote?.id || null,
-      usuarioId,
-      tipo: "CONSUMO_INTERNO",
-      quantidade: qtd,
-      saldoAnterior,
-      saldoPosterior,
-      custoUnitario: produto.custoMedio,
-      origemTipo,
-      origemId,
-      observacao: `Consumo clínico: ${item.nome}`,
-    },
-  });
-
-  return lote;
 }
 
 const retornoSelect={id:true,status:true,agendadoPara:true,agendamentoFim:true,createdAt:true,finalizadoEm:true,veterinarioId:true,veterinario:{select:{id:true,nome:true}}};
@@ -604,14 +539,85 @@ async function applicationProduct(tx,ctx,id,kind) {
  if(!item?.produto||item.tipo!=="PRODUTO"||!matchesApplicationCategory(category,kind))throw Error("CATEGORIA_APLICACAO_INVALIDA");
  return item;
 }
+// A service is selected by its own catalog ID. The vaccine/vermifuge remains
+// the actual administered product in the clinical record and stock ledger.
+async function applicationSelection(tx,ctx,id,kind,tipoSelecao) {
+ const selected=await validarItem(tx,{...ctx,itemCatalogoId:id});
+ if(selected.tipo==="SERVICO"){
+  if(tipoSelecao==="PRODUTO"||!selected.servico)throw Error("CATEGORIA_APLICACAO_INVALIDA");
+  const linked=await tx.servicoInsumo.findFirst({where:{servicoId:selected.servico.id,aplicacaoClinica:true},include:{produto:{select:{itemId:true}},servico:{include:{item:true}}}});
+  if(!linked)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+  const item=await applicationProduct(tx,ctx,linked.produto.itemId,kind);
+  if(!item.produto.controlaEstoque)throw Error("INSUMO_PRODUTO_INVALIDO");
+  return {item,linked,selection:selected};
+ }
+ const item=await applicationProduct(tx,ctx,id,kind);
+ // Explicit retail selection is a clinical record only. The product's sale
+ // and stock decrement belong to the POS, not this physical record.
+ if(tipoSelecao==="PRODUTO"){
+  if(item.produto.somenteInsumo)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+  return {item,linked:null,selection:item};
+ }
+ // Old scheduled applications and integrations stored the product ID.
+ // Retain their identity and resolve the service if it is still linked.
+ const linked=await tx.servicoInsumo.findFirst({where:{produtoId:item.produto.id,aplicacaoClinica:true},include:{servico:{include:{item:true}}}});
+ if((item.produto.somenteInsumo||tipoSelecao==="SERVICO")&&!linked)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+ if(linked&&(!linked.servico.item.ativo||linked.servico.item.empresaId!==ctx.empresaId))throw Error("INSUMO_APLICACAO_SEM_SERVICO");
+ return {item,linked,selection:linked?.servico.item||item};
+}
+
+async function pendingClinicalCharges(db,ctx,a,serviceIds){
+ if(!serviceIds.length)return [];
+ // A user may confirm an already-linked visit without POS permission.
+ // For a new association, only the same CNPJ or individually permitted
+ // multi-company commands are selectable. Never select by tutor alone.
+ const allowed=await listarComandasVinculaveis(db,{...ctx,clienteId:a.clienteId});
+ const permitted=[...new Set([...allowed.map(c=>c.id),...(a.comandaId?[a.comandaId]:[])])];
+ const sameCompany={empresaOrigemId:ctx.empresaId,itens:{none:{status:"ATIVO",empresaId:{not:ctx.empresaId}}},atendimentosClinicos:{none:{empresaId:{not:ctx.empresaId}}},ordensBanhoTosa:{none:{empresaId:{not:ctx.empresaId}}}};
+ const rows=await db.comandaItem.findMany({where:{
+  empresaId:ctx.empresaId,petId:a.petId,itemCatalogoId:{in:serviceIds},status:"ATIVO",origemTipo:clinicalPendingOrigin,quantidade:1,
+  comanda:{organizacaoId:ctx.organizacaoId,clienteId:a.clienteId,status:"ABERTA",rascunhoUnificado:false,vendas:{none:{}},OR:[{id:{in:permitted}},sameCompany]}
+ },select:{id:true,comandaId:true,itemCatalogoId:true,valorUnitario:true,valorTotal:true,descricao:true,comanda:{select:{numero:true}}},orderBy:[{createdAt:"desc"},{id:"asc"}],take:100});
+ return rows.map(r=>({...r,numero:r.comanda.numero}));
+}
+
+async function clinicalChargeForExecution(tx,ctx,a,service,pendingId,explicitSelection){
+ const all=await pendingClinicalCharges(tx,ctx,a,[service.id]);
+ const eligible=all.filter(i=>!a.comandaId||i.comandaId===a.comandaId);
+ if(!eligible.length&&all.length)throw Error("APLICACAO_PENDENCIA_OUTRA_COMANDA");
+ let selected=pendingId?eligible.find(i=>i.id===pendingId):null;
+ if(pendingId&&!selected)throw Error("APLICACAO_PENDENCIA_INVALIDA");
+ if(!selected&&eligible.length){
+  // Preserve old clients when exactly one line is already on this visit's command.
+  if(!explicitSelection&&eligible.length===1&&eligible[0].comandaId===a.comandaId)selected=eligible[0];
+  else throw Error("APLICACAO_PENDENCIA_ESCOLHER");
+ }
+ if(!selected)return {comanda:await garantirComanda(tx,a,ctx),pending:null};
+ const comanda=await validarComandaServico(tx,{comandaId:selected.comandaId,organizacaoId:ctx.organizacaoId,clienteId:a.clienteId,empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,exigirPdv:false});
+ // Validate again under the command lock. Another visit may have consumed it.
+ const pending=await tx.comandaItem.findFirst({where:{id:selected.id,comandaId:comanda.id,empresaId:ctx.empresaId,petId:a.petId,itemCatalogoId:service.id,status:"ATIVO",origemTipo:clinicalPendingOrigin,quantidade:1}});
+ if(!pending||await tx.execucaoServico.findUnique({where:{comandaItemId:pending.id},select:{id:true}}))throw Error("APLICACAO_PENDENCIA_INVALIDA");
+ if(a.comandaId&&a.comandaId!==comanda.id)throw Error("APLICACAO_PENDENCIA_INVALIDA");
+ if(!a.comandaId){
+  await tx.atendimentoClinico.update({where:{id:a.id},data:{comandaId:comanda.id}});
+  a.comandaId=comanda.id;
+ }
+ return {comanda,pending};
+}
 export async function contextoAplicacoes(ctx,kind) {
  const a=await validarAtendimento(prisma,{...ctx,id:ctx.atendimentoId});
  const[items,links,plans]=await Promise.all([
-  prisma.itemCatalogo.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},ativo:true,tipo:"PRODUTO",categoria:{organizacaoId:ctx.organizacaoId,ativo:true,tipo:"PRODUTO"}},select:{id:true,nome:true,codigoInterno:true,categoria:{select:{id:true,nome:true,tipo:true,ativo:true}},produto:{select:{unidade:true,marca:true,somenteInsumo:true,insumosServico:{where:{aplicacaoClinica:true,servico:{item:{empresaId:ctx.empresaId,ativo:true}}},select:{quantidade:true,servico:{select:{item:{select:{id:true,nome:true,precoVenda:true}}}}}},controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{select:{quantidade:true}},lotes:{select:{id:true,numeroLote:true,dataValidade:true,quantidadeAtual:true},orderBy:[{dataValidade:"asc"},{createdAt:"asc"}]}}}},orderBy:{nome:"asc"}}),
+  prisma.itemCatalogo.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},ativo:true,tipo:"PRODUTO",categoria:{organizacaoId:ctx.organizacaoId,ativo:true,tipo:"PRODUTO"}},select:{id:true,nome:true,codigoInterno:true,precoVenda:true,categoria:{select:{id:true,nome:true,tipo:true,ativo:true}},produto:{select:{unidade:true,marca:true,somenteInsumo:true,insumosServico:{where:{aplicacaoClinica:true,servico:{item:{empresaId:ctx.empresaId,ativo:true,tipo:"SERVICO"}}},select:{quantidade:true,servico:{select:{item:{select:{id:true,nome:true,precoVenda:true}}}}}},controlaEstoque:true,controlaLote:true,controlaValidade:true,estoque:{select:{quantidade:true}},lotes:{select:{id:true,numeroLote:true,dataValidade:true,quantidadeAtual:true},orderBy:[{dataValidade:"asc"},{createdAt:"asc"}]}}}},orderBy:{nome:"asc"}}),
   prisma.usuarioEmpresa.findMany({where:responsibleWhere(ctx),select:{usuario:{select:{id:true,nome:true}}},orderBy:{usuario:{nome:"asc"}}}),
   prisma.agendamentoAplicacaoClinica.findMany({where:{tipo:kind,atendimento:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},petId:a.petId}},select:{id:true,tipo:true,nomeProduto:true,responsavelNome:true,confirmadaEm:true,atendimento:{select:{id:true,status:true,agendadoPara:true}}},orderBy:{createdAt:"desc"},take:50})
  ]);
- return {produtos:items.filter(i=>i.produto&&matchesApplicationCategory(i.categoria,kind)),responsaveis:links.map(l=>l.usuario),agendamentos:plans,hoje:brazilDay()};
+ const candidates=items.filter(i=>i.produto&&matchesApplicationCategory(i.categoria,kind));
+ const produtos=candidates.filter(i=>!i.produto.somenteInsumo).map(i=>({...i,tipo:"PRODUTO",produtoId:i.id,nomeProduto:i.nome,produto:{...i.produto,insumosServico:[]}}));
+ const servicos=candidates.flatMap(i=>i.produto.controlaEstoque?i.produto.insumosServico.map(link=>({...link.servico.item,tipo:"SERVICO",produtoId:i.id,nomeProduto:i.nome,quantidadeEstoque:link.quantidade,produto:i.produto})):[]).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+ const pending=await pendingClinicalCharges(prisma,ctx,a,servicos.map(x=>x.id));
+ const pendenciasPDV=pending.filter(i=>!a.comandaId||i.comandaId===a.comandaId);
+ const pendenciasOutrasComandas=[...new Set(pending.filter(i=>a.comandaId&&i.comandaId!==a.comandaId).map(i=>i.itemCatalogoId))];
+ return {produtos,servicos,pendenciasPDV,pendenciasOutrasComandas,responsaveis:links.map(l=>l.usuario),agendamentos:plans,hoje:brazilDay()};
 }
 export async function agendarAplicacao(ctx,dados) {
  return prisma.$transaction(async tx=>{
@@ -625,12 +631,12 @@ export async function agendarAplicacao(ctx,dados) {
   exigirAtendimentoNaoCancelado(a);
   const start=new Date(dados.agendadoPara);
   if(!Number.isFinite(+start)||start<=new Date())throw Error("DATA_APLICACAO_INVALIDA");
-  const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,dados.tipo);
+  const {selection:item}=await applicationSelection(tx,ctx,dados.itemCatalogoId,dados.tipo,dados.tipoSelecao);
   const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
   const end=fimHorarioClinico(start,30);
   await reservarHorarioClinico(tx,{empresaId:ctx.empresaId,organizacaoId:ctx.organizacaoId,veterinarioId:responsible.id,inicio:start,fim:end});
   const appointment=await tx.atendimentoClinico.create({data:{empresaId:a.empresaId,clienteId:a.clienteId,petId:a.petId,veterinarioId:responsible.id,agendadoPara:start,agendamentoFim:end,queixaPrincipal:"Aplicação programada: "+item.nome}});
-  return tx.agendamentoAplicacaoClinica.create({data:{chave:dados.chaveAplicacao,hash,origemId:a.id,atendimentoId:appointment.id,itemCatalogoId:item.id,tipo:dados.tipo,nomeProduto:item.nome,responsavelId:responsible.id,responsavelNome:responsible.nome,observacoes:dados.observacoes||null},include:{atendimento:{select:{id:true,agendadoPara:true,status:true}}}});
+  return tx.agendamentoAplicacaoClinica.create({data:{chave:dados.chaveAplicacao,hash,origemId:a.id,atendimentoId:appointment.id,itemCatalogoId:dados.itemCatalogoId,tipo:dados.tipo,nomeProduto:item.nome,responsavelId:responsible.id,responsavelNome:responsible.nome,observacoes:dados.observacoes||null},include:{atendimento:{select:{id:true,agendadoPara:true,status:true}}}});
  },{maxWait:10000,timeout:30000});
 }
 async function registrarAplicacao(ctx,dados,kind) {
@@ -647,11 +653,10 @@ async function registrarAplicacao(ctx,dados,kind) {
   const plan=await tx.agendamentoAplicacaoClinica.findUnique({where:{atendimentoId:a.id}});
   if(dados.confirmarAgendamento&&(!plan||plan.confirmadaEm||plan.tipo!==kind||plan.itemCatalogoId!==dados.itemCatalogoId||a.status!=="EM_ATENDIMENTO"))throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
   if(plan&&!plan.confirmadaEm&&plan.tipo===kind&&plan.itemCatalogoId===dados.itemCatalogoId&&!dados.confirmarAgendamento)throw Error("AGENDAMENTO_APLICACAO_INVALIDO");
-  const item=await applicationProduct(tx,ctx,dados.itemCatalogoId,kind),produto=item.produto;
- const linked=await tx.servicoInsumo.findFirst({where:{produtoId:produto.id,aplicacaoClinica:true},include:{servico:{include:{item:true}}}});
- if(produto.somenteInsumo&&!linked)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
- if(linked&&(!linked.servico.item.ativo||linked.servico.item.empresaId!==ctx.empresaId))throw Error("INSUMO_APLICACAO_SEM_SERVICO");
- if(linked&&!dados.consumirEstoque)throw Error("INSUMO_APLICACAO_CONSUMO_OBRIGATORIO");
+  const {item,linked}=await applicationSelection(tx,ctx,dados.itemCatalogoId,kind,dados.tipoSelecao),produto=item.produto;
+  if(!linked&&dados.consumirEstoque)throw Error("APLICACAO_PRODUTO_BAIXA_PDV");
+  if(dados.comandaItemPendenteId&&!linked)throw Error("APLICACAO_PENDENCIA_INVALIDA");
+  if(linked&&!dados.consumirEstoque)throw Error("INSUMO_APLICACAO_CONSUMO_OBRIGATORIO");
   const responsible=await applicationResponsible(tx,ctx,dados.responsavelId);
   const {at,validity,next}=validateAppliedDates(dados);
   const qtd=validarQuantidadeClinica(item,dados.quantidadeEstoque);
@@ -674,14 +679,17 @@ async function registrarAplicacao(ctx,dados,kind) {
   }});
   if(linked){
    const service=linked.servico.item;
-   const comanda=await garantirComanda(tx,a,ctx);
-   const charge=await tx.comandaItem.create({data:{comandaId:comanda.id,empresaId:ctx.empresaId,itemCatalogoId:service.id,petId:a.petId,descricao:service.nome,quantidade:1,valorUnitario:service.precoVenda,desconto:0,valorTotal:service.precoVenda,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id}});
+   const {comanda,pending}=await clinicalChargeForExecution(tx,ctx,a,service,dados.comandaItemPendenteId,Boolean(dados.tipoSelecao));
+   const origemTipo=kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO";
+   const charge=pending
+    ? await tx.comandaItem.update({where:{id:pending.id},data:{origemTipo,origemId:row.id}})
+    : await tx.comandaItem.create({data:{comandaId:comanda.id,empresaId:ctx.empresaId,itemCatalogoId:service.id,petId:a.petId,descricao:service.nome,quantidade:1,valorUnitario:service.precoVenda,desconto:0,valorTotal:service.precoVenda,origemTipo,origemId:row.id}});
    const execution=await executarServicoComInsumos(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,itemCatalogoId:service.id,quantidade:1,origemTipo:charge.origemTipo,origemId:row.id,comandaItemId:charge.id,valorPrevisto:Number(charge.valorTotal),aplicacao:{produtoId:produto.id,loteId:chosen?.id,quantidade:qtd}});
    if(!execution)throw Error("INSUMO_APLICACAO_SEM_SERVICO");
    const log={...row.registroAplicacao,comandaItemId:charge.id,execucaoServicoId:execution.id,servico:{id:service.id,nome:service.nome,valor:Number(charge.valorTotal)}};
    row.registroAplicacao=log;
    await model.update({where:{id:row.id},data:{registroAplicacao:log}});
-  }else if(dados.consumirEstoque)await consumirEstoqueClinico(tx,{empresaId:ctx.empresaId,usuarioId:ctx.usuarioId,item,loteProdutoId:chosen?.id,quantidade:qtd,origemTipo:kind==="VACINA"?"VACINA_APLICACAO":"VERMIFUGACAO_APLICACAO",origemId:row.id});
+  }
   if(dados.confirmarAgendamento)await tx.agendamentoAplicacaoClinica.update({where:{id:plan.id},data:{confirmadaEm:new Date(),aplicacaoId:row.id}});
   return row;
  },{maxWait:10000,timeout:30000});

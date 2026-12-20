@@ -54,6 +54,8 @@ import PdvOrdersHome from "../components/PdvOrdersHome.jsx";
 import PdvQuickRegistration from "../components/PdvQuickRegistration.jsx";
 import {sanitizePdvQuantity,stepPdvQuantity,serviceNeedsTutorAndPet} from "../lib/pdvQuantity.js";
 
+const isClinicalApplicationItem=item=>Boolean(item?.servico?.insumos?.some(i=>i.aplicacaoClinica));
+
 function CommandItemIcon({item,company,size=18}){
  const kind=pdvItemIconKind(item,company);
  const Icon=kind==="GROOMING"?Scissors:kind==="CLINICAL"?Stethoscope:kind==="PRODUCT"?Package:ClipboardList;
@@ -795,6 +797,7 @@ export default function PdvPage() {
   });
 
   function addToCart(item) {
+    if(isClinicalApplicationItem(item))return setSaleError("Lance a aplicação em uma comanda e confirme no Consultório.");
     setCart((current) => {
       const index = current.findIndex((line) => line.item.id === item.id && !line.petId);
       if (index >= 0 && item.tipo === "PRODUTO") {
@@ -957,8 +960,8 @@ export default function PdvPage() {
           catalogContent={<>
             {catalog.map(item=><PdvProductCard key={item.id}
               item={{...item,valorFormatado:formatCurrency(item.precoVenda)}}
-              onAdd={addToCart}
-              extra={item.tipo==="PRODUTO"&&item.produto?.controlaEstoque?`Estoque: ${money(item.produto?.estoque?.quantidade)}`:null}/>)}
+              onAdd={addToCart} disabled={isClinicalApplicationItem(item)}
+              extra={isClinicalApplicationItem(item)?"Lançar pela comanda · confirmação no Consultório":item.tipo==="PRODUTO"&&item.produto?.controlaEstoque?`Estoque: ${money(item.produto?.estoque?.quantidade)}`:null}/>)}
             {itemsQuery.isLoading&&<div className="mini-empty pdv-grid-empty">Buscando produtos...</div>}
             {!itemsQuery.isLoading&&!catalog.length&&<div className="mini-empty pdv-grid-empty">Nenhum item encontrado. Experimente outro termo de busca.</div>}
           </>}
@@ -1101,7 +1104,7 @@ export default function PdvPage() {
              <div className="pdv-command-picker-control">
              <StyledSelect className="form-control" aria-label="Produto ou serviço para lançar na comanda" value={commandItemId}
               onChange={event=>{setCommandItemId(event.target.value);setCommandQuantity(1);}}>
-              <option value="">{intelligentPreference?"Adicionar produto ou serviço de qualquer CNPJ autorizado...":"Adicionar produto/serviço deste CNPJ..."}</option>{commandCatalog.map(item=><option value={item.id} key={item.id}>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia||"Empresa"} · {item.nome} · {formatCurrency(item.precoVenda)}</option>)}
+              <option value="">{intelligentPreference?"Adicionar produto ou serviço de qualquer CNPJ autorizado...":"Adicionar produto/serviço deste CNPJ..."}</option>{commandCatalog.map(item=><option value={item.id} key={item.id}>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia||"Empresa"} · {item.nome}{isClinicalApplicationItem(item)?" · Aplicação clínica":""} · {formatCurrency(item.precoVenda)}</option>)}
              </StyledSelect>
              <button className="ghost-button pdv-command-search-button" type="button" aria-label="Pesquisar produtos e serviços" title="Pesquisar produtos e serviços"
               onClick={()=>{setCommandCatalogSearch("");setCatalogPickerOpen(true);}}><Search size={20}/></button>
@@ -1112,13 +1115,14 @@ export default function PdvPage() {
              <label className="pdv-command-quantity">Qtd.
               <input className="form-control" aria-label="Quantidade a lançar na comanda" type="number"
                min={selectedCommandItem?.tipo==="SERVICO"?"1":"0.001"} step={selectedCommandItem?.tipo==="SERVICO"?"1":"0.001"}
-               value={commandQuantity} onChange={event=>setCommandQuantity(sanitizePdvQuantity(selectedCommandItem,event.target.value,commandQuantity))}/>
+               readOnly={isClinicalApplicationItem(selectedCommandItem)} value={commandQuantity} onChange={event=>setCommandQuantity(sanitizePdvQuantity(selectedCommandItem,event.target.value,commandQuantity))}/>
              </label>
              <button className="primary-button" type="button" onClick={()=>{setCommandCloseError("");addCommandItemMutation.mutate();}}
               disabled={!commandItemId||addCommandItemMutation.isPending||
                (serviceNeedsTutorAndPet(selectedCommandItem)&&(!commandClient?.id||!commandPetId))}>
-              <Plus size={15}/> Adicionar</button>
+              <Plus size={15}/> {isClinicalApplicationItem(selectedCommandItem)?"Adicionar pendente":"Adicionar"}</button>
             </div>
+            {isClinicalApplicationItem(selectedCommandItem)&&<InlineNotice tone="info">A aplicação aguarda o registro do veterinário no Consultório. O recebimento ficará bloqueado até a confirmação.</InlineNotice>}
             {serviceNeedsTutorAndPet(selectedCommandItem)&&!commandClient?.id&&<small>Para adicionar este serviço, vincule o tutor na identificação da comanda.</small>}
            </div>
            <InlineNotice tone="error">{centralCatalogQuery.isError&&intelligentPreference?"Não foi possível consultar o catálogo conjunto.":commandCloseError}</InlineNotice>
@@ -1128,7 +1132,7 @@ export default function PdvPage() {
              <CommandItemIcon item={item} size={17}/>
              <div className="pdv-command-line__name">
               <strong>{item.descricao}</strong><small>{item.empresa?.nomeFantasia||"Empresa"}{item.pet?.nome?` · ${item.pet.nome}`:""} · {item.status==="ATIVO"?"Pendente":item.status==="FATURADO"?"Faturado":item.status}</small>
-              {item.insumos?.executado?<small style={{color:"#087f5b"}}><ShieldCheck size={13}/> Execução registrada · insumos baixados</small>:item.insumos?.configurados&&(item.insumos.origemOperacional?<small>Baixa pelo módulo de origem</small>:item.status==="ATIVO"&&!item.insumos.aplicacaoClinica&&(item.empresaId===selectedCompany?.id||(intelligentPreference&&centralAllowedCompanies.has(item.empresaId)))&&<button className="secondary-button" type="button" onClick={()=>startExecution(commandDetailId,item)}><ListChecks size={15}/> Confirmar execução</button>)}
+              {item.insumos?.executado?<small style={{color:"#087f5b"}}><ShieldCheck size={13}/> Execução registrada · insumos baixados</small>:item.insumos?.configurados&&(item.insumos.aplicacaoClinica&&!item.insumos.origemOperacional?<small style={{color:"#9a6100"}}>Aguardando aplicação no Consultório</small>:item.insumos.origemOperacional?<small>Baixa pelo módulo de origem</small>:item.status==="ATIVO"&&!item.insumos.aplicacaoClinica&&(item.empresaId===selectedCompany?.id||(intelligentPreference&&centralAllowedCompanies.has(item.empresaId)))&&<button className="secondary-button" type="button" onClick={()=>startExecution(commandDetailId,item)}><ListChecks size={15}/> Confirmar execução</button>)}
 
              </div>
              <div className="pdv-command-line__value"><strong>{formatCurrency(item.valorTotal)}</strong><small>{money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small></div>
@@ -1247,7 +1251,7 @@ export default function PdvPage() {
        {resumeOrderQuery.isFetching?<div className="loading-state">Consultando comanda e reserva...</div>:resumeOrderQuery.isError?<InlineNotice tone="error">{getApiErrorMessage(resumeOrderQuery.error)}</InlineNotice>:resumed&&<div className="pdv-review-polish">
         <section className="pdv-review-hero"><div className="pdv-review-hero__title"><span className="pdv-review-icon"><WalletCards size={25}/></span><div><small>PAGAMENTO PENDENTE</small><h3>Comanda #{resumed.saved.numero}</h3></div></div><div className="pdv-review-metrics"><div><UserRound size={18}/><span>Tutor<strong>{resumed.saved.cliente?.nome||"Consumidor não identificado"}</strong></span></div><div><Boxes size={18}/><span>Itens<strong>{resumed.saved.itens.length}</strong></span></div></div></section>
         <div className="pdv-review-section-heading"><ListChecks size={18}/><h3>Itens registrados</h3><small>Somente leitura</small></div>
-        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small>{item.insumos?.executado?<small>Execução registrada</small>:item.insumos?.configurados&&!item.insumos.origemOperacional&&!item.insumos.aplicacaoClinica&&<button type="button" className="secondary-button" onClick={()=>startExecution(resumed.saved.id,item)}><ListChecks size={15}/> Confirmar execução</button>}</div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
+        <div className="pdv-review-items">{resumed.saved.itens.map(item=><div key={item.id} className="pdv-modal-review-row"><CommandItemIcon item={{...item,empresa:{nomeFantasia:item.empresaNome}}}/><div><strong>{item.descricao}</strong><small>{item.empresaNome} · {money(item.quantidade)} × {formatCurrency(item.valorUnitario)}</small>{item.insumos?.executado?<small>Execução registrada</small>:item.insumos?.aplicacaoClinica&&!item.insumos.origemOperacional?<small>Aguardando aplicação no Consultório</small>:item.insumos?.configurados&&!item.insumos.origemOperacional&&!item.insumos.aplicacaoClinica&&<button type="button" className="secondary-button" onClick={()=>startExecution(resumed.saved.id,item)}><ListChecks size={15}/> Confirmar execução</button>}</div><b>{formatCurrency(item.valorTotal)}</b></div>)}</div>
         <div className="pdv-modal-total"><span>Total da comanda</span><strong>{formatCurrency(round(resumed.saved.itens.reduce((sum,i)=>sum+money(i.valorTotal),0)))}</strong></div>
         {resumeBlocked?<InlineNotice tone="error">Esta comanda requer revisão técnica da reserva. Não repita o recebimento nem crie outra venda.</InlineNotice>:<p className="pdv-review-note"><ShieldCheck size={17}/>{resumed.preparation?"Pagamentos já preparados. Valores e caixas serão preservados.":"Nenhum recebimento será registrado sem sua confirmação."}</p>}
         {!intelligentCheckoutEnabled&&<InlineNotice tone="error">Fechamento conjunto indisponível para o CNPJ atual.</InlineNotice>}
@@ -1279,7 +1283,7 @@ export default function PdvPage() {
           (commandPickerQuery.data||[]).map(item=><button key={item.id} type="button" className="pdv-command-search-result"
            onClick={()=>{setPickedCatalogItem(item);setCommandItemId(item.id);setCommandQuantity(1);setCatalogPickerOpen(false);setCommandCatalogSearch("");}}>
            <CommandItemIcon item={item} company={selectedCompany} size={18}/>
-           <span><strong>{item.nome}</strong><small>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia} · {item.tipo==="SERVICO"?"Serviço":"Produto"}</small></span>
+           <span><strong>{item.nome}</strong><small>{item.empresa?.nomeFantasia||selectedCompany?.nomeFantasia} · {isClinicalApplicationItem(item)?"Aplicação clínica":item.tipo==="SERVICO"?"Serviço":"Produto"}</small></span>
            <strong>{formatCurrency(item.precoVenda)}</strong><Plus size={16}/>
           </button>)}
         </div>

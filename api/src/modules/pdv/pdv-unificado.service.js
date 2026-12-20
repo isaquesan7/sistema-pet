@@ -19,7 +19,7 @@ async function empresasAutorizadas({organizacaoId,usuarioId},db=prisma){
 }
 export async function buscarCatalogo({organizacaoId,usuarioId,empresaId,busca=""}){
  const companies=await empresasAutorizadas({organizacaoId,usuarioId,empresaId});
- const items=await prisma.itemCatalogo.findMany({where:{empresaId:{in:companies.map(c=>c.id)},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog,...(busca?{OR:[{nome:{contains:busca,mode:"insensitive"}},{codigoInterno:{contains:busca,mode:"insensitive"}},{codigoBarras:{contains:busca,mode:"insensitive"}}]}:{})},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,codigoInterno:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true,_count:{select:{insumos:true}}}}},take:100,orderBy:[{nome:"asc"}]});
+ const items=await prisma.itemCatalogo.findMany({where:{empresaId:{in:companies.map(c=>c.id)},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog,...(busca?{OR:[{nome:{contains:busca,mode:"insensitive"}},{codigoInterno:{contains:busca,mode:"insensitive"}},{codigoBarras:{contains:busca,mode:"insensitive"}}]}:{})},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,codigoInterno:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true,_count:{select:{insumos:true}},insumos:{where:{aplicacaoClinica:true},select:{aplicacaoClinica:true}}}}},take:100,orderBy:[{nome:"asc"}]});
  const byCompany=new Map(companies.map(c=>[c.id,c]));
  return items.map(({produto,...x})=>({...x,unidade:produto?.unidade||null,precoVenda:Number(x.precoVenda),empresa:byCompany.get(x.empresaId)}));
 }
@@ -30,7 +30,7 @@ export async function simularComanda({organizacaoId,usuarioId,empresaId,clienteI
  const allowed=new Map(companies.map(c=>[c.id,c]));
  if(itens.some(x=>!allowed.has(x.empresaId)))throw Error("EMPRESA_SEM_ACESSO");
  const ids=[...new Set(itens.map(x=>x.itemCatalogoId))];
- const found=await db.itemCatalogo.findMany({where:{id:{in:ids},empresaId:{in:[...allowed.keys()]},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true}}}});
+ const found=await db.itemCatalogo.findMany({where:{id:{in:ids},empresaId:{in:[...allowed.keys()]},ativo:true,empresa:{organizacaoId,ativo:true},...saleableCatalog},select:{id:true,empresaId:true,nome:true,tipo:true,precoVenda:true,produto:{select:{unidade:true}},servico:{select:{exigePet:true,insumos:{where:{aplicacaoClinica:true},select:{aplicacaoClinica:true}}}}}});
  const map=new Map(found.map(i=>[i.id,i]));
  const petIds=[...new Set(itens.map(i=>i.petId).filter(Boolean))];
  const pets=petIds.length?await db.pet.findMany({where:{id:{in:petIds},clienteId,ativo:true,cliente:{organizacaoId}},select:{id:true}}):[];
@@ -38,6 +38,7 @@ export async function simularComanda({organizacaoId,usuarioId,empresaId,clienteI
  const rows=itens.map(input=>{
   const item=map.get(input.itemCatalogoId);
   if(!item||item.empresaId!==input.empresaId)throw Error("ITEM_INVALIDO");
+  if(item.servico?.insumos?.length)throw Error("APLICACAO_SERVICO_EXIGE_COMANDA");
   if(item.tipo==="SERVICO"&&!clienteId)throw Error("CLIENTE_OBRIGATORIO_SERVICO");
   if(item.tipo==="SERVICO"&&!input.petId)throw Error("PET_OBRIGATORIO");
   if(!clienteId&&input.petId)throw Error("PET_INVALIDO");

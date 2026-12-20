@@ -59,9 +59,12 @@ export const prescricaoSchema = z.object({
 
 const applicationDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable();
 const applicationText = z.string().trim().max(500).optional().nullable();
+const applicationSelection=z.enum(["PRODUTO","SERVICO"]).optional();
 const clinicalApplicationSchema = z.object({
   chaveAplicacao: z.string().uuid(),
   itemCatalogoId: z.string().min(1),
+  tipoSelecao:applicationSelection,
+  comandaItemPendenteId:z.string().min(1).optional().nullable(),
   responsavelId: z.string().min(1),
   loteProdutoId: z.string().min(1).optional().nullable(),
   numeroLote: applicationText,
@@ -80,6 +83,7 @@ export const agendarAplicacaoSchema = z.object({
   chaveAplicacao:z.string().uuid(),
   tipo:z.enum(["VACINA","VERMIFUGO"]),
   itemCatalogoId:z.string().min(1),
+  tipoSelecao:applicationSelection,
   responsavelId:z.string().min(1),
   agendadoPara:z.string().datetime(),
   observacoes:z.string().trim().max(10000).optional().nullable(),

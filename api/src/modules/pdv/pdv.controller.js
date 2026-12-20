@@ -33,7 +33,9 @@ function parse(schema, body, res) {
 function mapError(error, res, next) {
   const messages = {
     PRODUTO_SOMENTE_INSUMO:[409,"Este produto é de uso interno e não pode ser vendido separadamente."],
-    APLICACAO_SERVICO_EXIGE_CONSULTORIO:[409,"Registre esta aplicação pelo consultório."],
+    APLICACAO_SERVICO_EXIGE_CONSULTORIO:[409,"Registre a aplicação no Consultório, vinculada à comanda, antes de receber."],
+    APLICACAO_QUANTIDADE_UNITARIA:[400,"Lance uma aplicação por vez para o pet."],
+    APLICACAO_PENDENTE_JA_LANCADA:[409,"Já existe uma aplicação pendente deste serviço para este pet nesta comanda."],
     EXECUCAO_SERVICO_OBRIGATORIA:[409,"Confirme a execução do serviço antes de finalizar a venda avulsa."],
     EXECUCAO_SERVICO_ORIGEM_OPERACIONAL:[409,"Confirme a execução no módulo de origem do serviço."],
     EXECUCAO_SERVICO_JA_REGISTRADA:[409,"Serviço executado. O consumo permanece registrado; utilize o fluxo de cancelamento/estorno."],

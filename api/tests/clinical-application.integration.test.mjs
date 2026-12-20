@@ -5,6 +5,7 @@ const url=new URL(process.env.DATABASE_URL||"postgresql://invalid/invalid");
 assert.equal(process.env.NODE_ENV,"test");
 assert.ok(["localhost","127.0.0.1"].includes(url.hostname)&&url.pathname==="/pointvet_unified_ci","Disposable CI database required");
 const {default:prisma}=await import("../src/config/prisma.js");
+const catalog=await import("../src/modules/catalogo/catalogo.service.js");
 const clinic=await import("../src/modules/consultorio/consultorio.service.js");
 const {vacinaSchema,vermifugacaoSchema,agendarAplicacaoSchema}=await import("../src/modules/consultorio/consultorio.schema.js");
 const {petHealth}=await import("../src/modules/portal-cliente/portal-cliente.service.js");
@@ -26,12 +27,15 @@ test("clinical applications: category, responsible, lot, idempotency, isolated s
   for(const nome of ["Vacinas","Vermífugos","Medicamentos"])cats[nome]=await prisma.categoriaItem.create({data:{organizacaoId:org,tipo:"PRODUTO",nome}});
   const make=async(nome,cat,empresa=empresaId,tracked=true)=>prisma.itemCatalogo.create({data:{empresaId:empresa,categoriaId:cats[cat].id,tipo:"PRODUTO",nome,precoVenda:20,produto:{create:{controlaEstoque:true,controlaLote:tracked,controlaValidade:tracked,estoque:{create:{quantidade:5}}}}},include:{produto:true}});
   const vaccine=await make("Produto V","Vacinas"),worm=await make("Produto W","Vermífugos",empresaId,false),wrong=await make("Incompatível","Medicamentos"),cross=await make("Outro CNPJ","Vacinas",other);
+  await catalog.atualizarItem({...ctx,id:vaccine.id,dados:{produto:{somenteInsumo:true}}});
+  const service=await catalog.criarItem({...ctx,dados:{nome:"Aplicação V CI",tipo:"SERVICO",precoVenda:20,servico:{insumos:[{produtoId:vaccine.produto.id,quantidade:1,aplicacaoClinica:true}]}}});
   const expiration=new Date(Date.now()+365*86400000),expired=new Date(Date.now()-365*86400000);
   const lot=await prisma.loteProduto.create({data:{produtoId:vaccine.produto.id,numeroLote:"CI-OK",dataValidade:expiration,quantidadeAtual:4}});
   const oldLot=await prisma.loteProduto.create({data:{produtoId:vaccine.produto.id,numeroLote:"CI-OLD",dataValidade:expired,quantidadeAtual:1}});
   const a=await clinic.criarAtendimento({...ctx,dados:{clienteId,petId}}),c={...ctx,atendimentoId:a.id};
   const options=await clinic.contextoAplicacoes(c,"VACINA");
-  assert.deepEqual(options.produtos.map(p=>p.id),[vaccine.id]);
+  assert.deepEqual(options.produtos,[]);
+  assert.deepEqual(options.servicos.map(p=>p.id),[service.id]);
   assert.deepEqual(options.responsaveis.map(p=>p.id),[usuarioId]);
   const base={chaveAplicacao:randomUUID(),itemCatalogoId:vaccine.id,responsavelId:usuarioId,loteProdutoId:lot.id,consumirEstoque:true,quantidadeEstoque:1};
   const rx=vacinaSchema.parse(base);
@@ -40,7 +44,7 @@ test("clinical applications: category, responsible, lot, idempotency, isolated s
   await assert.rejects(clinic.aplicarVacina({...c,dados:{...rx,responsavelId:"outsider"}}),/RESPONSAVEL_APLICACAO_INVALIDO/);
   await assert.rejects(clinic.aplicarVacina({...c,dados:{...rx,loteProdutoId:oldLot.id}}),/LOTE_VENCIDO/);
   await assert.rejects(clinic.aplicarVacina({...c,dados:{...rx,loteProdutoId:null}}),/LOTE_APLICACAO_OBRIGATORIO/);
-  await assert.rejects(clinic.aplicarVacina({...c,dados:{...rx,quantidadeEstoque:6}}),/ESTOQUE_INSUFICIENTE/);
+  await assert.rejects(clinic.aplicarVacina({...c,dados:{...rx,quantidadeEstoque:6}}),/INSUMO_APLICACAO_QUANTIDADE/);
   const applied=await Promise.all([clinic.aplicarVacina({...c,dados:rx}),clinic.aplicarVacina({...c,dados:rx})]);
   assert.equal(applied[0].id,applied[1].id);assert.equal(applied[0].nomeVacina,"Produto V");assert.equal(applied[0].numeroLote,"CI-OK");assert.equal(applied[0].registroAplicacao.responsavelNome,"Responsável CI");
   assert.equal(Number((await prisma.estoqueSaldo.findUnique({where:{produtoId:vaccine.produto.id}})).quantidade),4);
@@ -69,6 +73,6 @@ test("clinical applications: category, responsible, lot, idempotency, isolated s
   await assert.rejects(clinic.aplicarVacina({...ctx,atendimentoId:cancelPlan.atendimento.id,dados:{...confirm,chaveAplicacao:randomUUID()}}),/ATENDIMENTO_ENCERRADO/);
   assert.equal(await prisma.vacinaAplicacao.count({where:{petId}}),2);
   assert.equal(await prisma.movimentacaoEstoque.count({where:{produtoId:vaccine.produto.id}}),2);
-  assert.equal(await prisma.comanda.count({where:{clienteId}}),0);
+  assert.equal(await prisma.comanda.count({where:{clienteId}}),2);
  }finally{await prisma.$disconnect();}
 });

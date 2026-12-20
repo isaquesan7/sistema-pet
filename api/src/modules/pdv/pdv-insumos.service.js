@@ -1,9 +1,7 @@
 export const saleableCatalog = {
- AND:[
-  {OR:[{produto:{is:null}},{produto:{is:{somenteInsumo:false}}}]},
-  {OR:[{servico:{is:null}},{servico:{is:{insumos:{none:{aplicacaoClinica:true}}}}}]}
- ]
+ AND:[{OR:[{produto:{is:null}},{produto:{is:{somenteInsumo:false}}}]}]
 };
+export const clinicalPendingOrigin="PDV_APLICACAO_PENDENTE";
 export const operationalOrigin = type=>["BANHO_TOSA_OS","PROCEDIMENTO_CLINICO","VACINA_APLICACAO","VERMIFUGACAO_APLICACAO"].includes(type);
 const clinicalApplicationOrigin=type=>["VACINA_APLICACAO","VERMIFUGACAO_APLICACAO"].includes(type);
 
@@ -17,7 +15,7 @@ export async function supplyCommandStates(db,lines){
  return lines.map(line=>{
   const recipe=recipes.filter(r=>r.servico.itemId===line.itemCatalogoId);
   const execution=executions.find(e=>e.comandaItemId===line.id&&e.empresaId===line.empresaId&&e.itemCatalogoId===line.itemCatalogoId&&Number(e.quantidade)===Number(line.quantidade));
-  return {...line,insumos:{configurados:recipe.length>0,executado:Boolean(execution),origemOperacional:operationalOrigin(line.origemTipo),aplicacaoClinica:recipe.some(r=>r.aplicacaoClinica),somenteInsumo:products.some(p=>p.itemId===line.itemCatalogoId)}};
+  return {...line,insumos:{configurados:recipe.length>0||line.origemTipo===clinicalPendingOrigin,executado:Boolean(execution),origemOperacional:operationalOrigin(line.origemTipo),aplicacaoClinica:recipe.some(r=>r.aplicacaoClinica)||line.origemTipo===clinicalPendingOrigin,somenteInsumo:products.some(p=>p.itemId===line.itemCatalogoId)}};
  });
 }
 export async function requireCommandSupplyReadiness(db,lines){
