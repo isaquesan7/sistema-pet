@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { comMatriculaFuncionario } from "./funcionarios-matricula.js";
 
 const TIMEZONE_PADRAO = "America/Sao_Paulo";
 const formattersTimezone = new Map();
@@ -403,7 +404,7 @@ export async function criarFuncionario(organizacaoId, dados) {
     if (existente) throw new Error("CPF_JA_CADASTRADO");
   }
 
-  return prisma.$transaction(async (tx) => {
+  return comMatriculaFuncionario(dados.matricula, null, (matricula) => prisma.$transaction(async (tx) => {
     const funcionario = await tx.funcionario.create({
       data: {
         organizacaoId,
@@ -413,7 +414,7 @@ export async function criarFuncionario(organizacaoId, dados) {
         cpf,
         email: dados.email || null,
         telefone: somenteNumeros(dados.telefone),
-        matricula: dados.matricula || null,
+        matricula,
         dataAdmissao: data(dados.dataAdmissao),
         dataDemissao: data(dados.dataDemissao),
         salarioBase: dados.salarioBase ?? null,
@@ -436,7 +437,7 @@ export async function criarFuncionario(organizacaoId, dados) {
       where: { id: funcionario.id },
       include: { funcao: true, empresas: { include: { empresa: true } } },
     });
-  });
+  }));
 }
 
 export async function atualizarFuncionario(organizacaoId, id, dados) {
@@ -451,7 +452,11 @@ export async function atualizarFuncionario(organizacaoId, id, dados) {
     if (duplicado) throw new Error("CPF_JA_CADASTRADO");
   }
 
-  return prisma.$transaction(async (tx) => {
+  return comMatriculaFuncionario(dados.matricula, atual.matricula, (matricula) => prisma.$transaction(async (tx) => {
+    // Never replace a concurrently assigned matricula when filling a legacy blank.
+    if (matricula && !dados.matricula?.trim()) {
+      await tx.funcionario.updateMany({ where: { id, organizacaoId, OR: [{ matricula: null }, { matricula: "" }] }, data: { matricula } });
+    }
     await tx.funcionario.update({
       where: { id },
       data: {
@@ -461,7 +466,7 @@ export async function atualizarFuncionario(organizacaoId, id, dados) {
         ...(cpf !== undefined ? { cpf } : {}),
         ...(Object.prototype.hasOwnProperty.call(dados, "email") ? { email: dados.email || null } : {}),
         ...(Object.prototype.hasOwnProperty.call(dados, "telefone") ? { telefone: somenteNumeros(dados.telefone) } : {}),
-        ...(Object.prototype.hasOwnProperty.call(dados, "matricula") ? { matricula: dados.matricula || null } : {}),
+        ...(dados.matricula?.trim() ? { matricula } : {}),
         ...(Object.prototype.hasOwnProperty.call(dados, "dataAdmissao") ? { dataAdmissao: data(dados.dataAdmissao) } : {}),
         ...(Object.prototype.hasOwnProperty.call(dados, "dataDemissao") ? { dataDemissao: data(dados.dataDemissao) } : {}),
         ...(Object.prototype.hasOwnProperty.call(dados, "salarioBase") ? { salarioBase: dados.salarioBase } : {}),
@@ -483,7 +488,7 @@ export async function atualizarFuncionario(organizacaoId, id, dados) {
       where: { id },
       include: { funcao: true, empresas: { include: { empresa: true } } },
     });
-  });
+  }));
 }
 
 export async function salvarJornadas(organizacaoId, funcionarioId, jornadas) {

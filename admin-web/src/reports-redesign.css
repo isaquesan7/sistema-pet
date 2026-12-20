@@ -1,0 +1,104 @@
+/* Reports — shared PointVet operational design; all overrides scoped. */
+.pv-reports{gap:20px;min-width:0}
+.pv-reports .reports-heading__badge{min-width:220px;padding:12px 15px;gap:10px;border:1px solid #e0dafa;background:#fff;border-radius:12px;box-shadow:none}
+.pv-reports .reports-heading__badge>svg{color:var(--op-purple);flex:none}
+.pv-reports .reports-heading__badge strong{font-size:14px;color:var(--op-ink);overflow-wrap:anywhere}
+.pv-reports .reports-heading__badge span{font-size:12px;color:var(--op-muted)}
+.pv-reports .report-tabs{width:fit-content;max-width:100%;overflow:visible;padding:5px;gap:4px}
+.pv-reports .report-tabs button{flex:none}
+.pv-reports .reports-filter-panel{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch;justify-items:stretch;box-sizing:border-box;width:100%;min-width:0;gap:16px;padding:18px;container-type:inline-size;container-name:pv-report-filters}
+.pv-reports .reports-filter-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0;width:100%}
+.pv-reports .reports-filter-heading>div:first-child{display:flex;align-items:center;gap:8px;color:var(--op-ink);font-size:15px}
+.pv-reports .reports-filter-heading>div:first-child svg{color:var(--op-purple)}
+.pv-reports .reports-filter-presets{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.pv-reports .reports-filter-presets button{height:auto;min-height:36px;padding:8px 12px;font-size:13px;border-radius:9px;color:#526178}
+.pv-reports .reports-filter-presets button[aria-pressed=true]{background:var(--op-soft);border-color:#dfd8f8;color:var(--op-purple)}
+.pv-reports .reports-filter-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.25fr) minmax(132px,auto);align-items:end;justify-items:stretch;gap:12px;width:100%;min-width:0;justify-content:stretch}
+.pv-reports .reports-filter-fields:not(:has(.reports-scope)){grid-template-columns:repeat(2,minmax(0,1fr)) minmax(132px,auto)}
+.pv-reports .reports-filter-fields label{min-width:0;min-height:0;border:0;padding:0;background:transparent;display:grid;gap:6px;color:var(--op-ink);align-items:start}
+.pv-reports .reports-filter-fields label>span{font-size:12px;font-weight:700;text-transform:none}
+.pv-reports .reports-filter-fields input{width:100%;min-width:0;height:42px;border:1px solid #dce3ed;border-radius:10px;background:#fff;padding:9px 12px;color:#34435b;font-size:14px;box-sizing:border-box}
+.pv-reports .reports-filter-fields .pv-select{min-width:0;width:100%}
+.pv-reports .reports-refresh{width:100%;min-width:0;min-height:42px;white-space:nowrap;box-sizing:border-box;justify-self:stretch}
+.pv-reports .report-filter-error{display:flex;align-items:center;gap:8px;padding:10px;color:#a34e34;background:#fff3eb;border-radius:9px;font-size:13px}
+.pv-reports .report-metric-grid,.pv-reports .reports-health-grid{gap:14px}
+.pv-reports .report-metric{min-height:112px;padding:16px;gap:12px;border:1px solid var(--op-line);border-radius:15px;box-shadow:0 3px 12px #23355508;min-width:0}
+.pv-reports .report-metric__icon,.pv-reports .report-health-card__icon{width:42px;height:42px;border-radius:12px;background:var(--op-soft);color:var(--op-purple);flex:none}
+.pv-reports .report-metric--success .report-metric__icon{background:#e8f8f0;color:#0b8062}
+.pv-reports .report-metric--warning .report-metric__icon{background:#fff5db;color:#9e6200}
+.pv-reports .report-metric--danger .report-metric__icon{background:#fff0f1;color:#b44952}
+.pv-reports .report-metric small,.pv-reports .report-health-card small{font-size:11px;font-weight:750;line-height:1.4;color:#55657c;letter-spacing:.02em}
+.pv-reports .report-metric strong{font-size:clamp(17px,1.6vw,25px);color:#263650;letter-spacing:-.025em;overflow-wrap:anywhere;line-height:1.25}
+.pv-reports .report-metric>div>span:not(.report-variation),.pv-reports .report-health-card>div>span{font-size:12px;color:var(--op-muted);line-height:1.45}
+.pv-reports .report-variation{font-size:12px;gap:4px;padding:3px 6px}
+.pv-reports .reports-main-grid,.pv-reports .reports-operation-grid{gap:16px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+.pv-reports .panel__heading{padding:17px 18px;gap:12px;align-items:center;flex-wrap:wrap;min-height:0}
+.pv-reports .report-panel-title{display:flex;align-items:center;gap:10px;min-width:0}
+.pv-reports .report-panel-title i{width:40px;height:40px;display:grid;place-items:center;flex:none;background:var(--op-soft);color:var(--op-purple);border-radius:11px;font-style:normal}
+.pv-reports .panel__heading h2{font-size:16px;line-height:1.35;color:var(--op-ink);letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}
+.pv-reports .report-panel-body,.pv-reports .reports-operation-grid .report-bars{padding:0 18px 18px}
+.pv-reports .reports-main-grid .panel:not(:has(.report-panel-body))>.report-bars{padding:0 18px 18px}
+.pv-reports .report-bars{gap:15px}
+.pv-reports .report-bar__label span,.pv-reports .report-bar__label strong{font-size:13px;color:#485a73;white-space:normal;overflow-wrap:anywhere}
+.pv-reports .report-bar__label strong{flex:none;color:var(--op-ink)}
+.pv-reports .report-bar__track{height:9px;background:#edeff5}
+.pv-reports .report-bar__track>span,.pv-reports .report-chart-bar>span{background:#6553ce}
+.pv-reports .report-bar__track>span.is-negative{background:#b44952}
+.pv-reports .report-period-count{font-size:12px;color:#64748b;padding:5px 8px}
+.pv-reports .report-sales-chart{height:auto;padding:0 18px 18px;display:grid;gap:8px}
+.pv-reports .report-chart-scroll{overflow-x:auto;min-width:0;scrollbar-width:thin}
+.pv-reports .report-chart-grid{height:208px;gap:8px}
+.pv-reports .report-chart-column{grid-template-rows:22px 1fr 24px;min-width:45px}
+.pv-reports .report-chart-value{opacity:1;font-size:12px;color:#526178}
+.pv-reports .report-chart-bar>span{width:min(38px,80%);min-height:0;opacity:.9}
+.pv-reports .report-chart-column small,.pv-reports .report-chart-caption{font-size:12px;color:#586981;margin:0}
+.pv-reports .report-health-card{min-width:0;padding:15px;gap:12px;align-items:flex-start}
+.pv-reports .report-health-card strong{font-size:16px;color:var(--op-ink);overflow-wrap:anywhere}
+.pv-reports .report-table-toolbar,.pv-reports .report-table-footer{padding:12px 18px;display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid #e9edf3;color:var(--op-muted);font-size:13px}
+.pv-reports .report-search{display:flex;align-items:center;gap:9px;max-width:440px;width:100%;padding:0 12px;min-height:42px;border:1px solid #dce3ed;border-radius:10px;background:#f9fafc;color:#64748b}
+.pv-reports .report-search input{border:0;background:transparent;min-width:0;width:100%;font-size:14px;color:var(--op-ink);outline:none}
+.pv-reports .report-table-footer{justify-content:flex-end}
+.pv-reports .report-table-footer>span{margin-right:auto}
+.pv-reports .report-table-footer button{padding:7px;min-height:35px}
+.pv-reports .report-table{min-width:580px}
+.pv-reports .report-table th{font-size:11px;letter-spacing:.03em;text-transform:uppercase;padding:13px 15px;color:#607087;background:#f6f8fb}
+.pv-reports .report-table td,.pv-reports .report-table strong{font-size:14px;color:#34445a}
+.pv-reports .report-table td{padding:13px 15px}
+.pv-reports .report-empty,.pv-reports .report-loading{min-height:148px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center;color:var(--op-muted);font-size:13px}
+.pv-reports .report-empty svg{color:var(--op-purple);background:var(--op-soft);padding:12px;box-sizing:content-box;border-radius:13px}
+.pv-reports .report-empty strong,.pv-reports .report-loading strong{font-size:14px;color:#42536b}
+.pv-reports .report-loading span{font-size:13px}
+.pv-reports .report-highlight{gap:15px;padding:20px;background:#fff}
+.pv-reports .report-highlight span,.pv-reports .report-highlight p,.pv-reports .report-operation-kpis span,.pv-reports .report-package-summary span{font-size:13px;color:#64748b}
+.pv-reports .report-highlight strong{font-size:28px;color:var(--op-purple)}
+.pv-reports .report-operation-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:0 18px 18px}
+.pv-reports .report-package-summary{padding:0 18px 18px}
+.pv-reports .report-operation-kpis>div,.pv-reports .report-package-summary>div{padding:12px;border-color:var(--op-line)}
+.pv-reports .report-operation-kpis strong,.pv-reports .report-package-summary strong{font-size:19px;color:var(--op-ink)}
+.pv-reports .report-alert-list{padding:0 18px 18px}
+.pv-reports .report-alert-list strong{font-size:13px}
+.pv-reports .report-alert-list small,.pv-reports .report-alert-list b{font-size:12px}
+.pv-reports .report-export-strip{padding:18px;gap:16px}
+.pv-reports .report-export-strip strong{font-size:16px;color:var(--op-ink)}
+.pv-reports .report-export-strip span{font-size:13px;color:#64748b}
+@media(max-width:1180px){.pv-reports .report-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:980px){.pv-reports .reports-main-grid,.pv-reports .reports-operation-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.pv-reports{gap:14px}.pv-reports .report-tabs{width:100%}.pv-reports .report-tabs button{flex:1 0 auto}.pv-reports .report-metric-grid,.pv-reports .reports-health-grid{grid-template-columns:minmax(0,1fr)}.pv-reports .report-metric{min-height:95px;padding:14px}.pv-reports .report-metric strong{font-size:23px}.pv-reports .report-table-toolbar{align-items:stretch;flex-direction:column}.pv-reports .report-table-toolbar>span{text-align:right}.pv-reports .reports-heading__badge{min-width:0}.pv-reports .report-bar__label strong{max-width:48%;text-align:right}}
+
+.pv-reports .reports-filter-fields .pv-select-trigger{width:100%;min-height:42px;box-sizing:border-box;font-size:14px}
+.pv-reports .reports-filter-fields .pv-select-value{font-size:14px;font-weight:500;text-transform:none}
+.pv-reports .table-scroll{max-width:100%;overflow-x:auto}
+
+/* Use the actual panel width, not the viewport: a wide screen can have a sidebar. */
+@container pv-report-filters (max-width:690px){
+  .pv-reports .reports-filter-fields,.pv-reports .reports-filter-fields:not(:has(.reports-scope)){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pv-reports .reports-filter-fields:not(:has(.reports-scope)) .reports-refresh{grid-column:1 / -1}
+}
+@container pv-report-filters (max-width:530px){
+  .pv-reports .reports-filter-heading{align-items:stretch;flex-direction:column}
+  .pv-reports .reports-filter-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-content:stretch}
+  .pv-reports .reports-filter-presets button{width:100%;min-width:0;white-space:normal}
+}
+@container pv-report-filters (max-width:420px){
+  .pv-reports .reports-filter-fields,.pv-reports .reports-filter-fields:not(:has(.reports-scope)){grid-template-columns:minmax(0,1fr)}
+}

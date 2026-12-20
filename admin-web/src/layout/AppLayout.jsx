@@ -1,6 +1,7 @@
+import StyledSelect from "../components/StyledSelect.jsx";
 import { POINTVET_VERSION } from "../lib/version.js";
 import { useMemo, useState, useEffect } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BarChart3,
   Bath,
@@ -30,8 +31,10 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import BrandMark from "../components/BrandMark.jsx";
+import StagingEnvironmentNotice from "../components/StagingEnvironmentNotice.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { companyTypeLabel } from "../lib/formatters.js";
+import { keepUnifiedPdvRouteOnCompanyChange } from "../lib/unifiedDraft.js";
 
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -63,6 +66,7 @@ export default function AppLayout() {
   useEffect(()=>{const id=setInterval(()=>setClock(new Date()),30000);return()=>clearInterval(id);},[]);
   useEffect(()=>{localStorage.setItem("pointvet:sidebar-collapsed",String(collapsed));},[collapsed]);
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     user,
     selectedCompany,
@@ -91,8 +95,27 @@ export default function AppLayout() {
   const companies = user?.empresas || [];
 
   function handleCompanyChange(event) {
-    selectCompany(event.target.value);
-    navigate("/");
+    const nextCompany = companies.find((company) => company.id === event.target.value);
+    if (!nextCompany || nextCompany.id === selectedCompany?.id) return;
+    const sameOrganization = Boolean(selectedOrganization?.id) && nextCompany.organizacaoId === selectedOrganization.id;
+    const route = navItems
+      .filter(item => item.to !== "/")
+      .sort((a,b) => b.to.length-a.to.length)
+      .find(item => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+    const routeAllowed = route &&
+      (!route.permission || nextCompany.permissoes?.includes(route.permission)) &&
+      (!route.permissionsAny || route.permissionsAny.some(p=>nextCompany.permissoes?.includes(p))) &&
+      (!route.module || modules.includes(route.module)) &&
+      (!route.companyTypes || route.companyTypes.includes(nextCompany.tipo)) &&
+      (!route.organizationRoles || route.organizationRoles.includes(selectedOrganization?.papel));
+    const keepWorkspace = sameOrganization && (
+      keepUnifiedPdvRouteOnCompanyChange(location.pathname, selectedOrganization?.id, nextCompany,
+        organizationConfig.pdvUnificadoHabilitado === true) || Boolean(routeAllowed)
+    );
+    selectCompany(nextCompany.id);
+    // A rota permanece a mesma se o operador tem acesso no novo CNPJ.
+    // Componentes financeiros limpam o estado local ao trocar de empresa.
+    if (!keepWorkspace) navigate("/");
   }
 
   async function handleLogout() {
@@ -181,13 +204,13 @@ export default function AppLayout() {
           <label className="company-switcher">
             <span>Empresa atual</span>
             <div className="company-switcher__field">
-              <select value={selectedCompany?.id || ""} onChange={handleCompanyChange}>
+              <StyledSelect value={selectedCompany?.id || ""} onChange={handleCompanyChange}>
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>
                     {company.nomeFantasia}
                   </option>
                 ))}
-              </select>
+              </StyledSelect>
               <ChevronDown size={16} aria-hidden="true" />
             </div>
           </label>
@@ -210,6 +233,8 @@ export default function AppLayout() {
 
         </header>
 
+        <StagingEnvironmentNotice />
+
         <main className="page-container">
           <Outlet />
         </main>
@@ -217,3 +242,4 @@ export default function AppLayout() {
     </div>
   );
 }
+

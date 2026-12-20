@@ -1,333 +1,95 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit3, PawPrint, Plus, Scale, Search } from "lucide-react";
-import api, { getApiErrorMessage } from "../lib/api.js";
-import { formatPhone } from "../lib/formatters.js";
-import { useAuth } from "../context/AuthContext.jsx";
+import {useDeferredValue,useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
+import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
+import {Edit3,PawPrint,Plus,Scale,Search,UserRound,Phone,ChevronLeft,ChevronRight,Filter,X,ClipboardList} from "lucide-react";
+import api,{getApiErrorMessage} from "../lib/api.js";
+import {formatPhone} from "../lib/formatters.js";
+import {getSelectedCompanyId} from "../lib/storage.js";
+import {useAuth} from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
+import StyledSelect from "../components/StyledSelect.jsx";
+import {PetRegistrationModal} from "../components/RegistrationModals.jsx";
+import PdvQuickRegistration from "../components/PdvQuickRegistration.jsx";
+import {emptyPetForm,petRegistrationPayload} from "../lib/registrationForms.js";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import "../pets-redesign.css";
 
-const emptyForm = {
-  clienteId: "",
-  especieId: "",
-  racaId: "",
-  nome: "",
-  sexo: "NAO_INFORMADO",
-  dataNascimento: "",
-  castrado: "",
-  cor: "",
-  microchip: "",
-  fotoUrl: "",
-  alergias: "",
-  doencasPreexistentes: "",
-  observacoes: "",
-  peso: "",
-};
-
-async function loadPets(search) {
-  const { data } = await api.get("/pets", { params: { busca: search || undefined, limite: 50 } });
-  return data;
+const weightText=pet=>pet?.pesos?.[0]?.peso!=null?`${Number(pet.pesos[0].peso).toLocaleString("pt-BR")} kg`:"—";
+const sexText=pet=>pet.sexo==="MACHO"?"Macho":pet.sexo==="FEMEA"?"Fêmea":"Sexo não informado";
+function normalizePet(pet){
+ return {...emptyPetForm,clienteId:pet.clienteId||pet.cliente?.id||"",especieId:pet.especieId||pet.especie?.id||"",racaId:pet.racaId||pet.raca?.id||"",nome:pet.nome||"",sexo:pet.sexo||"NAO_INFORMADO",dataNascimento:String(pet.dataNascimento||"").slice(0,10),castrado:pet.castrado===true?"true":pet.castrado===false?"false":"",cor:pet.cor||"",microchip:pet.microchip||"",fotoUrl:pet.fotoUrl||"",observacoes:pet.observacoes||""};
+}
+const emptyWeight={peso:"",data:"",origem:"MANUAL",observacao:""};
+function Metric({icon:Icon,label,value,color,tint}){
+ return <div className="pv-directory-metric"><span className="pv-metric-icon" style={{"--pv-accent":color,"--pv-tint":tint}}><Icon size={22}/></span><div><small>{label}</small><strong>{value}</strong></div></div>;
 }
 
-async function loadClients() {
-  return (await api.get("/clientes", { params: { limite: 100 } })).data.dados || [];
-}
-
-async function loadSpecies() {
-  return (await api.get("/pets/catalogos/especies")).data.dados || [];
-}
-
-async function loadBreeds(especieId) {
-  if (!especieId) return [];
-  return (await api.get("/pets/catalogos/racas", { params: { especieId } })).data.dados || [];
-}
-
-function normalizePet(pet) {
-  if (!pet) return { ...emptyForm };
-  return {
-    clienteId: pet.clienteId || pet.cliente?.id || "",
-    especieId: pet.especieId || pet.especie?.id || "",
-    racaId: pet.racaId || pet.raca?.id || "",
-    nome: pet.nome || "",
-    sexo: pet.sexo || "NAO_INFORMADO",
-    dataNascimento: pet.dataNascimento ? String(pet.dataNascimento).slice(0, 10) : "",
-    castrado: pet.castrado === true ? "true" : pet.castrado === false ? "false" : "",
-    cor: pet.cor || "",
-    microchip: pet.microchip || "",
-    fotoUrl: pet.fotoUrl || "",
-    alergias: pet.alergias || "",
-    doencasPreexistentes: pet.doencasPreexistentes || "",
-    observacoes: pet.observacoes || "",
-    peso: "",
-  };
-}
-
-export default function PetsPage() {
-  const { hasPermission } = useAuth();
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(search);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [weightModalOpen, setWeightModalOpen] = useState(false);
-  const [editingPet, setEditingPet] = useState(null);
-  const [weightPet, setWeightPet] = useState(null);
-  const [form, setForm] = useState(emptyForm);
-  const [weightForm, setWeightForm] = useState({ peso: "", data: "", origem: "MANUAL", observacao: "" });
-  const [formError, setFormError] = useState("");
-  const [weightError, setWeightError] = useState("");
-
-  const query = useQuery({ queryKey: ["pets", deferredSearch], queryFn: () => loadPets(deferredSearch) });
-  const clientsQuery = useQuery({ queryKey: ["clients", "pet-form"], queryFn: loadClients });
-  const speciesQuery = useQuery({ queryKey: ["species"], queryFn: loadSpecies });
-  const breedsQuery = useQuery({
-    queryKey: ["breeds", form.especieId],
-    queryFn: () => loadBreeds(form.especieId),
-    enabled: Boolean(form.especieId),
-  });
-
-  const mutation = useMutation({
-    mutationFn: async (payload) => {
-      if (editingPet) return (await api.patch(`/pets/${editingPet.id}`, payload)).data;
-      return (await api.post("/pets", payload)).data;
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["pets"] });
-      await queryClient.invalidateQueries({ queryKey: ["clients"] });
-      closeModal();
-    },
-    onError: (error) => setFormError(getApiErrorMessage(error, "Não foi possível salvar o pet.")),
-  });
-
-  const weightMutation = useMutation({
-    mutationFn: async (payload) => (await api.post(`/pets/${weightPet.id}/pesos`, payload)).data,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["pets"] });
-      setWeightModalOpen(false);
-      setWeightPet(null);
-      setWeightForm({ peso: "", data: "", origem: "MANUAL", observacao: "" });
-      setWeightError("");
-    },
-    onError: (error) => setWeightError(getApiErrorMessage(error, "Não foi possível registrar o peso.")),
-  });
-
-  const pets = query.data?.dados || [];
-  const clients = clientsQuery.data || [];
-  const species = speciesQuery.data || [];
-  const breeds = breedsQuery.data || [];
-  const canCreate = hasPermission("pets.criar");
-  const canEdit = hasPermission("pets.editar");
-
-  useEffect(() => {
-    if (!form.racaId) return;
-    const stillExists = breeds.some((breed) => breed.id === form.racaId);
-    if (!stillExists && !breedsQuery.isFetching) {
-      setForm((current) => ({ ...current, racaId: "" }));
-    }
-  }, [breeds, breedsQuery.isFetching, form.racaId]);
-
-  const modalTitle = useMemo(() => (editingPet ? "Editar pet" : "Novo pet"), [editingPet]);
-
-  function updateField(name, value) {
-    setForm((current) => ({ ...current, [name]: value }));
-  }
-
-  function openCreate() {
-    setEditingPet(null);
-    setForm({ ...emptyForm });
-    setFormError("");
-    setModalOpen(true);
-  }
-
-  async function openEdit(pet) {
-    if (!canEdit) return;
-    setFormError("");
-    try {
-      const { data } = await api.get(`/pets/${pet.id}`);
-      setEditingPet(data.pet);
-      setForm(normalizePet(data.pet));
-      setModalOpen(true);
-    } catch (error) {
-      setEditingPet(pet);
-      setForm(normalizePet(pet));
-      setFormError(getApiErrorMessage(error, "Não foi possível carregar todos os dados do pet."));
-      setModalOpen(true);
-    }
-  }
-
-  function closeModal() {
-    if (mutation.isPending) return;
-    setModalOpen(false);
-    setEditingPet(null);
-    setForm({ ...emptyForm });
-    setFormError("");
-  }
-
-  function openWeight(pet) {
-    setWeightPet(pet);
-    setWeightError("");
-    setWeightForm({ peso: "", data: new Date().toISOString().slice(0, 10), origem: "MANUAL", observacao: "" });
-    setWeightModalOpen(true);
-  }
-
-  function submit(event) {
-    event.preventDefault();
-    setFormError("");
-
-    if (!form.nome.trim() || !form.especieId || (!editingPet && !form.clienteId)) {
-      setFormError("Preencha tutor, espécie e nome do pet.");
-      return;
-    }
-
-    const payload = {
-      ...(editingPet ? {} : { clienteId: form.clienteId }),
-      especieId: form.especieId,
-      racaId: form.racaId || null,
-      nome: form.nome.trim(),
-      sexo: form.sexo,
-      dataNascimento: form.dataNascimento || null,
-      castrado: form.castrado === "" ? null : form.castrado === "true",
-      cor: form.cor || null,
-      microchip: form.microchip || null,
-      fotoUrl: form.fotoUrl || null,
-      alergias: form.alergias || null,
-      doencasPreexistentes: form.doencasPreexistentes || null,
-      observacoes: form.observacoes || null,
-      ...(form.peso ? { peso: Number(form.peso) } : {}),
-    };
-
-    mutation.mutate(payload);
-  }
-
-  function submitWeight(event) {
-    event.preventDefault();
-    setWeightError("");
-    if (!weightForm.peso || Number(weightForm.peso) <= 0) {
-      setWeightError("Informe um peso válido.");
-      return;
-    }
-    weightMutation.mutate({
-      peso: Number(weightForm.peso),
-      data: weightForm.data || null,
-      origem: weightForm.origem || "MANUAL",
-      observacao: weightForm.observacao || null,
-    });
-  }
-
-  return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <div>
-          <span className="page-kicker">Cadastros</span>
-          <h1>Pets</h1>
-          <p>Cadastre animais, mantenha dados clínicos básicos e acompanhe o histórico de peso.</p>
-        </div>
-        <button className="primary-button" type="button" onClick={openCreate} disabled={!canCreate}>
-          <Plus size={18} /> Novo pet
-        </button>
-      </section>
-
-      <section className="panel table-panel">
-        <div className="toolbar">
-          <label className="search-box">
-            <Search size={18} />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar pet, tutor, telefone ou microchip..." />
-          </label>
-          <span className="toolbar__count">{query.data?.paginacao?.total ?? 0} pets</span>
-        </div>
-
-        {query.isLoading ? (
-          <div className="loading-state">Carregando pets...</div>
-        ) : query.isError ? (
-          <div className="empty-state"><PawPrint size={30} /><strong>Não foi possível carregar os pets</strong><p>{getApiErrorMessage(query.error)}</p></div>
-        ) : pets.length === 0 ? (
-          <div className="empty-state"><PawPrint size={30} /><strong>Nenhum pet encontrado</strong><p>Altere a busca ou cadastre um novo animal.</p></div>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead><tr><th>Pet</th><th>Espécie / Raça</th><th>Tutor</th><th>Contato</th><th>Peso recente</th><th className="table-actions-col">Ações</th></tr></thead>
-              <tbody>
-                {pets.map((pet) => (
-                  <tr key={pet.id}>
-                    <td><div className="person-cell"><span className="avatar-soft avatar-soft--pet"><PawPrint size={16} /></span><div><strong>{pet.nome}</strong><small>{pet.sexo === "MACHO" ? "Macho" : pet.sexo === "FEMEA" ? "Fêmea" : "Sexo não informado"}</small></div></div></td>
-                    <td><strong className="table-main-text">{pet.especie?.nome || "—"}</strong><div className="table-subtext">{pet.raca?.nome || "Raça não informada"}</div></td>
-                    <td>{pet.cliente?.nome || "—"}</td>
-                    <td>{formatPhone(pet.cliente?.whatsapp || pet.cliente?.telefone)}</td>
-                    <td>{pet.pesos?.[0]?.peso ? `${pet.pesos[0].peso} kg` : "—"}</td>
-                    <td className="table-actions-col">
-                      <div className="table-actions">
-                        <button type="button" className="icon-button table-action" onClick={() => openWeight(pet)} disabled={!canEdit} title="Registrar peso"><Scale size={15} /></button>
-                        <button type="button" className="icon-button table-action" onClick={() => openEdit(pet)} disabled={!canEdit} title="Editar pet"><Edit3 size={15} /></button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <Modal
-        open={modalOpen}
-        title={modalTitle}
-        subtitle={editingPet ? "Atualize o cadastro sem perder o histórico do animal." : "Vincule o animal a um tutor e complete os dados essenciais."}
-        onClose={closeModal}
-        size="lg"
-        footer={<><button type="button" className="ghost-button" onClick={closeModal} disabled={mutation.isPending}>Cancelar</button><button type="submit" form="pet-form" className="primary-button" disabled={mutation.isPending}>{mutation.isPending ? "Salvando..." : editingPet ? "Salvar alterações" : "Cadastrar pet"}</button></>}
-      >
-        <form id="pet-form" className="form-stack" onSubmit={submit}>
-          <InlineNotice tone="error">{formError}</InlineNotice>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Identificação</strong><span>Informações principais do animal.</span></div>
-            <div className="form-grid form-grid--3">
-              <FormField label="Tutor" className="form-field--wide">
-                <select className="form-control" value={form.clienteId} onChange={(e) => updateField("clienteId", e.target.value)} disabled={Boolean(editingPet)} required={!editingPet}>
-                  <option value="">Selecione o tutor</option>
-                  {clients.map((client) => <option key={client.id} value={client.id}>{client.nome}</option>)}
-                </select>
-              </FormField>
-              <FormField label="Nome"><input className="form-control" value={form.nome} onChange={(e) => updateField("nome", e.target.value)} required /></FormField>
-              <FormField label="Sexo"><select className="form-control" value={form.sexo} onChange={(e) => updateField("sexo", e.target.value)}><option value="NAO_INFORMADO">Não informado</option><option value="MACHO">Macho</option><option value="FEMEA">Fêmea</option></select></FormField>
-              <FormField label="Espécie"><select className="form-control" value={form.especieId} onChange={(e) => setForm((current) => ({ ...current, especieId: e.target.value, racaId: "" }))} required><option value="">Selecione</option>{species.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
-              <FormField label="Raça"><select className="form-control" value={form.racaId} onChange={(e) => updateField("racaId", e.target.value)} disabled={!form.especieId}><option value="">Não informada / SRD</option>{breeds.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></FormField>
-              <FormField label="Nascimento"><input className="form-control" type="date" value={form.dataNascimento} onChange={(e) => updateField("dataNascimento", e.target.value)} /></FormField>
-              <FormField label="Castrado"><select className="form-control" value={form.castrado} onChange={(e) => updateField("castrado", e.target.value)}><option value="">Não informado</option><option value="true">Sim</option><option value="false">Não</option></select></FormField>
-              <FormField label={editingPet ? "Novo peso (opcional)" : "Peso inicial (kg)"} hint={editingPet ? "Se preenchido, será criado um novo registro no histórico." : "Opcional."}><input className="form-control" type="number" min="0" step="0.01" value={form.peso} onChange={(e) => updateField("peso", e.target.value)} /></FormField>
-              <FormField label="Cor"><input className="form-control" value={form.cor} onChange={(e) => updateField("cor", e.target.value)} /></FormField>
-              <FormField label="Microchip"><input className="form-control" value={form.microchip} onChange={(e) => updateField("microchip", e.target.value)} /></FormField>
-            </div>
-          </div>
-
-          <div className="form-section">
-            <div className="form-section__heading"><strong>Saúde e manejo</strong><span>Alertas básicos que devem acompanhar o animal em qualquer setor.</span></div>
-            <div className="form-grid form-grid--2">
-              <FormField label="Alergias"><textarea className="form-control form-control--textarea" rows={3} value={form.alergias} onChange={(e) => updateField("alergias", e.target.value)} /></FormField>
-              <FormField label="Doenças preexistentes"><textarea className="form-control form-control--textarea" rows={3} value={form.doencasPreexistentes} onChange={(e) => updateField("doencasPreexistentes", e.target.value)} /></FormField>
-              <FormField label="Observações" className="form-field--wide"><textarea className="form-control form-control--textarea" rows={3} value={form.observacoes} onChange={(e) => updateField("observacoes", e.target.value)} /></FormField>
-            </div>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={weightModalOpen}
-        title={`Registrar peso${weightPet ? ` — ${weightPet.nome}` : ""}`}
-        subtitle="O lançamento fica preservado no histórico do pet."
-        onClose={() => !weightMutation.isPending && setWeightModalOpen(false)}
-        footer={<><button className="ghost-button" type="button" onClick={() => setWeightModalOpen(false)} disabled={weightMutation.isPending}>Cancelar</button><button className="primary-button" type="submit" form="weight-form" disabled={weightMutation.isPending}>{weightMutation.isPending ? "Registrando..." : "Registrar peso"}</button></>}
-      >
-        <form id="weight-form" className="form-stack" onSubmit={submitWeight}>
-          <InlineNotice tone="error">{weightError}</InlineNotice>
-          <div className="form-grid form-grid--2">
-            <FormField label="Peso (kg)"><input className="form-control" type="number" min="0.01" step="0.01" value={weightForm.peso} onChange={(e) => setWeightForm((current) => ({ ...current, peso: e.target.value }))} autoFocus /></FormField>
-            <FormField label="Data"><input className="form-control" type="date" value={weightForm.data} onChange={(e) => setWeightForm((current) => ({ ...current, data: e.target.value }))} /></FormField>
-            <FormField label="Origem"><select className="form-control" value={weightForm.origem} onChange={(e) => setWeightForm((current) => ({ ...current, origem: e.target.value }))}><option value="MANUAL">Manual</option><option value="CONSULTORIO">Consultório</option><option value="BANHO_TOSA">Banho e Tosa</option><option value="CADASTRO">Cadastro</option></select></FormField>
-            <FormField label="Observação"><input className="form-control" value={weightForm.observacao} onChange={(e) => setWeightForm((current) => ({ ...current, observacao: e.target.value }))} /></FormField>
-          </div>
-        </form>
-      </Modal>
-    </div>
-  );
+export default function PetsPage(){
+ const {selectedOrganization,selectedCompany,hasPermission}=useAuth(),qc=useQueryClient();
+ const scope=`${selectedOrganization?.id}:${selectedCompany?.id}`,scopeRef=useRef(scope);scopeRef.current=scope;
+ const companyId=selectedCompany?.id;
+ const [search,setSearch]=useState(""),deferredSearch=useDeferredValue(search),[speciesFilter,setSpeciesFilter]=useState(""),[page,setPage]=useState(1);
+ const [modalOpen,setModalOpen]=useState(false),[quickTutorOpen,setQuickTutorOpen]=useState(false),[editingPet,setEditingPet]=useState(null),[selectedTutor,setSelectedTutor]=useState(null);
+ const [form,setForm]=useState({...emptyPetForm}),[formError,setFormError]=useState(""),[pageError,setPageError]=useState(""),[opening,setOpening]=useState(false);
+ const [weightPet,setWeightPet]=useState(null),[weightForm,setWeightForm]=useState(emptyWeight),[weightError,setWeightError]=useState("");
+ const editRequest=useRef(0),saveLock=useRef(false),weightLock=useRef(false);
+ const canCreate=hasPermission("pets.criar"),canEdit=hasPermission("pets.editar");
+ const query=useQuery({queryKey:["pets",scope,deferredSearch,speciesFilter,page],queryFn:async({signal})=>(await api.get("/pets",{signal,params:{busca:deferredSearch||undefined,especieId:speciesFilter||undefined,pagina:page,limite:20}})).data});
+ const speciesQuery=useQuery({queryKey:["species",scope],queryFn:async()=>(await api.get("/pets/catalogos/especies")).data.dados||[],retry:false});
+ const breedsQuery=useQuery({queryKey:["breeds",scope,form.especieId],queryFn:async()=>(await api.get("/pets/catalogos/racas",{params:{especieId:form.especieId}})).data.dados||[],enabled:modalOpen&&Boolean(form.especieId),retry:false});
+ const pets=query.data?.dados||[],total=query.data?.paginacao?.total||0,pages=Math.max(1,query.data?.paginacao?.paginas||1);
+ const weighted=pets.filter(p=>p.pesos?.[0]?.peso!=null).length;
+ useEffect(()=>{setModalOpen(false);setQuickTutorOpen(false);setEditingPet(null);setSelectedTutor(null);setForm({...emptyPetForm});setWeightPet(null);setPage(1);setSpeciesFilter("");setPageError("");setOpening(false);editRequest.current++;},[scope]);
+ useEffect(()=>{if(query.isSuccess&&page>pages)setPage(pages);},[query.isSuccess,page,pages]);
+ function checkScope(expectedScope){if(!companyId||getSelectedCompanyId()!==companyId||scopeRef.current!==expectedScope)throw Error("O CNPJ foi alterado. Abra novamente o cadastro.");}
+ function resetForm(){setModalOpen(false);setQuickTutorOpen(false);setSelectedTutor(null);setEditingPet(null);setForm({...emptyPetForm});setFormError("");}
+ function refresh(){for(const key of ["pets","clients","client-detail","pdv-clients","grooming-clients","package-clients","pet-hub","pet-service-hub","clinic-clients"])void qc.invalidateQueries({queryKey:[key]});}
+ const mutation=useMutation({retry:false,mutationFn:async({payload,id,scope:targetScope})=>{checkScope(targetScope);if(!hasPermission(id?"pets.editar":"pets.criar"))throw Error("Sem permissão para salvar o pet.");return (await (id?api.patch(`/pets/${id}`,payload):api.post("/pets",payload))).data;},onSuccess:(_,vars)=>{refresh();if(scopeRef.current===vars.scope)resetForm();},onError:(e,vars)=>{if(scopeRef.current===vars.scope)setFormError(getApiErrorMessage(e,"Não foi possível salvar o pet."));},onSettled:()=>{saveLock.current=false;}});
+ const weightMutation=useMutation({retry:false,mutationFn:async({payload,id,scope:targetScope})=>{checkScope(targetScope);if(!hasPermission("pets.editar"))throw Error("Sem permissão para registrar peso.");return (await api.post(`/pets/${id}/pesos`,payload)).data;},onSuccess:(_,vars)=>{refresh();if(scopeRef.current===vars.scope)setWeightPet(null);},onError:(e,vars)=>{if(scopeRef.current===vars.scope)setWeightError(getApiErrorMessage(e,"Não foi possível registrar o peso."));},onSettled:()=>{weightLock.current=false;}});
+ function openCreate(){if(!canCreate||saveLock.current)return;editRequest.current++;setOpening(false);resetForm();setModalOpen(true);}
+ async function openEdit(pet){
+  if(!canEdit||saveLock.current)return;
+  const request=++editRequest.current;setPageError("");setOpening(true);
+  try{const {data}=await api.get(`/pets/${pet.id}`);if(scopeRef.current!==scope||request!==editRequest.current)return;if(!data.pet?.id)throw Error("Cadastro completo não encontrado.");setEditingPet(data.pet);setSelectedTutor(data.pet.cliente||pet.cliente);setForm(normalizePet(data.pet));setFormError("");setModalOpen(true);}
+  catch(e){if(scopeRef.current===scope&&request===editRequest.current)setPageError(getApiErrorMessage(e,"Não foi possível abrir o cadastro completo do pet."));}
+  finally{if(scopeRef.current===scope&&request===editRequest.current)setOpening(false);}
+ }
+ function selectTutor(tutor){setSelectedTutor(tutor);setForm(f=>({...f,clienteId:tutor?.id||""}));}
+ function submit(e){e.preventDefault();if(saveLock.current||mutation.isPending||quickTutorOpen)return;setFormError("");
+  if(!form.nome.trim()||!form.especieId||(!editingPet&&(!selectedTutor?.id||selectedTutor.id!==form.clienteId))){setFormError("Preencha tutor, espécie e nome do pet. Selecione um tutor da lista.");return;}
+  saveLock.current=true;mutation.mutate({payload:petRegistrationPayload(form,editingPet),id:editingPet?.id,scope});
+ }
+ function openWeight(pet){if(!canEdit||weightLock.current)return;setWeightPet(pet);setWeightError("");setWeightForm({...emptyWeight,data:new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())});}
+ function submitWeight(e){e.preventDefault();if(weightLock.current||weightMutation.isPending)return;setWeightError("");const peso=Number(weightForm.peso);if(!Number.isFinite(peso)||peso<=0){setWeightError("Informe um peso válido.");return;}weightLock.current=true;weightMutation.mutate({id:weightPet.id,scope,payload:{peso,data:weightForm.data||null,origem:weightForm.origem||"MANUAL",observacao:weightForm.observacao||null}});}
+ const updateField=(name,value)=>setForm(f=>({...f,[name]:value}));
+ const catalogError=speciesQuery.isError?"Não foi possível consultar as espécies.":breedsQuery.isError?"Não foi possível consultar as raças. Tente novamente.":"";
+ return <div className="page-stack pv-pet-directory">
+  <section className="page-heading pv-client-hero"><div><span className="pv-client-hero-icon"><PawPrint size={27}/></span><h1>Pets</h1><p>Gerencie os animais cadastrados e acompanhe seu peso.</p></div><button type="button" className="primary-button" onClick={openCreate} disabled={!canCreate}><Plus size={18}/> Novo pet</button></section>
+  <section className="pv-directory-metrics" aria-label="Resumo dos pets">
+   <Metric icon={PawPrint} label="Pets encontrados" value={query.isSuccess?total:"—"} color="#087d63" tint="#e7f8f2"/>
+   <Metric icon={Scale} label="Com peso nesta página" value={query.isSuccess?weighted:"—"} color="#2869bb" tint="#eaf3ff"/>
+   <Metric icon={ClipboardList} label="Sem peso nesta página" value={query.isSuccess?pets.length-weighted:"—"} color="#8e5a10" tint="#fff3dc"/>
+  </section>
+  <InlineNotice tone="error">{pageError}</InlineNotice>
+  <section className="panel table-panel pv-directory-table">
+   <div className="pv-directory-toolbar"><div className="pv-directory-toolbar-head"><h2><PawPrint size={19}/> Animais cadastrados</h2><span>{query.isSuccess?total:"—"} pets</span></div>
+    <div className="pv-directory-search"><label className="search-box"><Search size={18}/><input aria-label="Buscar pets" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} placeholder="Buscar pet, tutor, telefone ou microchip..."/></label><label className="pv-directory-filter"><span><Filter size={14}/> Espécie</span><StyledSelect className="form-control" aria-label="Filtrar espécie" value={speciesFilter} onChange={e=>{setSpeciesFilter(e.target.value);setPage(1);}}><option value="">Todas as espécies</option>{(speciesQuery.data||[]).map(s=><option value={s.id} key={s.id}>{s.nome}</option>)}</StyledSelect></label>{(search||speciesFilter)&&<button type="button" className="ghost-button" onClick={()=>{setSearch("");setSpeciesFilter("");setPage(1);}}><X size={15}/> Limpar filtros</button>}</div>
+   </div>
+   {query.isLoading?<div className="loading-state">Carregando pets...</div>:query.isError?<div className="empty-state"><PawPrint size={30}/><strong>Não foi possível carregar os pets</strong><p>{getApiErrorMessage(query.error)}</p><button className="ghost-button" onClick={()=>query.refetch()}>Tentar novamente</button></div>:!pets.length?<div className="empty-state"><PawPrint size={32}/><strong>Nenhum pet encontrado</strong><p>Altere os filtros ou cadastre um novo animal.</p></div>:<div className="table-scroll"><table><thead><tr><th>Pet</th><th>Espécie / raça</th><th>Tutor</th><th>Contato</th><th>Peso recente</th><th className="table-actions-col">Ações</th></tr></thead><tbody>
+    {pets.map(pet=><tr key={pet.id}><td><div className="person-cell"><span className="avatar-soft avatar-soft--pet"><PawPrint size={19}/></span><div><strong>{pet.nome}</strong><small>{sexText(pet)}</small></div></div></td><td><span className="pv-pet-species">{pet.especie?.nome||"—"}</span><div className="table-subtext">{pet.raca?.nome||"Raça não informada"}</div></td><td><span className="pv-pet-contact"><UserRound size={15}/>{pet.cliente?.nome||"—"}</span></td><td><span className="pv-pet-contact"><Phone size={14}/>{formatPhone(pet.cliente?.whatsapp||pet.cliente?.telefone)}</span></td><td><span className="pv-pet-weight"><Scale size={15}/><strong>{weightText(pet)}</strong></span></td><td className="table-actions-col"><div className="table-actions"><button type="button" className="icon-button table-action table-action--weight" onClick={()=>openWeight(pet)} disabled={!canEdit} title="Registrar peso" aria-label={`Registrar peso de ${pet.nome}`}><Scale size={17}/></button><button type="button" className="icon-button table-action table-action--edit" onClick={()=>openEdit(pet)} disabled={!canEdit||opening} title="Editar pet" aria-label={`Editar ${pet.nome}`}><Edit3 size={17}/></button></div></td></tr>)}
+   </tbody></table></div>}
+   {query.isSuccess&&<div className="pv-list-pagination"><span>Página {page} de {pages} · {total} pets</span><div><button type="button" className="icon-button" aria-label="Página anterior" disabled={page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={18}/></button><button type="button" className="icon-button" aria-label="Próxima página" disabled={page>=pages} onClick={()=>setPage(p=>p+1)}><ChevronRight size={18}/></button></div></div>}
+  </section>
+  <PetRegistrationModal open={modalOpen} editingPet={editingPet} form={form} setForm={setForm} clients={selectedTutor?[selectedTutor]:[]} selectedTutor={selectedTutor} onTutorSelect={selectTutor} onCreateTutor={canCreate&&hasPermission("clientes.criar")?()=>setQuickTutorOpen(true):undefined} species={speciesQuery.data||[]} breeds={breedsQuery.data||[]} updateField={updateField} submit={submit} formError={formError||catalogError} pending={mutation.isPending} closeModal={()=>{if(!saveLock.current&&!quickTutorOpen)resetForm();}}/>
+  {quickTutorOpen&&createPortal(<PdvQuickRegistration key={scope} kind="CLIENTE" onCreated={selectTutor} onClose={()=>setQuickTutorOpen(false)}/>,document.getElementById("root"))}
+  <Modal open={Boolean(weightPet)} title={`Registrar peso${weightPet?" — "+weightPet.nome:""}`} subtitle="O lançamento fica preservado no histórico do pet." icon={Scale} onClose={()=>{if(!weightLock.current)setWeightPet(null);}} footer={<><button className="ghost-button" type="button" onClick={()=>setWeightPet(null)} disabled={weightMutation.isPending}>Cancelar</button><button className="primary-button" type="submit" form="weight-form" disabled={weightMutation.isPending}>{weightMutation.isPending?"Registrando...":"Registrar peso"}</button></>}>
+   <form id="weight-form" className="form-stack" onSubmit={submitWeight}><InlineNotice tone="error">{weightError}</InlineNotice><div className="pv-weight-context"><Scale size={28}/><div><small>Último peso registrado</small><strong>{weightText(weightPet)}</strong></div></div><div className="form-grid form-grid--2">
+    <FormField label="Peso (kg) *"><input className="form-control" type="number" min="0.01" step="0.01" required value={weightForm.peso} onChange={e=>setWeightForm(f=>({...f,peso:e.target.value}))} autoFocus/></FormField>
+    <FormField label="Data"><input className="form-control" type="date" value={weightForm.data} onChange={e=>setWeightForm(f=>({...f,data:e.target.value}))}/></FormField>
+    <FormField label="Origem"><StyledSelect className="form-control" value={weightForm.origem} onChange={e=>setWeightForm(f=>({...f,origem:e.target.value}))}><option value="MANUAL">Manual</option><option value="CONSULTORIO">Consultório</option><option value="BANHO_TOSA">Banho e Tosa</option><option value="CADASTRO">Cadastro</option></StyledSelect></FormField>
+    <FormField label="Observação"><input className="form-control" value={weightForm.observacao} onChange={e=>setWeightForm(f=>({...f,observacao:e.target.value}))}/></FormField>
+   </div></form>
+  </Modal>
+ </div>;
 }

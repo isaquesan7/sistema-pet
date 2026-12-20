@@ -9,6 +9,7 @@ import {
   listarCategorias,
   criarCategoria,
   atualizarCategoria,
+  listarMarcas,
   listarItens,
   buscarItem,
   criarItem,
@@ -23,6 +24,7 @@ router.get("/categorias", exigirPermissao("catalogo.visualizar"), listarCategori
 router.post("/categorias", exigirPermissao("catalogo.gerenciar"), criarCategoria);
 router.patch("/categorias/:id", exigirPermissao("catalogo.gerenciar"), atualizarCategoria);
 
+router.get("/marcas", exigirPermissao("catalogo.visualizar"), listarMarcas);
 router.get("/itens", exigirPermissao("catalogo.visualizar"), listarItens);
 router.get("/itens/:id", exigirPermissao("catalogo.visualizar"), buscarItem);
 router.post("/itens", exigirPermissao("catalogo.gerenciar"), criarItem);

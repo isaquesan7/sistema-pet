@@ -55,6 +55,8 @@ export const baixaSchema = z.object({
   contaFinanceiraId: optionalId,
   pagoEm: optionalDate,
   usarCaixaAberto: z.boolean().default(true),
+  chaveOperacao: z.string().trim().min(8).max(100).optional(),
+  saldoEsperado: nonNegative.optional(),
   observacoes: optionalText,
 });
 
@@ -67,3 +69,5 @@ export const conciliacaoSchema = z.object({
   origemId: z.string().min(1),
   contaFinanceiraId: z.string().min(1),
 });
+
+export const estornoBaixaSchema = z.object({ motivo: z.string().trim().min(3).max(250) });

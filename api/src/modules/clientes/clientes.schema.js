@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { registrationErrors } from "./clientes.validacao.js";
 
 const textoOpcional = z
   .string()
@@ -6,7 +7,7 @@ const textoOpcional = z
   .optional()
   .nullable();
 
-export const criarClienteSchema = z.object({
+const clienteBaseSchema = z.object({
   nome: z
     .string()
     .trim()
@@ -42,5 +43,7 @@ export const criarClienteSchema = z.object({
   observacoes: textoOpcional,
 });
 
-export const atualizarClienteSchema =
-  criarClienteSchema.partial();
+export const criarClienteSchema = clienteBaseSchema.superRefine((data,ctx)=>{
+  for(const [field,message] of Object.entries(registrationErrors(data)))ctx.addIssue({code:"custom",path:[field],message});
+});
+export const atualizarClienteSchema = clienteBaseSchema.partial();

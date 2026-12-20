@@ -19,6 +19,7 @@ r.get("/titulos/:id",exigirPermissao("financeiro.visualizar"),c.titulo);
 r.post("/titulos",exigirPermissao("financeiro.gerenciar"),c.criarTitulo);
 r.patch("/titulos/:id",exigirPermissao("financeiro.gerenciar"),c.atualizarTitulo);
 r.post("/titulos/:id/baixar",exigirPermissao("financeiro.gerenciar"),c.baixar);
+r.post("/titulos/:id/baixas/:baixaId/estornar",exigirPermissao("financeiro.gerenciar"),c.estornarBaixa);
 r.post("/titulos/:id/cancelar",exigirPermissao("financeiro.gerenciar"),c.cancelar);
 r.get("/fiado",exigirPermissao("financeiro.visualizar"),c.fiado);
 r.get("/conciliacao/pendentes",exigirPermissao("financeiro.visualizar"),c.pendentes);

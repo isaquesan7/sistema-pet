@@ -1,0 +1,3 @@
+export function amount(value){const n=Number(value??0);return Number.isFinite(n)?n:0;}
+export function paymentBreakdown(rows=[]){const normalized=rows.map(row=>({...row,valor:Math.max(0,amount(row.valor))}));const total=normalized.reduce((sum,row)=>sum+row.valor,0);return normalized.map(row=>({...row,percent:total>0?100*row.valor/total:0}));}
+export function flowFilter(rows=[],direction="TODOS",search=""){const query=search.trim().toLocaleLowerCase("pt-BR");return rows.filter(row=>(direction==="TODOS"||row.direcao===direction)&&(!query||[row.descricao,row.pessoa,row.empresa?.nomeFantasia,row.forma].some(value=>String(value??"").toLocaleLowerCase("pt-BR").includes(query))));}
