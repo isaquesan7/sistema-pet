@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
+import { TIMEZONE_OPTIONS, CURRENCY_OPTIONS, PREFERENCE_KEYS, phoneInputDigits, phoneMask, initialPreferences, preferenceFieldError, preparePreferences } from "../lib/organizationPreferences.js";
 import UnifiedRoleAcceptancePanel from "../components/UnifiedRoleAcceptancePanel.jsx";
 import {POINTVET_IS_STAGING} from "../lib/stagingEnvironment.js";
 
@@ -103,9 +104,15 @@ function BrandSettings({ organization, loading, canManage, onUpdated }) {
   const config = organization?.configuracao || {};
   const [form, setForm] = useState({
     nomeExibicao: "", logoUrl: "", corPrimaria: "#5b5bd6", corSecundaria: "#14b8a6",
-    telefone: "", whatsapp: "", email: "", site: "", timezone: "America/Bahia", locale: "pt-BR", moeda: "BRL",
+    ...initialPreferences(), site: "", locale: "pt-BR",
   });
   const [file, setFile] = useState(null);
+  const [touched,setTouched]=useState({});
+  const [attempted,setAttempted]=useState(false);
+  const baseline=initialPreferences(config);
+  const {patch:preferencesPatch,errors:preferencesErrors}=preparePreferences(form,baseline);
+  const fieldError=key=>(attempted||touched[key])?preferencesErrors[key]:undefined;
+  const legacyHint=key=>form[key]===baseline[key]&&preferenceFieldError(key,baseline[key])?"Valor cadastrado fora do padrão atual. Corrija para atualizá-lo.":undefined;
   const [previewError,setPreviewError]=useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -122,22 +129,30 @@ function BrandSettings({ organization, loading, canManage, onUpdated }) {
       logoUrl: config.logoUrl || "",
       corPrimaria: config.corPrimaria || "#5b5bd6",
       corSecundaria: config.corSecundaria || "#14b8a6",
-      telefone: config.telefone || "",
-      whatsapp: config.whatsapp || "",
-      email: config.email || "",
+      ...initialPreferences(config),
       site: config.site || "",
-      timezone: config.timezone || "America/Bahia",
       locale: config.locale || "pt-BR",
-      moeda: config.moeda || "BRL",
     });
   }, [organization]);
   useEffect(()=>()=>{selection.current++;},[]);
   const mutation = useMutation({
-    mutationFn: async () => (await api.patch("/organizacao/configuracao", {...form,...(file?{logoArquivo:{mimeType:file.mimeType,base64:file.preview.split(",")[1]}}:{})})).data.configuracao,
-    onSuccess: (next) => { setError(""); setSuccess("Identidade salva com sucesso."); setFile(null);setForm(f=>({...f,logoUrl:next.logoUrl||""}));onUpdated(next); },
+    mutationFn: async (payload) => (await api.patch("/organizacao/configuracao", payload)).data.configuracao,
+    onSuccess: (next) => { setError(""); setSuccess("Identidade salva com sucesso."); setFile(null);setTouched({});setAttempted(false);setForm(f=>({...f,...initialPreferences(next),logoUrl:next.logoUrl||""}));onUpdated(next); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
   const disabled=!canManage||mutation.isPending;
+  function saveIdentity(){
+    setAttempted(true);setSuccess("");
+    if(Object.keys(preferencesErrors).length){
+      setError("Revise os campos destacados antes de salvar.");
+      requestAnimationFrame(()=>document.querySelector(".admin-settings-brand [aria-invalid=true]")?.focus());
+      return;
+    }
+    setError("");
+    const payload={...form};
+    for(const key of PREFERENCE_KEYS)delete payload[key];
+    mutation.mutate({...payload,...preferencesPatch,...(file?{logoArquivo:{mimeType:file.mimeType,base64:file.preview.split(",")[1]}}:{})});
+  }
   async function chooseImage(event){
     const chosen=event.target.files?.[0];event.target.value="";
     if(!chosen||disabled)return;
@@ -183,9 +198,28 @@ function BrandSettings({ organization, loading, canManage, onUpdated }) {
           <div className="form-grid form-grid--2">{[["corPrimaria","Cor principal"],["corSecundaria","Cor secundária"]].map(([key,label])=><FormField key={key} label={label}><div className="color-field"><input type="color" aria-label={label+" (seletor)"} value={/^#[0-9a-f]{6}$/i.test(form[key])?form[key]:"#5b5bd6"} onChange={e=>update(key,e.target.value)} disabled={disabled}/><input className="form-control" value={form[key]} onChange={e=>update(key,e.target.value)} disabled={disabled}/></div></FormField>)}</div>
         </div>
       </div>
-      <div className="admin-form-section"><SectionTitle icon={Contact} title="Contato" description="Informações de contato da organização."/><div className="form-grid form-grid--2">{[["whatsapp","WhatsApp","tel"],["telefone","Telefone","tel"],["email","E-mail","email"],["site","Site","text"]].map(([key,label,type])=><FormField key={key} label={label}><input type={type} className="form-control" value={form[key]} onChange={e=>update(key,e.target.value)} disabled={disabled}/></FormField>)}</div></div>
-      <div className="admin-form-section"><SectionTitle icon={Globe2} title="Preferências regionais"/><div className="form-grid form-grid--2"><FormField label="Fuso horário"><input className="form-control" value={form.timezone} onChange={e=>update("timezone",e.target.value)} disabled={disabled}/></FormField><FormField label="Moeda"><input className="form-control" maxLength={3} value={form.moeda} onChange={e=>update("moeda",e.target.value.toUpperCase())} disabled={disabled}/></FormField></div></div>
-      <div className="form-actions admin-form-actions"><button className="primary-button" type="button" onClick={()=>mutation.mutate()} disabled={disabled||reading}><Save size={17}/>{mutation.isPending?"Salvando...":"Salvar identidade"}</button></div>
+      <div className="admin-form-section"><SectionTitle icon={Contact} title="Contato" description="Informações de contato da organização."/>
+        <div className="form-grid form-grid--2">
+          {[["whatsapp","WhatsApp"],["telefone","Telefone"]].map(([key,label])=><FormField key={key} label={label} error={fieldError(key)} hint={legacyHint(key)}>
+            <input type="tel" inputMode="numeric" autoComplete="tel" className="form-control" placeholder="(00) 90000-0000" aria-invalid={!!fieldError(key)} value={phoneMask(form[key])} onChange={e=>update(key,phoneInputDigits(e.target.value))} onBlur={()=>setTouched(t=>({...t,[key]:true}))} disabled={disabled}/>
+          </FormField>)}
+          <FormField label="E-mail" error={fieldError("email")} hint={legacyHint("email")}>
+            <input type="email" autoComplete="email" className="form-control" placeholder="nome@exemplo.com" aria-invalid={!!fieldError("email")} value={form.email} onChange={e=>update("email",e.target.value)} onBlur={()=>setTouched(t=>({...t,email:true}))} disabled={disabled}/>
+          </FormField>
+          <FormField label="Site"><input className="form-control" value={form.site} onChange={e=>update("site",e.target.value)} disabled={disabled}/></FormField>
+        </div>
+      </div>
+      <div className="admin-form-section"><SectionTitle icon={Globe2} title="Preferências regionais"/>
+        <div className="form-grid form-grid--2">
+          {[["timezone","Fuso horário",TIMEZONE_OPTIONS],["moeda","Moeda",CURRENCY_OPTIONS]].map(([key,label,options])=><FormField key={key} label={label} error={fieldError(key)} hint={legacyHint(key)||(key==="moeda"?"Moeda disponível nas operações do PointVet.":undefined)}>
+            <StyledSelect className="form-control" aria-label={label} aria-invalid={!!fieldError(key)} value={form[key]} onChange={e=>update(key,e.target.value)} disabled={disabled}>
+              {!options.some(([id])=>id===form[key])&&<option value={form[key]} disabled>{form[key]} (cadastro anterior)</option>}
+              {options.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+            </StyledSelect>
+          </FormField>)}
+        </div>
+      </div>
+      <div className="form-actions admin-form-actions"><button className="primary-button" type="button" onClick={saveIdentity} disabled={disabled||reading}><Save size={17}/>{mutation.isPending?"Salvando...":"Salvar identidade"}</button></div>
     </section>
   );
 }
@@ -317,5 +351,6 @@ function UnifiedPdvPreference({canManage,organization,onUpdated}){
  <p style={{fontSize:14,lineHeight:1.6,marginTop:12}}><strong>{preferred?"Selecionado: PDV Inteligente":"Selecionado: PDV por empresa"}.</strong> O catálogo muda na mesma página <strong>PDV</strong>. Esta preferência não libera pagamentos: o fechamento multiempresa depende de autorização independente na API, de caixas válidos e dos controles de segurança. Sem autorização, vendas individuais continuam disponíveis temporariamente.</p>
  </section>;
 }
+
 
 

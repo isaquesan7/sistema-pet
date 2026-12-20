@@ -10,7 +10,7 @@ import "../../src/index.css";
 
 const permissions=["organizacao.gerenciar","cadastros.gerenciar","catalogo.gerenciar","fiscal.gerenciar","fiscal.emitir","fiscal.cancelar"];
 const a={id:"company-a",organizacaoId:"org-a",nomeFantasia:"Clínica Alfa",cnpj:"00000000000001",permissoes:permissions},b={id:"company-b",organizacaoId:"org-b",nomeFantasia:"Clínica Beta",permissoes:[]};
-const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica Alfa",logoUrl:"",corPrimaria:"#6553ce",corSecundaria:"#14b8a6",timezone:"America/Sao_Paulo",moeda:"BRL"}};
+const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica Alfa",logoUrl:"",corPrimaria:"#6553ce",corSecundaria:"#14b8a6",timezone:"America/Sao_Paulo",moeda:"BRL",whatsapp:"71912345678",telefone:"",email:""}};
 setStoredSession({accessToken:"ci",usuario:{id:"user",empresas:[a,b],organizacoes:[org,{id:"org-b",nome:"Clínica Beta"}]}},false);setSelectedCompanyId(a.id);
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII=";
 const calls=[];let failUpload=true,config={regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",empresa:a,provedorFiscal:"development",serieNfe:"1"};
@@ -52,6 +52,24 @@ const pick=file=>{const dt=new DataTransfer();dt.items.add(file);const el=docume
 const pngFile=()=>new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],"marca.png",{type:"image/png"});
 async function run(){
  await until(()=>field("Nome de exibição")?.value==="Clínica Alfa","brand");overflow();
+ assert(field("WhatsApp").value==="(71) 91234-5678","existing contact mask");
+ const patchCount=()=>calls.filter(c=>c.method==="PATCH"&&c.path==="/organizacao/configuracao").length;
+ const beforeContacts=patchCount();
+ input(field("WhatsApp"),"719123456789");input(field("E-mail"),"inválido");await click("Salvar identidade");
+ await until(()=>document.body.textContent.includes("Revise os campos destacados"),"contact validation");
+ assert(patchCount()===beforeContacts,"invalid contact sent");
+ assert(field("WhatsApp").getAttribute("aria-invalid")==="true"&&field("E-mail").getAttribute("aria-invalid")==="true","missing field errors");
+ input(field("WhatsApp"),"+55 (71) 99876-5432");input(field("Telefone"),"7134567890");input(field("E-mail"),"contato@example.com");
+ await until(()=>field("WhatsApp").value==="(71) 99876-5432"&&field("Telefone").value==="(71) 3456-7890","contact masks");
+ const timezoneTrigger=document.querySelector('[role="combobox"][aria-label="Fuso horário"]');timezoneTrigger.scrollIntoView({block:"center"});timezoneTrigger.click();
+ const bahia=await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Salvador")),"timezone options");bahia.click();
+ const currencyTrigger=document.querySelector('[role="combobox"][aria-label="Moeda"]');currencyTrigger.scrollIntoView({block:"center"});currencyTrigger.click();
+ await until(()=>document.querySelector('[role="option"]')?.textContent.includes("Real brasileiro"),"currency options");assert(document.querySelectorAll('[role="option"]').length===1,"unsupported currency exposed");document.querySelector('[role="option"]').click();
+ await click("Salvar identidade");await until(()=>document.body.textContent.includes("Identidade salva"),"contacts saved");
+ const contactPatch=calls.filter(c=>c.method==="PATCH"&&c.path==="/organizacao/configuracao").at(-1).body;
+ assert(contactPatch.whatsapp==="71998765432"&&contactPatch.telefone==="7134567890"&&contactPatch.email==="contato@example.com"&&contactPatch.timezone==="America/Bahia","normalized contact patch");
+ await until(()=>field("WhatsApp").value==="(71) 99876-5432","saved contact mask");overflow();
+
  pick(new File(["bad"],"bad.svg",{type:"image/svg+xml"}));await until(()=>document.body.textContent.includes("Selecione uma imagem"),"invalid file");
  pick(pngFile());await until(()=>document.body.textContent.includes("marca.png"),"preview");
  assert(document.querySelector(".brand-preview img")?.src.startsWith("data:image/png"),"no preview");
@@ -78,3 +96,4 @@ async function run(){
  document.documentElement.dataset.adminTest="pass";
 }
 run().catch(e=>{document.documentElement.dataset.adminTest="fail";document.documentElement.dataset.adminError=e.stack||e.message;});
+

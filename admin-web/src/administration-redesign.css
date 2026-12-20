@@ -139,3 +139,9 @@
 .pv-administration .fiscal-detail-items>div{padding:12px}
 @media(max-width:850px){.pv-administration .admin-brand-layout{grid-template-columns:1fr}.pv-administration .admin-color-preview{grid-template-columns:1fr 1fr}.pv-administration .settings-section{padding:17px}.pv-administration .admin-fiscal-heading{padding:17px}.pv-administration .fiscal-list-panel .admin-list-toolbar{padding:0 17px 15px}.pv-administration .admin-tabs{width:100%}.pv-administration .module-grid{grid-template-columns:1fr}}
 @media(max-width:550px){.pv-administration .admin-result-count{margin-left:0}.pv-administration .admin-list-toolbar>*{max-width:100%}.pv-administration .admin-list-toolbar .admin-search{flex-basis:100%}.pv-administration .admin-context{padding:10px}.pv-administration .settings-section__top{align-items:stretch}.pv-administration .fiscal-config-form,.pv-administration .fiscal-config-summary,.pv-administration .fiscal-checklist{padding:0 15px 15px}.pv-administration .fiscal-stat{min-height:94px}.pv-administration .admin-brand-fields .form-grid,.pv-administration .admin-form-section .form-grid{grid-template-columns:1fr}.pv-administration .admin-tabs button{flex:1 1 auto}}
+
+
+.pv-administration .admin-settings-brand .form-control[aria-invalid=true]{border-color:#dc6969;background:#fffafa}
+.pv-administration .admin-settings-brand .form-control[aria-invalid=true]:focus{outline:2px solid #f5b6b6;outline-offset:1px}
+.pv-administration .admin-settings-brand .form-field__error{color:#b42318;font-size:12px}
+.pv-administration .admin-settings-brand .form-field__hint{font-size:12px}
