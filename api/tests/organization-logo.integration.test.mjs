@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import jwt from "jsonwebtoken";
 import app from "../src/app.js";
 import prisma from "../src/config/prisma.js";
+import {atualizarConfiguracaoSchema} from "../src/modules/organizacoes/organizacoes.schema.js";
 import {parseLogo,MAX_LOGO_BYTES} from "../src/modules/organizacoes/organization-logo.js";
 
 const png={mimeType:"image/png",base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII="};
@@ -12,6 +13,15 @@ test("organization logo: raster signature, canonical base64, size and strict pay
  for(const file of [null,{...png,mimeType:"image/svg+xml"},{...png,base64:"AAAA"},{...png,base64:"!!=="},{...png,key:"support/private/test"}])assert.throws(()=>parseLogo(file),/LOGO_INVALIDA/);
  const large=Buffer.alloc(MAX_LOGO_BYTES+1);Buffer.from("89504e470d0a1a0a","hex").copy(large);
  assert.throws(()=>parseLogo({...png,base64:large.toString("base64")}),/LOGO_GRANDE/);
+});
+test("organization contacts and preferences: normalized contact formats and compatible values",()=>{
+ const schema=atualizarConfiguracaoSchema;
+ const data=schema.parse({whatsapp:"+55 (71) 91234-5678",telefone:"(71) 3456-7890",email:" contato@example.com ",timezone:"America/Bahia",moeda:"BRL"});
+ assert.equal(data.whatsapp,"71912345678");assert.equal(data.telefone,"7134567890");assert.equal(data.email,"contato@example.com");
+ assert.deepEqual(schema.parse({whatsapp:"",telefone:null,email:" "}),{whatsapp:"",telefone:null,email:""});
+ for(const value of [{whatsapp:"123"},{telefone:"719123456789"},{telefone:"551234567890"},{whatsapp:"(71) 81234-5678"},{telefone:"a71912345678"},{email:"contato@"},{timezone:"America/Manaus"},{moeda:"USD"}])assert.equal(schema.safeParse(value).success,false,JSON.stringify(value));
+ assert.equal(schema.safeParse({timezone:"America/Sao_Paulo"}).success,true);
+ assert.deepEqual(schema.parse({nomeExibicao:"Outra marca"}),{nomeExibicao:"Outra marca"});
 });
 test("organization logo: HTTP permission, scoped writes, stable public raster, storage failure and legacy URL",async t=>{
  assert.equal(process.env.GITHUB_ACTIONS,"true");assert.equal(process.env.NODE_ENV,"test");assert.equal(process.env.DATABASE_URL,"postgresql://pointvet_ci:pointvet_ci_only@localhost:5432/pointvet_unified_ci");
@@ -73,4 +83,18 @@ test("organization logo: HTTP permission, scoped writes, stable public raster, s
  await request("PATCH","/configuracao",200,{nomeExibicao:"Sem storage"});
  await request("PATCH","/configuracao",503,{logoArquivo:png});
  assert.equal((await getConfig()).logoUrl,"https://new.example.test/logo.jpg");
+ await request("PATCH","/configuracao",200,{whatsapp:"+55 (71) 91234-5678",telefone:"(71) 3456-7890",email:" contato@example.com ",timezone:"America/Bahia",moeda:"BRL"});
+ const contacts=await getConfig();
+ assert.equal(contacts.whatsapp,"71912345678");assert.equal(contacts.telefone,"7134567890");assert.equal(contacts.email,"contato@example.com");assert.equal(contacts.timezone,"America/Bahia");assert.equal(contacts.moeda,"BRL");
+ for(const value of [{whatsapp:"123"},{telefone:"719123456789"},{email:"sem-arroba"},{timezone:"America/Manaus"},{moeda:"USD"}]){
+  await request("PATCH","/configuracao",400,{...value,nomeExibicao:"Não salvar contato"});
+  assert.deepEqual(await getConfig(),contacts);
+ }
+ await request("PATCH","/configuracao",200,{whatsapp:"",telefone:null,email:""});
+ const cleared=await getConfig();assert.equal(cleared.whatsapp,"");assert.equal(cleared.telefone,null);assert.equal(cleared.email,null);
+ // Synthetic legacy data: unrelated edits must not normalize or erase it.
+ await prisma.configuracaoOrganizacao.update({where:{organizacaoId:a},data:{telefone:"123",moeda:"USD",timezone:"America/Manaus",email:"legacy"}});
+ await request("PATCH","/configuracao",200,{nomeExibicao:"Preserva legado"});
+ const legacy=await getConfig();assert.equal(legacy.telefone,"123");assert.equal(legacy.moeda,"USD");assert.equal(legacy.timezone,"America/Manaus");assert.equal(legacy.email,"legacy");
 });
+
