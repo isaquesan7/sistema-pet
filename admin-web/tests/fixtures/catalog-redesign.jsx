@@ -34,7 +34,7 @@ api.defaults.adapter=async config=>{
   const body=JSON.parse(config.data);writes.push({method,path,body});
   if(method==="post"&&path==="/catalogo/categorias"){const categoria={id:"new-cat-"+writes.length,...body,ativo:true};categories.push(categoria);data={categoria};}
   else if(method==="post"&&path==="/estoque/entradas"){data={entrada:{id:"entry-ci"}};}
-  else if(method==="post"){const item={id:"created-"+writes.length,...body,codigoInterno:body.codigoInterno||"AUTO-CI-"+writes.length,markupPercentual:50,margemBrutaPercentual:33.33};entries.push(item);data={item};}
+  else if(method==="post"){const item={id:"created-"+writes.length,...body,codigoInterno:body.codigoInterno||"AUTO-CI-"+writes.length,markupPercentual:50,margemBrutaPercentual:33.33};if(body.produto){item.produto={...body.produto,id:"stock-"+writes.length,custoMedio:body.custoReferencia};if(body.produto.somenteInsumo){item.precoVenda=0;item.markupPercentual=null;item.margemBrutaPercentual=null;}}entries.push(item);data={item};}
   else if(method==="patch"){const id=path.split("/").at(-1);entries=entries.map(x=>x.id===id?{...x,...body}:x);data={item:entries.find(x=>x.id===id)};}
   else throw Error("Unexpected write "+path);
  }
@@ -101,12 +101,29 @@ async function run(){
  await until(()=>d.textContent.includes("LOTE-CI")&&d.textContent.includes("30/06/2027"),"existing lot and expiry visible");
  inputValue(field(d,"Nome *"),"Ração CI atualizada");btn("Salvar alterações",d).click();await until(()=>!dialog()&&labelled("Editar Ração CI atualizada"),"product updated");
  const patch=writes.find(x=>x.method==="patch");assert(!Object.hasOwn(patch.body,"tipo")&&patch.body.produto.unidade==="QUILOGRAMA"&&patch.body.produto.controlaValidade&&patch.body.precoVenda===18,"edit didn't preserve existing product");
+ // New supply-only controls and list presentation, before changing to service.
+ btn("Novo produto").click();d=await until(()=>dialog()?.getAttribute("aria-label")==="Novo produto"&&dialog(),"new internal product");
+ checkbox(d,"Somente insumo").click();await until(()=>dialog()?.getAttribute("aria-label")==="Novo insumo","internal type");
+ assert(!field(d,"Preço de venda (R$)")&&!field(d,"Markup sobre custo (%)")&&field(d,"Custo unitário (R$)"),"sale fields must be absent");
+ assert(checkbox(d,"Controlar estoque").checked&&checkbox(d,"Controlar estoque").disabled,"stock mandatory");
+ inputValue(field(d,"Nome *"),"Seringa CI");inputValue(field(d,"Custo unitário (R$)"),"2.5");checkDrawer(d);
+ btn("Cadastrar insumo",d).click();await until(()=>!dialog(),"internal saved");
+ const insumo=writes.find(x=>x.body?.nome==="Seringa CI");assert(insumo.body.produto.somenteInsumo&&!Object.hasOwn(insumo.body,"precoVenda")&&insumo.body.custoReferencia===2.5,"internal payload");
+ await choose(document,"Filtrar uso do produto","Insumos");await until(()=>labelled("Editar Seringa CI"),"internal filter");
+ const row=labelled("Editar Seringa CI").closest("tr");assert(row.querySelector(".catalog-item-icon").dataset.serviceTone==="supply"&&row.textContent.includes("Uso interno")&&!row.textContent.includes("33,33%"),"internal row");
+ btn("Limpar filtros").click();await until(()=>labelled("Editar Ração CI atualizada"),"clear use filter");
  btn("Serviços").click();await until(()=>labelled("Editar Banho CI")&&btn("Novo serviço"),"service list");
  assert(labelled("Editar Banho CI").closest("tr").querySelector(".catalog-item-icon").dataset.serviceTone==="grooming","grooming icon");
  assert(labelled("Editar Consulta CI").closest("tr").querySelector(".catalog-item-icon").dataset.serviceTone==="clinical","clinical icon");
  btn("Novo serviço").click();d=await until(()=>dialog()?.getAttribute("aria-label")==="Novo serviço"&&dialog(),"new service");checkDrawer(d);
  assert(d.textContent.includes("Configurações do serviço")&&!d.textContent.includes("Produto e estoque"),"wrong service sections");
  assert(field(d,"Comissão (%)").disabled,"commission should be disabled");
+ await until(()=>btn("Adicionar insumo",d)&&!btn("Adicionar insumo",d).disabled,"supplies available");btn("Adicionar insumo",d).click();
+ await until(()=>d.querySelector(".pv-supply-row"),"supply composition row");
+ await choose(d,"Insumo 1","Seringa CI");
+ await until(()=>d.querySelector(".pv-supply-total").textContent.includes("2,50"),"supply cost total");
+ assert(d.querySelector(".pv-supply-row-head").textContent.includes("Seringa CI"),"supply identification");
+ labelled("Remover insumo 1",d).click();await until(()=>!d.querySelector(".pv-supply-row"),"remove supply");checkDrawer(d);
  inputValue(field(d,"Nome *"),"Serviço novo CI");inputValue(field(d,"Preço de venda (R$)"),"50");inputValue(field(d,"Duração estimada (min)"),"55");
  checkbox(d,"Gera comissão").click();await until(()=>!field(d,"Comissão (%)").disabled,"commission enabled");
  inputValue(field(d,"Comissão (%)"),"12.5");checkbox(d,"Exige profissional").click();checkbox(d,"Permite agendamento").click();checkbox(d,"Item ativo").click();

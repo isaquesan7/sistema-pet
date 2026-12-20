@@ -62,7 +62,7 @@ async function run(){
  await until(()=>document.body.innerText.includes("Nenhum produto ativo da categoria vermífugo"),"empty category");
  document.querySelector('[aria-label="Cadastrar vermífugo"]').click();await until(()=>button("Criar categoria"),"category shortcut");
  (await until(()=>button("Criar categoria")&&!button("Criar categoria").disabled&&button("Criar categoria"),"create category ready")).click();await until(()=>!button("Criar categoria")&&field("Nome do produto *")&&!field("Nome do produto *").disabled,"category created");
- fill("Nome do produto *","Vermífugo CI");fill("Custo (R$) *","10");fill("Preço de venda (R$) *","20");await until(()=>button("Cadastrar produto")&&!button("Cadastrar produto").disabled,"quick product ready");button("Cadastrar produto").click();
- await until(()=>document.querySelector('[aria-label="Produto · vermífugo *"]')?.textContent.includes("Vermífugo CI"),"new product selected");assert(writes[2].body.nome==="Vermífugo"&&writes[3].body.categoriaId==="worm","wrong quick category");layout();
+ fill("Nome do produto *","Vermífugo CI");fill("Custo (R$) *","10");assert(!field("Preço de venda (R$) *"),"internal supply must not have a sale price field");await until(()=>button("Cadastrar produto")&&!button("Cadastrar produto").disabled,"quick product ready");button("Cadastrar produto").click();
+ await until(()=>document.querySelector('[aria-label="Produto · vermífugo *"]')?.textContent.includes("Vermífugo CI"),"new product selected");assert(writes[2].body.nome==="Vermífugo"&&writes[3].body.categoriaId==="worm"&&writes[3].body.produto.somenteInsumo===true&&writes[3].body.custoReferencia===10&&!Object.hasOwn(writes[3].body,"precoVenda"),"wrong quick category");layout();
  document.documentElement.dataset.applicationTest="pass";
 }run().catch(fail);
