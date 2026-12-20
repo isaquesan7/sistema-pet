@@ -26,9 +26,11 @@ const supportWriteLimit=rateLimit({windowMs:60*60*1000,limit:25,standardHeaders:
 router.get("/suporte",autenticarUsuario,selecionarEmpresaParaAssinatura,exigirGestorOrganizacao,support.listSupport);
 router.post("/suporte",autenticarUsuario,selecionarEmpresaParaAssinatura,exigirGestorOrganizacao,supportWriteLimit,support.openSupport);
 router.get("/suporte/:id",autenticarUsuario,selecionarEmpresaParaAssinatura,exigirGestorOrganizacao,support.supportThread);
+router.get("/suporte/:id/anexos/:anexoId",autenticarUsuario,selecionarEmpresaParaAssinatura,exigirGestorOrganizacao,support.downloadSupportAttachment);
 router.post("/suporte/:id/respostas",autenticarUsuario,selecionarEmpresaParaAssinatura,exigirGestorOrganizacao,supportWriteLimit,support.replySupport);
 router.get("/plataforma/suporte",autenticarUsuario,exigirSuperAdmin,support.listSupport);
 router.get("/plataforma/suporte/:id",autenticarUsuario,exigirSuperAdmin,support.supportThread);
+router.get("/plataforma/suporte/:id/anexos/:anexoId",autenticarUsuario,exigirSuperAdmin,support.downloadSupportAttachment);
 router.post("/plataforma/suporte/:id/respostas",autenticarUsuario,exigirSuperAdmin,supportWriteLimit,support.replySupport);
 router.patch("/plataforma/suporte/:id/status",autenticarUsuario,exigirSuperAdmin,supportWriteLimit,support.changeSupportStatus);
 

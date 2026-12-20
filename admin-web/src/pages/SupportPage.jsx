@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import StyledSelect from "../components/StyledSelect.jsx";
 import Modal from "../components/Modal.jsx";
+import {SupportAttachmentPicker,SupportMessageAttachments,encodeSupportFiles} from "../components/SupportAttachments.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import api, { getApiErrorMessage } from "../lib/api.js";
 import "../operations-redesign.css";
@@ -64,6 +65,8 @@ function SupportWorkspace({ platform, identity, scope }) {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [newTicket, setNewTicket] = useState(false);
   const [drafts, setDrafts] = useState({});
+  const [fileDrafts, setFileDrafts] = useState({});
+  const context = {identity,scope,platform};
   const list = useQuery({
     queryKey, queryFn: async ({ signal }) => (await api.get(base, { signal })).data.dados,
     refetchInterval: 60000,
@@ -83,6 +86,7 @@ function SupportWorkspace({ platform, identity, scope }) {
     setNewTicket(false); setSearch(""); setStatusFilter(""); setCategoryFilter(""); setSelected(id); refresh();
   }
   function setDraft(id, value) { setDrafts(current => ({ ...current, [id]: value })); }
+  function setFiles(id,value){setFileDrafts(current=>({...current,[id]:value}));}
   return <div className="page-stack pv-operation-page pv-support-page">
     <section className="page-heading pv-operation-hero">
       <div className="pv-care-title"><span className="pv-care-title-icon"><Headset size={27} aria-hidden="true" /></span>
@@ -141,20 +145,21 @@ function SupportWorkspace({ platform, identity, scope }) {
         </div>
       </aside>
       {selected ? <SupportThread key={selected} id={selected} ticket={activeTicket} queryKey={queryKey} base={base} platform={platform}
-        reply={drafts[selected] || ""} setReply={value => setDraft(selected, value)} onBack={() => setSelected(null)} /> :
+        reply={drafts[selected] || ""} setReply={value => setDraft(selected, value)} files={fileDrafts[selected] || []} setFiles={value=>setFiles(selected,value)} context={context} onBack={() => setSelected(null)} /> :
         <section className="panel pv-support-conversation pv-support-conversation--empty"><EmptyState icon={MessageCircle} title="Selecione um chamado"
           text={platform ? "Abra uma conversa da fila para responder e acompanhar a solicitação." : "Escolha um chamado na lista para ver a conversa e responder à equipe PointVet."} /></section>}
     </section>
-    {newTicket && !platform && <NewTicketModal base={base} onClose={() => setNewTicket(false)} onOpened={opened} />}
+    {newTicket && !platform && <NewTicketModal base={base} context={context} onClose={() => setNewTicket(false)} onOpened={opened} />}
   </div>;
 }
 
-function NewTicketModal({ base, onClose, onOpened }) {
+function NewTicketModal({ base, context, onClose, onOpened }) {
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState("GERAL");
   const [message, setMessage] = useState("");
+  const [files,setFiles]=useState([]);
   const open = useMutation({
-    mutationFn: async () => api.post(base, { subject: subject.trim(), category, body: message.trim() }),
+    mutationFn: async () => {const attachments=await encodeSupportFiles(files,context);return api.post(base, { subject: subject.trim(), category, body: message.trim(), attachments },{timeout:90000});},
     onSuccess: response => onOpened(response.data.id),
   });
   const canSend = subject.trim().length >= 4 && Boolean(message.trim()) && !open.isPending;
@@ -172,12 +177,13 @@ function NewTicketModal({ base, onClose, onOpened }) {
         {Object.entries(CATEGORIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </StyledSelect></label>
       <label className="field"><span>Descrição *</span><textarea required rows={6} maxLength={4000} value={message} disabled={open.isPending} onChange={e => setMessage(e.target.value)} placeholder="Descreva o ocorrido, o que você tentou fazer e a mensagem de erro, se houver." /></label>
+      <SupportAttachmentPicker files={files} onChange={setFiles} disabled={open.isPending}/>
       <div className="pv-support-form-hint"><span>Não inclua senhas ou dados de pagamento.</span><span>{message.length}/4000</span></div>
     </form>
   </Modal>;
 }
 
-function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, onBack }) {
+function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, files, setFiles, context, onBack }) {
   const qc = useQueryClient();
   const threadKey = [...queryKey, id];
   const thread = useQuery({
@@ -191,10 +197,11 @@ function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, 
   const actualStatus = thread.data?.status || ticket?.status;
   const currentStatus = statusDraft ?? actualStatus ?? "ABERTO";
   const respond = useMutation({
-    mutationFn: async body => api.post(base + "/" + id + "/respostas", { body }),
+    mutationFn: async body => {const attachments=await encodeSupportFiles(files,context);return api.post(base + "/" + id + "/respostas", { body,attachments },{timeout:90000});},
     onSuccess: () => {
       followBottom.current = true;
       setReply("");
+      setFiles([]);
       setStatusDraft(null);
       qc.invalidateQueries({ queryKey });
     },
@@ -209,7 +216,7 @@ function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, 
   useEffect(() => {
     if (followBottom.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [messages.length, messages.at(-1)?.id]);
-  const canSend = thread.isSuccess && Boolean(reply.trim()) && !respond.isPending && !change.isPending;
+  const canSend = thread.isSuccess && Boolean(reply.trim()||files.length) && !respond.isPending && !change.isPending;
   return <section className="panel pv-support-conversation" aria-label="Conversa do chamado">
     <header className="pv-support-thread-head">
       <div className="pv-support-thread-main">
@@ -244,7 +251,7 @@ function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, 
             <span className={"pv-support-avatar" + (message.isStaff ? " is-staff" : "")} aria-hidden="true">{message.isStaff ? <Headset size={18} /> : initials(author)}</span>
             <div className="pv-support-message-content">
               <div className="pv-support-message-author">{author}{message.isStaff && <span>Equipe PointVet</span>}</div>
-              <div className="pv-support-bubble"><p>{message.body}</p><time dateTime={message.createdAt} title={dateTime(message.createdAt)}>{timeLabel(message.createdAt)}</time></div>
+              <div className="pv-support-bubble">{message.body&&<p>{message.body}</p>}<SupportMessageAttachments attachments={message.attachments} base={base} ticketId={id} context={context}/><time dateTime={message.createdAt} title={dateTime(message.createdAt)}>{timeLabel(message.createdAt)}</time></div>
             </div>
           </article>
         </div>;
@@ -254,7 +261,8 @@ function SupportThread({ id, ticket, queryKey, base, platform, reply, setReply, 
       {respond.isError && <div className="alert alert--error" role="alert">{getApiErrorMessage(respond.error)}</div>}
       {actualStatus === "RESOLVIDO" && <div className="pv-support-reopen"><CircleHelp size={16} aria-hidden="true" />Uma nova resposta reabre o chamado.</div>}
       <label htmlFor="pv-support-reply">Nova resposta</label>
-      <textarea id="pv-support-reply" rows={3} maxLength={4000} value={reply} disabled={!thread.isSuccess || respond.isPending || change.isPending} onChange={e => setReply(e.target.value)} placeholder="Escreva sua mensagem..." required />
+      <textarea id="pv-support-reply" rows={3} maxLength={4000} value={reply} disabled={!thread.isSuccess || respond.isPending || change.isPending} onChange={e => setReply(e.target.value)} placeholder="Escreva sua mensagem ou anexe um arquivo..." />
+      <SupportAttachmentPicker compact files={files} onChange={setFiles} disabled={!thread.isSuccess||respond.isPending||change.isPending}/>
       <div className="pv-support-composer-foot"><span>{reply.length}/4000 · Atendimento por chamados</span><button type="submit" className="primary-button" disabled={!canSend}><Send size={17} />{respond.isPending ? "Enviando..." : "Enviar resposta"}</button></div>
     </form>
   </section>;
