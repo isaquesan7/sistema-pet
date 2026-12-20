@@ -5,6 +5,7 @@ const texto = z.string().trim().optional().nullable();
 export const atualizarConfiguracaoSchema = z.object({
   nomeExibicao: texto,
   logoUrl: texto,
+  logoArquivo: z.object({ mimeType: z.string(), base64: z.string() }).strict().optional(),
   corPrimaria: texto,
   corSecundaria: texto,
   telefone: texto,
@@ -24,3 +25,4 @@ export const atualizarModuloSchema = z.object({
   habilitado: z.boolean(),
   configuracao: z.record(z.string(), z.unknown()).optional().nullable(),
 });
+

@@ -1,4 +1,6 @@
 import { atualizarConfiguracaoSchema, atualizarModuloSchema } from "./organizacoes.schema.js";
+import prisma from "../../config/prisma.js";
+import {parseLogo,publicLogoUrl,uploadLogo,removeLogo,readLogo} from "./organization-logo.js";
 import * as service from "./organizacoes.service.js";
 import { registrarAuditoria } from "../../utils/auditoria.js";
 
@@ -35,7 +37,30 @@ export async function atualizarConfiguracao(req, res, next) {
     }
 
     const anterior = req.organizacao.configuracao;
-    const configuracao = await service.atualizarConfiguracao(req.organizacao.id, parsed.data);
+    const {logoArquivo,...dados}=parsed.data;
+    let file;
+    if(logoArquivo){
+      try {
+        file=parseLogo(logoArquivo);
+        dados.logoUrl=publicLogoUrl(file.id);
+        await uploadLogo(file);
+      } catch(e) {
+        if(file&&dados.logoUrl){try{await removeLogo(file);}catch{}}
+        return res.status(e.message==="LOGO_GRANDE"||e.message==="LOGO_INVALIDA"?400:503).json({
+          success:false,message:e.message==="LOGO_GRANDE"?"A logomarca pode ter até 2 MB.":e.message==="LOGO_INVALIDA"?"Imagem inválida. Use JPG, PNG ou WEBP.":"Não foi possível enviar a logomarca. Tente novamente."
+        });
+      }
+    }
+    let configuracao;
+    try {
+      configuracao=await service.atualizarConfiguracao(req.organizacao.id,dados);
+    } catch(e){
+      if(file){try{
+        const linked=await prisma.configuracaoOrganizacao.findFirst({where:{logoUrl:dados.logoUrl},select:{id:true}});
+        if(!linked)await removeLogo(file);
+      }catch{console.error("PointVet: compensação de logomarca pendente");}}
+      throw e;
+    }
 
     await registrarAuditoria({
       organizacaoId: req.organizacao.id,
@@ -102,4 +127,16 @@ export async function atualizarModulo(req, res, next) {
     }
     next(error);
   }
+}
+
+
+// Branding is intentionally public, like an external logo URL. Only current
+// organization logos are returned and only raster image content is accepted.
+export async function obterLogomarca(req,res,next){
+  try{
+    const image=await readLogo(prisma,req.params.id);
+    if(!image)return res.status(404).json({success:false,message:"Logomarca não encontrada."});
+    res.set({"Content-Type":image.mimeType,"Cross-Origin-Resource-Policy":"cross-origin","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"});
+    return res.send(image.body);
+  }catch(e){if(e.message==="LOGO_STORAGE")return res.status(503).json({success:false,message:"Logomarca indisponível."});next(e);}
 }

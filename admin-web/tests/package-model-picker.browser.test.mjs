@@ -81,3 +81,7 @@ test("reports redesign: mobile seven tabs and responsive filters, search, CSV, c
 
 test("support center: desktop customer inbox, chat, status and platform console, organization isolation", {timeout:90000}, t=>runBrowser(t,{fixture:"support-redesign",dataset:"supportTest",errorKey:"supportError",timezone:"America/Sao_Paulo"}));
 test("support center: mobile conversation navigation, modal, no overflow and scoped operations", {timeout:90000}, t=>runBrowser(t,{fixture:"support-redesign",dataset:"supportTest",errorKey:"supportError",timezone:"America/Sao_Paulo",width:390,height:844}));
+
+
+test("fiscal and settings: desktop logo upload, retry, all tabs, fiscal forms and permissions",{timeout:90000},t=>runBrowser(t,{fixture:"administration-redesign",dataset:"adminTest",errorKey:"adminError"}));
+test("fiscal and settings: mobile logo upload, tabs, dialogs and responsive layout",{timeout:90000},t=>runBrowser(t,{fixture:"administration-redesign",dataset:"adminTest",errorKey:"adminError",width:390,height:844}));

@@ -315,6 +315,11 @@ on:
       - "admin-web/tests/unified-context.test.mjs"
       - "admin-web/src/lib/unifiedDraft.js"
       - "admin-web/src/pages/SettingsPage.jsx"
+      - "admin-web/src/pages/FiscalPage.jsx"
+      - "admin-web/src/administration-redesign.css"
+      - "admin-web/tests/fixtures/administration-redesign.*"
+      - "api/src/modules/organizacoes/**"
+      - "api/tests/organization-logo.integration.test.mjs"
       - "admin-web/src/pages/FinancePage.jsx"
       - "admin-web/src/pages/ReportsPage.jsx"
       - "admin-web/src/reports-redesign.css"
@@ -385,6 +390,11 @@ on:
       - "api/prisma/migrations/20261014183000_unified_mock_receivers_status_evidence/**"
       - "api/prisma/migrations/20261014193000_unified_manual_receipt_declarations/**"
       - "admin-web/src/pages/SettingsPage.jsx"
+      - "admin-web/src/pages/FiscalPage.jsx"
+      - "admin-web/src/administration-redesign.css"
+      - "admin-web/tests/fixtures/administration-redesign.*"
+      - "api/src/modules/organizacoes/**"
+      - "api/tests/organization-logo.integration.test.mjs"
       - ".github/workflows/pointvet-unified-pdv-foundation.yml"
   workflow_dispatch:
 jobs:
@@ -671,7 +681,7 @@ jobs:
         working-directory: api
         env:
           NODE_ENV: test
-        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs tests/relatorios-integridade.integration.test.mjs tests/support-attachments.integration.test.mjs
+        run: node --import tsx --test tests/catalogo-identificacao.integration.test.mjs tests/funcionarios-matricula.integration.test.mjs tests/clinical-record.integration.test.mjs tests/clinical-issuance.integration.test.mjs tests/clinical-application.integration.test.mjs tests/clinical-service.integration.test.mjs tests/clinical-return.integration.test.mjs tests/clinical-agenda.integration.test.mjs tests/financeiro-integridade.integration.test.mjs tests/relatorios-integridade.integration.test.mjs tests/support-attachments.integration.test.mjs tests/organization-logo.integration.test.mjs
 
       # This test leaves synthetic sales in the disposable database. Run it
       # after legacy tests that intentionally assert an initially empty ledger.
@@ -719,6 +729,7 @@ jobs:
       - name: M.5.73 apply 22 then 35 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 
 
