@@ -29,6 +29,8 @@ test("organization logo: HTTP permission, scoped writes, stable public raster, s
  };
  t.after(()=>{globalThis.fetch=fetchOriginal;});
  await prisma.organizacao.createMany({data:[{id:a,slug:a,nome:"Brand CI A"},{id:b,slug:b,nome:"Brand CI B"}]});
+ const plan=await prisma.planoSaaS.create({data:{slug:"logo-ci-"+suffix,nome:"Logo CI"}});
+ await prisma.assinaturaSaaS.createMany({data:[{organizacaoId:a,planoId:plan.id,status:"ATIVA"},{organizacaoId:b,planoId:plan.id,status:"ATIVA"}]});
  await prisma.empresa.createMany({data:[{id:ca,organizacaoId:a,nomeFantasia:"A",razaoSocial:"Brand A",tipo:"LOJA_CONSULTORIO",cnpj:"86"+String(Date.now()).slice(-12)},{id:cb,organizacaoId:b,nomeFantasia:"B",razaoSocial:"Brand B",tipo:"LOJA_CONSULTORIO",cnpj:"87"+String(Date.now()).slice(-12)}]});
  await prisma.usuario.createMany({data:[user,member].map(id=>({id,nome:id,email:id+"@ci.invalid",senhaHash:"synthetic"}))});
  await prisma.usuarioOrganizacao.createMany({data:[{usuarioId:user,organizacaoId:a,papel:"ADMINISTRADOR"},{usuarioId:member,organizacaoId:a,papel:"MEMBRO"}]});
