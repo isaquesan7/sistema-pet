@@ -80,6 +80,15 @@ SELECT 'CONSTRAINT:'||c.conrelid::regclass::text||':'||c.conname,
  JOIN pg_namespace n ON n.oid=c.connamespace
  WHERE n.nspname='public'
  ORDER BY c.conrelid::regclass::text,c.conname;
+-- Fiscal numbering and integrity functions/triggers are part of the restore gate.
+SELECT 'NFCE_FUNCTION:'||p.proname, md5(pg_get_functiondef(p.oid))
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='public' AND (p.proname LIKE 'pointvet_nfce_%' OR p.proname='pointvet_fiscal_crt')
+ ORDER BY p.proname;
+SELECT 'NFCE_TRIGGER:'||t.tgname, md5(pg_get_triggerdef(t.oid))
+ FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='public' AND NOT t.tgisinternal AND (t.tgname LIKE 'pointvet_nfce_%' OR t.tgname='pointvet_fiscal_crt_sync')
+ ORDER BY t.tgname;
 SELECT 'SCHEMA:SEQUENCE',count(*)::bigint,
  md5(coalesce(string_agg(sequencename||':'||coalesce(last_value::text,'NULL')||
  ':'||start_value::text||':'||increment_by::text,chr(10)
@@ -108,7 +117,7 @@ if ! cmp -s "$scratch/source.fp" "$scratch/restore.fp"; then
     ('fluxos_fiscais_unificados_ci_classe_check',
      'fluxos_fiscais_unificados_ci_estado_check',
      'fluxos_fiscais_unificados_ci_tipo_check',
-     'platform_support_tickets_status_check')
+     'platform_support_tickets_status_check','inutilizacoes_nfce_range_check','series_nfce_valid_range')
    ORDER BY c.conname;" >&2
  done
  die "data / schema / sequence mismatch after restore"
@@ -172,3 +181,4 @@ echo "POINTVET_M5_CI_RESTORE_SUCCESS: backup, new-db restore, ALL table records,
 echo "POINTVET_M546_RESTORED_OPERATIONS_SUCCESS: full multi-company reversal, payments and exact grams per lot verified"
 echo "POINTVET_M5: backup bytes=$dump_bytes; verified tables=$(grep -c '^TABLE:' "$scratch/source.fp")"
 echo "POINTVET_M5: staging/production restore NOT performed; synthetic ephemeral data only"
+

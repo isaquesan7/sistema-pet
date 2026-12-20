@@ -71,7 +71,7 @@ CREATE TABLE "series_nfce_caixas" (
     REFERENCES "empresas"("organizacaoId","id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "series_nfce_caixa_fkey" FOREIGN KEY ("empresaId","caixaId")
     REFERENCES "caixas"("empresaId","id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "series_nfce_valid_range" CHECK ("serieNfce" BETWEEN 0 AND 889 AND "ultimoNumeroNfce" BETWEEN 0 AND 999999999)
+  CONSTRAINT "series_nfce_valid_range" CHECK ("serieNfce" >= 0 AND "serieNfce" <= 889 AND "ultimoNumeroNfce" >= 0 AND "ultimoNumeroNfce" <= 999999999)
 );
 CREATE UNIQUE INDEX "series_nfce_caixas_empresaId_ambiente_serieNfce_key" ON "series_nfce_caixas"("empresaId","ambiente","serieNfce");
 CREATE INDEX "series_nfce_caixas_empresaId_ambiente_caixaId_idx" ON "series_nfce_caixas"("empresaId","ambiente","caixaId");
@@ -118,8 +118,8 @@ CREATE TABLE "inutilizacoes_nfce" (
   CONSTRAINT "inutilizacoes_nfce_serie_fkey" FOREIGN KEY ("empresaId","ambiente","serieNfceId")
     REFERENCES "series_nfce_caixas"("empresaId","ambiente","id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "inutilizacoes_nfce_range_check" CHECK (
-    "ano" BETWEEN 2000 AND 2099 AND "numeroInicial" BETWEEN 1 AND 999999999
-    AND "numeroFinal" BETWEEN "numeroInicial" AND 999999999 AND length(trim("motivo")) >= 15
+    "ano" >= 2000 AND "ano" <= 2099 AND "numeroInicial" >= 1 AND "numeroInicial" <= 999999999
+    AND "numeroFinal" >= "numeroInicial" AND "numeroFinal" <= 999999999 AND length(trim("motivo")) >= 15
   )
 );
 CREATE UNIQUE INDEX "inutilizacoes_nfce_faixa_key"
@@ -139,7 +139,7 @@ ALTER TABLE "documentos_fiscais"
   ADD CONSTRAINT "documentos_fiscais_nfce_numero_check" CHECK (
     ("nfceSerieId" IS NULL AND "nfceNumero" IS NULL AND "nfceTipoEmissao" IS NULL)
     OR ("tipo"='NFCE' AND NOT "simulado" AND "vendaId" IS NOT NULL
-      AND "nfceSerieId" IS NOT NULL AND "nfceNumero" IS NOT NULL AND "nfceNumero" BETWEEN 1 AND 999999999
+      AND "nfceSerieId" IS NOT NULL AND "nfceNumero" IS NOT NULL AND "nfceNumero" >= 1 AND "nfceNumero" <= 999999999
       AND "nfceTipoEmissao" IS NOT NULL AND "nfceTipoEmissao" IN (1,9)
       AND "numero" IS NOT NULL AND "numero" = "nfceNumero"::text)
   ),
