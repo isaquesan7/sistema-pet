@@ -1,0 +1,80 @@
+import React,{useState} from "react";
+import {createRoot} from "react-dom/client";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import {AuthProvider,useAuth} from "../../src/context/AuthContext.jsx";
+import {setStoredSession,setSelectedCompanyId} from "../../src/lib/storage.js";
+import api from "../../src/lib/api.js";
+import Settings from "../../src/pages/SettingsPage.jsx";
+import Fiscal from "../../src/pages/FiscalPage.jsx";
+import "../../src/index.css";
+
+const permissions=["organizacao.gerenciar","cadastros.gerenciar","catalogo.gerenciar","fiscal.gerenciar","fiscal.emitir","fiscal.cancelar"];
+const a={id:"company-a",organizacaoId:"org-a",nomeFantasia:"Clínica Alfa",cnpj:"00000000000001",permissoes:permissions},b={id:"company-b",organizacaoId:"org-b",nomeFantasia:"Clínica Beta",permissoes:[]};
+const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica Alfa",logoUrl:"",corPrimaria:"#6553ce",corSecundaria:"#14b8a6",timezone:"America/Sao_Paulo",moeda:"BRL"}};
+setStoredSession({accessToken:"ci",usuario:{id:"user",empresas:[a,b],organizacoes:[org,{id:"org-b",nome:"Clínica Beta"}]}},false);setSelectedCompanyId(a.id);
+const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII=";
+const calls=[];let failUpload=true,config={regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",empresa:a,provedorFiscal:"development",serieNfe:"1"};
+let items=[{id:"item-a",nome:"Vacina V10",tipo:"PRODUTO",fiscalPronto:false,fiscalConfig:{ncm:"12345678"}},{id:"item-b",nome:"Consulta",tipo:"SERVICO",fiscalPronto:true,fiscalConfig:{codigoServicoMunicipal:"123",aliquotaIss:3}}];
+let species=[{id:"s1",nome:"Cão"},{id:"s2",nome:"Gato"}],categories=[{id:"c1",nome:"Vacina",tipo:"PRODUTO",_count:{itens:1}},{id:"c2",nome:"Consulta",tipo:"SERVICO"}];
+let mods=[{modulo:"PDV",habilitado:true,contratado:true},{modulo:"FISCAL",habilitado:false,contratado:false}];
+api.defaults.adapter=async c=>{
+ const method=c.method.toUpperCase(),path=c.url,body=typeof c.data==="string"?JSON.parse(c.data):c.data,company=c.headers["X-Empresa-Id"];
+ calls.push({method,path,body,company,params:c.params});
+ const ok=data=>({status:200,statusText:"OK",data,headers:{},config:c});
+ if(path==="/organizacao/atual")return ok({organizacao:company===a.id?{...org,configuracao:{...org.configuracao}}:{id:"org-b",nome:"Clínica Beta",configuracao:{}}});
+ if(path==="/organizacao/configuracao"&&method==="PATCH"){if(body.logoArquivo&&failUpload){failUpload=false;throw Error("Falha de upload CI");}const {logoArquivo,...rest}=body;org.configuracao={...org.configuracao,...rest,...(logoArquivo?{logoUrl:"data:image/png;base64,"+logoArquivo.base64}:{})};return ok({configuracao:org.configuracao});}
+ if(path==="/pets/catalogos/especies"&&method==="GET")return ok({dados:species});
+ if(path==="/pets/catalogos/especies"&&method==="POST"){species.push({id:"new",nome:body.nome});return ok({success:true});}
+ if(path==="/pets/catalogos/racas")return ok({dados:[{id:"r1",nome:"Yorkshire",especie:{nome:"Cão"},especieId:"s1"}]});
+ if(path==="/catalogo/categorias")return ok({dados:categories.filter(i=>i.tipo===c.params?.tipo)});
+ if(path==="/organizacao/modulos")return ok({dados:mods.map(x=>({...x}))});
+ if(path==="/organizacao/modulos/PDV"){mods[0].habilitado=body.habilitado;return ok({success:true});}
+ if(path==="/fiscal/resumo")return ok({resumo:{configurado:true,provedor:"development",ambiente:"HOMOLOGACAO",documentos:{autorizados:1,pendentes:1,erros:0},itens:{total:2,configurados:1,pendentes:1}}});
+ if(path==="/fiscal/configuracao") {if(method==="PUT"){config={...config,...body};return ok({success:true});}return ok({configuracao:config});}
+ if(path==="/fiscal/itens")return ok({dados:items.filter(i=>(!c.params?.pendente||!i.fiscalPronto)&&(!c.params?.busca||i.nome.toLowerCase().includes(c.params.busca.toLowerCase())))});
+ if(path==="/fiscal/itens/item-a"){items[0].fiscalConfig={...body};items[0].fiscalPronto=true;return ok({success:true});}
+ if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:80,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE"],documentosFiscais:[]}]});
+ if(path==="/fiscal/vendas/sale/validacao")return ok({validacao:{ok:true,valorDocumento:80}});
+ if(path==="/fiscal/documentos"&&method==="GET")return ok({dados:[]});
+ throw Error("Unexpected "+method+" "+path);
+};
+function Harness(){const [fiscal,setFiscal]=useState(false);const {selectCompany}=useAuth();return <><button onClick={()=>setFiscal(x=>!x)}>Alternar área CI</button><button onClick={()=>selectCompany(b.id)}>Trocar organização CI</button>{fiscal?<Fiscal/>:<Settings/>}</>;}
+const qc=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false,staleTime:0}}});
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}><AuthProvider><Harness/></AuthProvider></QueryClientProvider>);
+const assert=(v,m)=>{if(!v)throw Error(m);};
+const until=async(fn,label)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40));}throw Error("Timeout "+label);};
+const byText=(s,root=document)=>[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===s&&b.getClientRects().length);
+const click=async(s,root=document)=>{const e=await until(()=>byText(s,root),s);assert(!e.disabled,s+" disabled");e.click();};
+const input=(el,value)=>{Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));};
+const field=text=>[...document.querySelectorAll(".form-field")].find(x=>x.querySelector(".form-field__label")?.textContent===text)?.querySelector("input,textarea");
+const overflow=()=>assert(document.documentElement.scrollWidth<=innerWidth+1,"Horizontal overflow "+document.documentElement.scrollWidth+" / "+innerWidth);
+const pick=file=>{const dt=new DataTransfer();dt.items.add(file);const el=document.querySelector('input[type="file"]');el.files=dt.files;el.dispatchEvent(new Event("change",{bubbles:true}));};
+const pngFile=()=>new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],"marca.png",{type:"image/png"});
+async function run(){
+ await until(()=>field("Nome de exibição")?.value==="Clínica Alfa","brand");overflow();
+ pick(new File(["bad"],"bad.svg",{type:"image/svg+xml"}));await until(()=>document.body.textContent.includes("Selecione uma imagem"),"invalid file");
+ pick(pngFile());await until(()=>document.body.textContent.includes("marca.png"),"preview");
+ assert(document.querySelector(".brand-preview img")?.src.startsWith("data:image/png"),"no preview");
+ await click("Salvar identidade");await until(()=>document.body.textContent.includes("Falha de upload CI"),"failure");
+ assert(document.body.textContent.includes("marca.png"),"lost draft");
+ await click("Salvar identidade");await until(()=>document.body.textContent.includes("Identidade salva"),"save logo");
+ assert(calls.some(c=>c.body?.logoArquivo?.base64===png),"upload missing");
+ await click("Espécies");await until(()=>document.body.textContent.includes("Gato"),"species");
+ input(document.querySelector(".admin-search input"),"cao");await until(()=>document.querySelectorAll(".settings-row").length===1,"accent search");
+ await click("Nova espécie");let modal=await until(()=>document.querySelector('[role="dialog"]'),"species modal");overflow();input(modal.querySelector("input"),"Coelho");await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"species saved");
+ await click("Raças");await until(()=>document.body.textContent.includes("Yorkshire"),"breeds");overflow();
+ await click("Categorias");await until(()=>document.body.textContent.includes("Vacina"),"categories");await click("Serviços");await until(()=>document.body.textContent.includes("Consulta"),"service categories");
+ await click("Módulos");await until(()=>document.querySelector('[role="switch"][aria-label="Fiscal"]'),"modules");
+ assert(document.querySelector('[role="switch"][aria-label="Fiscal"]').disabled,"uncontracted module");overflow();
+ await click("Alternar área CI");await until(()=>document.body.textContent.includes("Checklist do CNPJ"),"fiscal overview");overflow();
+ await click("Vendas");await until(()=>document.body.textContent.includes("Cliente Teste"),"sales");
+ await click("Documento");modal=await until(()=>document.querySelector('[role="dialog"]'),"issue modal");await until(()=>byText("Adicionar à fila",modal)&&!byText("Adicionar à fila",modal).disabled,"validation");overflow();await click("Cancelar",modal);
+ await click("Tributação");await until(()=>document.body.textContent.includes("Vacina V10"),"tax items");document.querySelector('.fiscal-check-inline input').click();await until(()=>document.querySelectorAll(".fiscal-table tbody tr").length===1&&document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending filter");
+ (await until(()=>document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending tax edit")).click();modal=await until(()=>document.querySelector('[role="dialog"]'),"tax modal");input(modal.querySelector('input[maxlength="8"]'),"87654321");await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"fiscal save");assert(calls.some(c=>c.path==="/fiscal/itens/item-a"&&c.body.ncm==="87654321"),"tax payload");
+ await click("Documentos");await until(()=>document.body.textContent.includes("Nenhum documento encontrado"),"documents empty");overflow();
+ await click("Configuração");await until(()=>field("Série NF-e")?.value==="1","fiscal config");input(field("Série NF-e"),"9");await click("Salvar configuração");await until(()=>document.body.textContent.includes("Configuração fiscal salva"),"config saved");overflow();
+ assert(calls.some(c=>c.method==="PUT"&&c.path==="/fiscal/configuracao"&&c.body.serieNfe==="9"),"config payload");
+ await click("Alternar área CI");await until(()=>field("Nome de exibição"),"settings return");await click("Trocar organização CI");await until(()=>field("Nome de exibição")?.value==="Clínica Beta","organization reset");assert(byText("Salvar identidade").disabled,"permission");overflow();
+ document.documentElement.dataset.adminTest="pass";
+}
+run().catch(e=>{document.documentElement.dataset.adminTest="fail";document.documentElement.dataset.adminError=e.stack||e.message;});
