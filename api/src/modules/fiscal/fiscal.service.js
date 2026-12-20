@@ -220,6 +220,9 @@ export async function obterConfiguracao(empresaId) {
     ...(empresa.configuracaoFiscal || {
       empresaId,
       regime: "OUTRO",
+      crt: null,
+      nfceHabilitada: false,
+      nfceMeiSobDemanda: true,
       ambiente: "HOMOLOGACAO",
       provedorFiscal: null,
       provedorContaReferencia: null,
@@ -631,3 +634,4 @@ export async function criarDocumentoAutomaticoVenda({ empresaId, organizacaoId, 
     return null;
   }
 }
+

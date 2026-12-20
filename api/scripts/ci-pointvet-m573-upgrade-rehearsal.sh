@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "60" ]] || die "candidate is not 60 migrations"
+[[ "$(count_dirs "$FULL")" == "61" ]] || die "candidate is not 61 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -93,7 +93,8 @@ cp -a "$SCRATCH/full" "$FULL"
 # Rehearse the corrective migration against pre-existing internal and retail products.
 SUPPLY_MIGRATION=20261220120000_internal_supply_cost_only
 SUPPORT_MIGRATION=20261220160000_platform_support_attachments
-mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$SCRATCH/"
+NFCE_MIGRATION=20261220193000_nfce_native_foundation
+mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$SCRATCH/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
 psql_ci <<'SQL'
@@ -137,8 +138,30 @@ SELECT CASE WHEN
  AND (SELECT count(*) FROM public.platform_support_messages WHERE id='10000000-0000-4000-8000-000000000002'::uuid AND body='Legacy support message' AND is_staff AND NOT has_attachments)=1
  AND (SELECT count(*) FROM public.platform_support_attachments)=0
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "support migration altered legacy messages"
+[[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "60" ]] || die "pre-NFC-e migration count mismatch"
+# Existing configuration and simulated document from the previous release:
+# new fields only, no new series/credentials/counters and no fiscal conversion.
+psql_ci <<'SQL'
+BEGIN;
+INSERT INTO public.configuracoes_fiscais_empresas (id,"empresaId",regime,ambiente,"serieNfce","provedorFiscal","emissaoAutomaticaVenda","updatedAt")
+ VALUES ('m573-fiscal-1','m573-co1','MEI','HOMOLOGACAO','7','development',true,now()),
+        ('m573-fiscal-2','m573-co2','SIMPLES_NACIONAL','HOMOLOGACAO','8','development',false,now());
+INSERT INTO public.documentos_fiscais (id,"empresaId",tipo,status,ambiente,simulado,numero,serie,protocolo,"valorTotal","updatedAt")
+ VALUES ('m573-doc','m573-co1','NFCE','AUTORIZADO','HOMOLOGACAO',true,'HOM-77','7','SIM-77',10,now());
+COMMIT;
+SQL
+mv "$SCRATCH/$NFCE_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c "
+SELECT CASE WHEN
+ (SELECT count(*) FROM public.configuracoes_fiscais_empresas WHERE id='m573-fiscal-1' AND crt=4 AND NOT \"nfceHabilitada\" AND \"nfceMeiSobDemanda\" AND \"serieNfce\"='7' AND \"emissaoAutomaticaVenda\")=1
+ AND (SELECT count(*) FROM public.configuracoes_fiscais_empresas WHERE id='m573-fiscal-2' AND crt=1 AND NOT \"nfceHabilitada\" AND \"serieNfce\"='8')=1
+ AND (SELECT count(*) FROM public.documentos_fiscais WHERE id='m573-doc' AND simulado AND status='AUTORIZADO' AND numero='HOM-77' AND protocolo='SIM-77' AND \"nfceNumero\" IS NULL)=1
+ AND (SELECT count(*) FROM public.series_nfce_caixas)=0
+ AND (SELECT count(*) FROM public.credenciais_nfce)=0
+ THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "NFC-e migration activated or changed legacy fiscal records"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "60" ]] || die "38 candidate migrations did not complete"
+[[ "$after" == "61" ]] || die "39 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "
@@ -159,5 +182,6 @@ SELECT CASE WHEN
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")"
 [[ "$result" == "CONSISTENT" ]] || die "legacy multi-CNPJ invariant mismatch"
 printf 'POINTVET_M573_SYNTHETIC_UPGRADE_CONSISTENT baselineMigrations=%s candidateMigrations=%s appliedNew=%s legacyComandas=2 mixedComandas=1 retainedItems=3 clinical=1 bath=1 sales=0 productionAuthorized=false\n' "$before" "$after" "$((after-before))"
+
 
 
