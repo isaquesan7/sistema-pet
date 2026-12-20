@@ -221,6 +221,7 @@ enum StatusDocumentoFiscal {
   REJEITADO
   CANCELADO
   ERRO
+  CONTINGENCIA
 }
 
 // ======================================================
@@ -602,6 +603,8 @@ model Empresa {
   pacotesCliente PacoteCliente[]
 
   configuracaoFiscal ConfiguracaoFiscalEmpresa?
+  credenciaisNfce CredencialNfce[]
+  seriesNfce SerieNfceCaixa[]
   unidadeOperacionalLegada UnidadeOperacional?
   fluxosFiscaisUnificadosCi FluxoFiscalUnificadoCi[]
   documentosFiscais DocumentoFiscal[]
@@ -1949,7 +1952,9 @@ model Caixa {
   empresa Empresa @relation(fields: [empresaId], references: [id])
 
   sessoes SessaoCaixa[]
+  seriesNfce SerieNfceCaixa[]
 
+  @@unique([empresaId,id])
   @@unique([empresaId, nome])
   @@index([empresaId])
   @@map("caixas")
@@ -2983,7 +2988,12 @@ model ConfiguracaoFiscalEmpresa {
   empresaId String @unique
 
   regime   RegimeTributario @default(OUTRO)
+  // Derivado pelo banco do regime: 1 Simples, 4 MEI, 3 normal (futuro).
+  crt      Int?
   ambiente AmbienteFiscal   @default(HOMOLOGACAO)
+  // A integração real permanece desabilitada até homologação explícita.
+  nfceHabilitada Boolean @default(false)
+  nfceMeiSobDemanda Boolean @default(true)
 
   provedorFiscal String?
   provedorContaReferencia String?
@@ -3006,6 +3016,82 @@ model ConfiguracaoFiscalEmpresa {
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
 
   @@map("configuracoes_fiscais_empresas")
+}
+
+// Segredos separados da configuração fiscal retornada pela API existente.
+// Envelopes binários AES-256-GCM versionados (chave externa, nonce, tag e ciphertext).
+// A etapa de CertificateService deve validar e cifrar antes de persistir.
+model CredencialNfce {
+  id String @id @default(cuid())
+  organizacaoId String
+  empresaId String
+  ambiente AmbienteFiscal
+  uf String @db.Char(2)
+  certificadoA1Cifrado Bytes
+  senhaA1Cifrada Bytes
+  idCsc String @db.VarChar(6)
+  tokenCscCifrado Bytes
+  versaoChave String @db.VarChar(80)
+  certificadoFingerprint String @db.Char(64)
+  certificadoValidoAte DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  empresa Empresa @relation(fields:[organizacaoId,empresaId],references:[organizacaoId,id],onDelete:Restrict,map:"credenciais_nfce_empresa_fkey")
+  @@unique([empresaId,ambiente])
+  @@index([organizacaoId,empresaId])
+  @@map("credenciais_nfce")
+}
+
+// Série e contador do modelo 65 por caixa, CNPJ e ambiente.
+// Homologação nunca consome numeração de produção.
+model SerieNfceCaixa {
+  id String @id @default(cuid())
+  organizacaoId String
+  empresaId String
+  caixaId String
+  ambiente AmbienteFiscal
+  serieNfce Int
+  ultimoNumeroNfce Int @default(0)
+  ativo Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  empresa Empresa @relation(fields:[organizacaoId,empresaId],references:[organizacaoId,id],onDelete:Restrict,map:"series_nfce_empresa_fkey")
+  caixa Caixa @relation(fields:[empresaId,caixaId],references:[empresaId,id],onDelete:Restrict,map:"series_nfce_caixa_fkey")
+  documentos DocumentoFiscal[]
+  inutilizacoes InutilizacaoNfce[]
+
+  @@unique([empresaId,ambiente,serieNfce])
+  // Uma única série ativa por terminal/ambiente: índice parcial na migração.
+  @@index([empresaId,ambiente,caixaId])
+  @@unique([empresaId,ambiente,id])
+  @@index([organizacaoId,empresaId])
+  @@map("series_nfce_caixas")
+}
+
+// Registro de solicitação/resultado de inutilização (nenhum envio nesta etapa).
+model InutilizacaoNfce {
+  id String @id @default(cuid())
+  empresaId String
+  ambiente AmbienteFiscal
+  serieNfceId String
+  ano Int
+  numeroInicial Int
+  numeroFinal Int
+  motivo String @db.VarChar(255)
+  status StatusDocumentoFiscal @default(PENDENTE)
+  protocolo String?
+  cStat Int?
+  respostaSefaz Json?
+  xmlUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  serie SerieNfceCaixa @relation(fields:[empresaId,ambiente,serieNfceId],references:[empresaId,ambiente,id],onDelete:Restrict,map:"inutilizacoes_nfce_serie_fkey")
+  @@unique([serieNfceId,ano,numeroInicial,numeroFinal],map:"inutilizacoes_nfce_faixa_key")
+  @@index([empresaId,ambiente,status])
+  @@map("inutilizacoes_nfce")
 }
 
 model ConfiguracaoFiscalItem {
@@ -3041,6 +3127,15 @@ model DocumentoFiscal {
   ambiente AmbienteFiscal        @default(HOMOLOGACAO)
   simulado Boolean               @default(false)
 
+  // Somente NFC-e nativa, sem alterar documentos legados/simulados.
+  nfceSerieId String?
+  nfceNumero Int?
+  nfceTipoEmissao Int? // 1 normal, 9 contingência offline
+  nfceCStat Int?
+  nfceXmlAssinadoRef String? // chave privada de objeto, nunca URL pública
+  nfceXmlSha256 String? @db.Char(64) // hash do XML autorizado, referido em xmlUrl
+  nfceProximaTentativaEm DateTime?
+
   numero String?
   serie  String?
   chave  String?
@@ -3072,7 +3167,10 @@ model DocumentoFiscal {
 
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   venda   Venda?   @relation(fields: [vendaId], references: [id], onDelete: SetNull)
+  nfceSerie SerieNfceCaixa? @relation(fields:[empresaId,ambiente,nfceSerieId],references:[empresaId,ambiente,id],onDelete:Restrict,map:"documentos_fiscais_nfce_serie_fkey")
 
+  @@unique([nfceSerieId,nfceNumero])
+  @@index([empresaId,ambiente,status,nfceProximaTentativaEm],map:"documentos_fiscais_nfce_fila_idx")
   @@index([empresaId])
   @@index([vendaId])
   @@index([status])
@@ -3848,4 +3946,5 @@ model EventoFluxoFiscalUnificadoCi {
   @@index([fluxoId,createdAt])
   @@map("eventos_fluxo_fiscal_unificado_ci")
 }
+
 

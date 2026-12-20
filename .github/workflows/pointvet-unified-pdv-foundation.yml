@@ -26,6 +26,8 @@ on:
       - "api/prisma/schema.prisma"
       - "api/prisma/migrations/20261218213000_service_supply_execution/**"
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
+      - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
+      - "api/tests/nfce-foundation.integration.test.mjs"
       - "api/tests/servico-insumos.*.test.mjs"
       - "api/src/modules/catalogo/servico-insumos*.js"
       - "api/src/modules/estoque/execucao-servico.service.js"
@@ -691,6 +693,12 @@ jobs:
           NODE_ENV: test
         run: node --import tsx --test tests/servico-insumos.integration.test.mjs
 
+      - name: Verify native NFC-e schema, scoped credentials and concurrent numbering
+        working-directory: api
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test tests/nfce-foundation.integration.test.mjs
+
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
     # Proves main baseline (22) -> PR candidate (50) on disposable PostgreSQL 18.
@@ -726,9 +734,10 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 35 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 39 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
+
 
 
 
