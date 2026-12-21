@@ -14,6 +14,7 @@ const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica 
 setStoredSession({accessToken:"ci",usuario:{id:"user",empresas:[a,b],organizacoes:[org,{id:"org-b",nome:"Clínica Beta"}]}},false);setSelectedCompanyId(a.id);
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII=";
 const calls=[];let failUpload=true,config={regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",empresa:a,provedorFiscal:"development",serieNfe:"1"};
+let nfce={disponivel:true,emissaoDisponivel:true,emitenteCompleto:true,criptografiaConfigurada:true,armazenamentoConfigurado:true,habilitada:false,crt:4,ambiente:"HOMOLOGACAO",meiSobDemanda:true,emissaoAutomaticaVenda:false,credencial:null,series:[],caixas:[{id:"caixa-a",nome:"Caixa principal"}]};
 let items=[{id:"item-a",nome:"Vacina V10",tipo:"PRODUTO",fiscalPronto:false,fiscalConfig:{ncm:"12345678"}},{id:"item-b",nome:"Consulta",tipo:"SERVICO",fiscalPronto:true,fiscalConfig:{codigoServicoMunicipal:"123",aliquotaIss:3}}];
 let species=[{id:"s1",nome:"Cão"},{id:"s2",nome:"Gato"}],categories=[{id:"c1",nome:"Vacina",tipo:"PRODUTO",_count:{itens:1}},{id:"c2",nome:"Consulta",tipo:"SERVICO"}];
 let mods=[{modulo:"PDV",habilitado:true,contratado:true},{modulo:"FISCAL",habilitado:false,contratado:false}];
@@ -31,10 +32,15 @@ api.defaults.adapter=async c=>{
  if(path==="/organizacao/modulos/PDV"){mods[0].habilitado=body.habilitado;return ok({success:true});}
  if(path==="/fiscal/resumo")return ok({resumo:{configurado:true,provedor:"development",ambiente:"HOMOLOGACAO",documentos:{autorizados:1,pendentes:1,erros:0},itens:{total:2,configurados:1,pendentes:1}}});
  if(path==="/fiscal/configuracao") {if(method==="PUT"){config={...config,...body};return ok({success:true});}return ok({configuracao:config});}
+ if(path.startsWith("/fiscal/nfce/")&&company!==a.id)throw Error("Wrong CNPJ");
+ if(path==="/fiscal/nfce/configuracao"){if(method==="PUT"){nfce={...nfce,...body};config={...config,nfceHabilitada:body.habilitada,emissaoAutomaticaVenda:body.emissaoAutomaticaVenda};}return ok({...nfce});}
+ if(path==="/fiscal/nfce/credencial"){nfce.credencial={idCsc:body.idCsc,certificadoValidoAte:"2035-01-01T00:00:00Z"};return ok({credencial:nfce.credencial});}
+ if(path==="/fiscal/nfce/status-sefaz")return ok({status:{ambiente:"HOMOLOGACAO",uf:"BA",disponivel:true,cStat:107,mensagem:"Serviço de homologação em operação.",consultadoEm:"2026-12-21T14:00:00Z"}});
+ if(path==="/fiscal/nfce/series"){nfce.series=[{id:"s-a",ativo:true,...body}];return ok({serie:nfce.series[0]});}
  if(path==="/fiscal/itens")return ok({dados:items.filter(i=>(!c.params?.pendente||!i.fiscalPronto)&&(!c.params?.busca||i.nome.toLowerCase().includes(c.params.busca.toLowerCase())))});
  if(path==="/fiscal/itens/item-a"){items[0].fiscalConfig={...body};items[0].fiscalPronto=true;return ok({success:true});}
- if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:80,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE"],documentosFiscais:[]}]});
- if(path==="/fiscal/vendas/sale/validacao")return ok({validacao:{ok:true,valorDocumento:80}});
+ if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:210,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE","NFSE"],particaoFiscal:{totalVenda:210,mercadorias:50,servicos:160,itensNaoClassificados:0},documentosFiscais:[]}]});
+ if(path==="/fiscal/vendas/sale/validacao")return ok({validacao:{ok:true,valorDocumento:c.params?.tipo==="NFCE"?50:c.params?.tipo==="NFSE"?160:210,particaoFiscal:{totalVenda:210,mercadorias:50,servicos:160,itensNaoClassificados:0}}});
  if(path==="/fiscal/documentos"&&method==="GET")return ok({dados:[]});
  throw Error("Unexpected "+method+" "+path);
 };
@@ -85,15 +91,61 @@ async function run(){
  await click("Módulos");await until(()=>document.querySelector('[role="switch"][aria-label="Fiscal"]'),"modules");
  assert(document.querySelector('[role="switch"][aria-label="Fiscal"]').disabled,"uncontracted module");overflow();
  await click("Alternar área CI");await until(()=>document.body.textContent.includes("Checklist do CNPJ"),"fiscal overview");overflow();
- await click("Vendas");await until(()=>document.body.textContent.includes("Cliente Teste"),"sales");
- await click("Documento");modal=await until(()=>document.querySelector('[role="dialog"]'),"issue modal");await until(()=>byText("Adicionar à fila",modal)&&!byText("Adicionar à fila",modal).disabled,"validation");overflow();await click("Cancelar",modal);
+ await click("Vendas");await until(()=>document.body.textContent.includes("Cliente Teste"),"sales");assert(document.body.textContent.includes("Mercadorias:")&&document.body.textContent.includes("Serviços:"),"fiscal shares visible");
+ await click("Documento");modal=await until(()=>document.querySelector('[role="dialog"]'),"issue modal");await until(()=>byText("Adicionar à fila",modal)&&!byText("Adicionar à fila",modal).disabled,"validation");assert(modal.textContent.includes("Separação fiscal desta venda")&&modal.textContent.includes("Nenhuma nova cobrança"),"fiscal preview and no duplicate payment");overflow();await click("Cancelar",modal);
  await click("Tributação");await until(()=>document.body.textContent.includes("Vacina V10"),"tax items");document.querySelector('.fiscal-check-inline input').click();await until(()=>document.querySelectorAll(".fiscal-table tbody tr").length===1&&document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending filter");
  (await until(()=>document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending tax edit")).click();modal=await until(()=>document.querySelector('[role="dialog"]'),"tax modal");input(modal.querySelector('input[maxlength="8"]'),"87654321");await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"fiscal save");assert(calls.some(c=>c.path==="/fiscal/itens/item-a"&&c.body.ncm==="87654321"),"tax payload");
+ document.querySelector('.fiscal-check-inline input').click();
+ (await until(()=>document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"ST item edit")).click();modal=await until(()=>document.querySelector('[role="dialog"]'),"ST modal");
+ input(field("Origem"),"0");input(field("CEST"),"2200100");input(field("CFOP"),"5405");input(field("CST / CSOSN"),"500");
+ await until(()=>modal.textContent.includes("Informar dados de retenção"),"ST fields");
+ [...modal.querySelectorAll('.fiscal-auto')].find(x=>x.textContent.includes('Informar dados de retenção')).querySelector('input').click();
+ await until(()=>field("Referência fiscal / documento de origem"),"ST reference");
+ assert(byText("Salvar",modal).disabled,"incomplete ST blocks save");
+ for(const [label,value] of [["Referência fiscal / documento de origem","CI origem"],["Base ST por unidade (R$)","9.1250"],["Alíquota ST (%)","18"],["ICMS do substituto por unidade (R$)","0.70"],["ICMS-ST retido por unidade (R$)","0.9225"]])input(field(label),value);
+ const fcpTrigger=await until(()=>modal.querySelector('[role="combobox"][aria-label="FCP-ST retido"]'),"FCP chooser");fcpTrigger.scrollIntoView({block:"center"});fcpTrigger.click();
+ (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Não se aplica")),"FCP explicit absence")).click();
+ [...modal.querySelectorAll('.fiscal-auto')].find(x=>x.textContent.includes('Confirmar perfil de varejo no DAS')).querySelector('input').click();
+ await until(()=>field("Referência da classificação IBS/CBS"),"RTC item reference");assert(byText("Salvar",modal).disabled,"RTC reference mandatory");
+ input(field("Referência da classificação IBS/CBS"),"CI contabilidade item");
+ await until(()=>!byText("Salvar",modal).disabled,"ST ready");
+ await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"ST saved");
+ assert(calls.some(c=>c.path==="/fiscal/itens/item-a"&&c.body.nfceIcmsSt?.baseUnit==="9.1250"&&c.body.nfceIcmsSt?.fcp===null),"ST exact values");
+ assert(calls.some(c=>c.path==="/fiscal/itens/item-a"&&c.body?.nfceRtcItem?.cClassTrib==="000001"&&c.body.nfceRtcItem.cfop==="5405"),"RTC item fiscal binding");
  await click("Documentos");await until(()=>document.body.textContent.includes("Nenhum documento encontrado"),"documents empty");overflow();
  await click("Configuração");await until(()=>field("Série NF-e")?.value==="1","fiscal config");input(field("Série NF-e"),"9");await click("Salvar configuração");await until(()=>document.body.textContent.includes("Configuração fiscal salva"),"config saved");overflow();
  assert(calls.some(c=>c.method==="PUT"&&c.path==="/fiscal/configuracao"&&c.body.serieNfe==="9"),"config payload");
+ const rtcTrigger=await until(()=>document.querySelector('[role="combobox"][aria-label="Regime de IBS/CBS"]'),"RTC company mode");rtcTrigger.scrollIntoView({block:"center"});rtcTrigger.click();
+ (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Dentro do DAS")),"RTC DAS option")).click();
+ await until(()=>field("Competência IBS/CBS"),"RTC company fields");
+ for(const [label,value] of [["Competência IBS/CBS","2027-01"],["Alíquota efetiva IBS (%)","0.1250"],["Alíquota efetiva CBS (%)","1.2345"],["Referência contábil IBS/CBS","CI PGDAS-D"]])input(field(label),value);
+ await click("Salvar configuração");await until(()=>calls.some(c=>c.path==="/fiscal/configuracao"&&c.body?.nfceRtcConfig?.competencia==="2027-01"&&c.body.nfceRtcConfig.aliquotaCbs==="1.2345"),"RTC company persisted");overflow();
+ await click("NFC-e nativa");await until(()=>byText("Habilitar homologação"),"native configuration");overflow();
+ assert(byText("Habilitar homologação").disabled,"activation before certificate and series");
+ pick(new File(["bad"],"invalid.txt"));await until(()=>document.body.textContent.includes("Selecione um arquivo .pfx"),"bad pfx");
+ pick(new File(["synthetic test"],"test.pfx"));
+ input(field("Senha do certificado"),"synthetic-password");input(field("Identificador CSC"),"1");input(field("Token CSC de homologação"),"synthetic-token");
+ await until(()=>!byText("Salvar credenciais").disabled,"credential button ready");await click("Salvar credenciais");await until(()=>document.body.textContent.includes("Certificado cadastrado"),"saved certificate");
+ assert(field("Senha do certificado").value===""&&field("Token CSC de homologação").value==="","secret fields must clear");
+ const cscCall=calls.find(c=>c.path==="/fiscal/nfce/credencial");assert(cscCall.company===a.id&&cscCall.body.idCsc==="1"&&cscCall.body.pfxBase64===btoa("synthetic test"),"scoped pfx");
+ const terminal=document.querySelector('[role="combobox"][aria-label="Terminal"]');terminal.scrollIntoView({block:"center"});terminal.click();
+ (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Caixa principal")),"cash option")).click();
+ input(field("Série (0–889)"),"3");await until(()=>!byText("Cadastrar série").disabled,"series button ready");await click("Cadastrar série");await until(()=>!byText("Habilitar homologação").disabled,"series saved");
+ assert(calls.find(c=>c.path==="/fiscal/nfce/series").body.serieNfce===3,"series payload");
+ await click("Testar conexão SEFAZ");await until(()=>document.body.textContent.includes("Código 107"),"status check");
+ assert(calls.some(c=>c.path==="/fiscal/nfce/status-sefaz"&&c.company===a.id),"scoped status check");
+ await click("Habilitar homologação");await until(()=>byText("Desativar piloto"),"pilot enabled");
+ assert(document.querySelector('.nfce-upload input').disabled,"credentials locked while active");
+ assert(calls.find(c=>c.path==="/fiscal/nfce/configuracao"&&c.method==="PUT").body.meiSobDemanda===true,"MEI manual");
+ await click("Desativar piloto");await until(()=>byText("Habilitar homologação"),"pilot disabled");overflow();
+ // No request may cross the selected CNPJ when a file read or refresh completes late.
+ setSelectedCompanyId(b.id);let rejected=false;
+ try{await api.put("/fiscal/nfce/credencial",{synthetic:true},{expectedCompanyId:a.id});}catch{rejected=true;}
+ assert(rejected&&!calls.some(c=>c.path==="/fiscal/nfce/credencial"&&c.company===b.id),"wrong CNPJ blocked");
+ setSelectedCompanyId(a.id);
  await click("Alternar área CI");await until(()=>field("Nome de exibição"),"settings return");await click("Trocar organização CI");await until(()=>field("Nome de exibição")?.value==="Clínica Beta","organization reset");assert(byText("Salvar identidade").disabled,"permission");overflow();
  document.documentElement.dataset.adminTest="pass";
 }
 run().catch(e=>{document.documentElement.dataset.adminTest="fail";document.documentElement.dataset.adminError=e.stack||e.message;});
+
 

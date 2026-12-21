@@ -626,7 +626,7 @@ export async function cancelarVenda({ empresaId, usuarioId, id, motivo }) {
       if (origem?.rascunhoUnificado) throw new Error("VENDA_UNIFICADA_EXIGE_ESTORNO_INTEGRAL");
     }
     if (venda.status !== "FINALIZADA") throw new Error("VENDA_NAO_CANCELAVEL");
-    if (venda.documentosFiscais?.some((documento) => documento.status === "AUTORIZADO")) {
+    if (venda.documentosFiscais?.some((documento) => documento.status === "AUTORIZADO" || (documento.provedorReferencia === "POINTVET-NFCE" && documento.status !== "CANCELADO" && (documento.status === "PROCESSANDO" || documento.nfceSerieId || documento.nfceXmlAssinadoRef)))) {
       throw new Error("VENDA_POSSUI_DOCUMENTO_FISCAL");
     }
     if (venda.titulosFinanceiros?.some((titulo) => Number(titulo.valorPago || 0) > 0 || titulo.baixas?.some(b=>!b.estornadoEm))) {

@@ -26,6 +26,10 @@ let refreshPromise = null;
 api.interceptors.request.use((config) => {
   const session = getStoredSession();
   const companyId = getSelectedCompanyId();
+  // Sensitive fiscal operations are bound to the company that opened the form,
+  // including a retry after refreshing the authentication token.
+  if(config.expectedCompanyId && config.expectedCompanyId!==companyId)
+    throw new Error("A empresa selecionada mudou. Abra novamente a configuração.");
 
   if (session?.accessToken) {
     config.headers.Authorization = `Bearer ${session.accessToken}`;
@@ -101,3 +105,4 @@ export function getApiErrorMessage(error, fallback = "Não foi possível conclui
 }
 
 export default api;
+

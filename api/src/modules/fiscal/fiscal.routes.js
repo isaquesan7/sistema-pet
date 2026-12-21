@@ -5,10 +5,13 @@ import {
   exigirModulo,
   exigirPermissao,
 } from "../../middlewares/auth.middleware.js";
+import nfceRoutes from "./nfce/nfce.routes.js";
 import * as controller from "./fiscal.controller.js";
 
 const router = Router();
 router.use(autenticarUsuario, selecionarEmpresa, exigirModulo("FISCAL"));
+
+router.use("/nfce", nfceRoutes);
 
 router.get("/resumo", exigirPermissao("fiscal.visualizar"), controller.resumo);
 router.get("/configuracao", exigirPermissao("fiscal.visualizar"), controller.configuracao);
@@ -24,3 +27,4 @@ router.post("/documentos/:id/processar", exigirPermissao("fiscal.emitir"), contr
 router.post("/documentos/:id/cancelar", exigirPermissao("fiscal.cancelar"), controller.cancelarDocumento);
 
 export default router;
+

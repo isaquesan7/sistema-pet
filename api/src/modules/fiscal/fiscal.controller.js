@@ -1,3 +1,5 @@
+import { partitionMessages } from "./fiscal-partition.js";
+import { friendlyLocal } from "./nfce/sefaz-error-mapper.js";
 import * as service from "./fiscal.service.js";
 import {
   configuracaoEmpresaSchema,
@@ -38,6 +40,8 @@ function mapError(error, res, next) {
   };
   const mapped = errors[error.message];
   if (mapped) return res.status(mapped[0]).json({ success: false, message: mapped[1], detalhes: error.detalhes || undefined });
+  if(partitionMessages[error.message])return res.status(409).json({success:false,code:error.message,message:partitionMessages[error.message]});
+  if (/^NFCE_[A-Z_]+$/.test(error.message)) return res.status(409).json({success:false,code:error.message,message:friendlyLocal(error.message)});
   return next(error);
 }
 
@@ -77,7 +81,7 @@ export async function salvarItem(req, res, next) {
 
 export async function vendas(req, res, next) {
   try {
-    return res.json({ success: true, dados: await service.listarVendas({ empresaId: req.empresa.id, busca: req.query.busca?.trim(), limite: req.query.limite }) });
+    return res.json({ success: true, dados: await service.listarVendas({ empresaId: req.empresa.id, vendaId: typeof req.query.vendaId==="string"?req.query.vendaId:undefined, busca: req.query.busca?.trim(), limite: req.query.limite }) });
   } catch (error) { next(error); }
 }
 
@@ -102,7 +106,7 @@ export async function documento(req, res, next) {
 export async function criarDocumento(req, res, next) {
   try {
     const dados = parse(criarDocumentoSchema, req.body, res); if (!dados) return;
-    let documento = await service.criarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, vendaId: dados.vendaId, tipo: dados.tipo });
+    let documento = await service.criarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, vendaId: dados.vendaId, tipo: dados.tipo, motivoContingencia: dados.motivoContingencia });
     if (dados.processarAgora) documento = await service.processarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: documento.id });
     return res.status(201).json({ success: true, documento });
   } catch (error) { mapError(error, res, next); }
@@ -120,3 +124,5 @@ export async function cancelarDocumento(req, res, next) {
     return res.json({ success: true, documento: await service.cancelarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: req.params.id, motivo: dados.motivo }) });
   } catch (error) { mapError(error, res, next); }
 }
+
+

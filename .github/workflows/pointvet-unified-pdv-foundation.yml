@@ -27,7 +27,23 @@ on:
       - "api/prisma/migrations/20261218213000_service_supply_execution/**"
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
+      - "api/prisma/migrations/20261220223000_nfce_durable_intent/**"
+      - "api/prisma/migrations/20261220234500_nfce_icms_st/**"
+      - "POINTVET_NFCE_ETAPA2C.md"
+      - "POINTVET_NFCE_ETAPA2D.md"
+      - "api/prisma/migrations/20261221010000_nfce_rtc_sn/**"
+      - "api/prisma/migrations/20261221120000_nfce_contingencia/**"
+      - "POINTVET_NFCE_ETAPA2F.md"
+      - "admin-web/src/pages/NfceSettings.jsx"
       - "api/tests/nfce-foundation.integration.test.mjs"
+      - "api/tests/nfce-engine.*.test.mjs"
+      - "api/tests/fiscal-partition.contract.test.mjs"
+      - "api/src/modules/fiscal/fiscal-partition.js"
+      - "POINTVET_NFCE_ETAPA2E.md"
+      - "api/src/modules/fiscal/nfce/**"
+      - "api/package-lock.json"
+      - "api/package.json"
+      - "POINTVET_NFCE_ETAPA2.md"
       - "api/tests/servico-insumos.*.test.mjs"
       - "api/src/modules/catalogo/servico-insumos*.js"
       - "api/src/modules/estoque/execucao-servico.service.js"
@@ -699,6 +715,16 @@ jobs:
           NODE_ENV: test
         run: node --import tsx --test tests/nfce-foundation.integration.test.mjs
 
+      - name: Native NFC-e real SDK offline certificate, XSD and thermal PDF
+        working-directory: api
+        run: node --test tests/nfce-engine.contract.test.mjs tests/fiscal-partition.contract.test.mjs
+
+      - name: Native NFC-e durable queue (disposable DB, mocked transport)
+        working-directory: api
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test tests/nfce-engine.integration.test.mjs
+
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.
     # Proves main baseline (22) -> PR candidate (50) on disposable PostgreSQL 18.
@@ -734,7 +760,7 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 39 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 40 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
 

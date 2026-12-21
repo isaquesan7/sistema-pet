@@ -2018,6 +2018,9 @@ model Venda {
   updatedAt    DateTime  @updatedAt
   finalizadaEm DateTime?
   canceladaEm  DateTime?
+  // Intent captured atomically by the database on transition to FINALIZADA.
+  nfceAutoPendente Boolean @default(false)
+  nfceAutoAtivacao String?
 
   empresa Empresa  @relation(fields: [empresaId], references: [id])
   comanda Comanda? @relation(fields: [comandaId], references: [id])
@@ -2994,6 +2997,8 @@ model ConfiguracaoFiscalEmpresa {
   // A integração real permanece desabilitada até homologação explícita.
   nfceHabilitada Boolean @default(false)
   nfceMeiSobDemanda Boolean @default(true)
+  nfceAutoAtivacao String?
+  nfceRtcConfig Json? // Monthly, accountant-confirmed RTC profile (native NFC-e).
 
   provedorFiscal String?
   provedorContaReferencia String?
@@ -3107,6 +3112,8 @@ model ConfiguracaoFiscalItem {
 
   aliquotaIcms Decimal? @db.Decimal(7, 4)
   aliquotaIss  Decimal? @db.Decimal(7, 4)
+  nfceRtcItem Json? // Explicit RTC classification bound to the fiscal product data.
+  nfceIcmsSt Json? // Explicit supplied ICMS-ST data per catalogue unit; native NFC-e only.
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3131,6 +3138,8 @@ model DocumentoFiscal {
   nfceSerieId String?
   nfceNumero Int?
   nfceTipoEmissao Int? // 1 normal, 9 contingência offline
+  nfceContingenciaMotivo String?
+  nfceContingenciaPreparadaEm DateTime?
   nfceCStat Int?
   nfceXmlAssinadoRef String? // chave privada de objeto, nunca URL pública
   nfceXmlSha256 String? @db.Char(64) // hash do XML autorizado, referido em xmlUrl
