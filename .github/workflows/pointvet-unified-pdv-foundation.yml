@@ -35,6 +35,9 @@ on:
       - "admin-web/src/pages/NfceSettings.jsx"
       - "api/tests/nfce-foundation.integration.test.mjs"
       - "api/tests/nfce-engine.*.test.mjs"
+      - "api/tests/fiscal-partition.contract.test.mjs"
+      - "api/src/modules/fiscal/fiscal-partition.js"
+      - "POINTVET_NFCE_ETAPA2E.md"
       - "api/src/modules/fiscal/nfce/**"
       - "api/package-lock.json"
       - "api/package.json"
@@ -712,7 +715,7 @@ jobs:
 
       - name: Native NFC-e real SDK offline certificate, XSD and thermal PDF
         working-directory: api
-        run: node --test tests/nfce-engine.contract.test.mjs
+        run: node --test tests/nfce-engine.contract.test.mjs tests/fiscal-partition.contract.test.mjs
 
       - name: Native NFC-e durable queue (disposable DB, mocked transport)
         working-directory: api

@@ -1,3 +1,4 @@
+import { partitionMessages } from "./fiscal-partition.js";
 import { friendlyLocal } from "./nfce/sefaz-error-mapper.js";
 import * as service from "./fiscal.service.js";
 import {
@@ -39,6 +40,7 @@ function mapError(error, res, next) {
   };
   const mapped = errors[error.message];
   if (mapped) return res.status(mapped[0]).json({ success: false, message: mapped[1], detalhes: error.detalhes || undefined });
+  if(partitionMessages[error.message])return res.status(409).json({success:false,code:error.message,message:partitionMessages[error.message]});
   if (/^NFCE_[A-Z_]+$/.test(error.message)) return res.status(409).json({success:false,code:error.message,message:friendlyLocal(error.message)});
   return next(error);
 }

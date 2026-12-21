@@ -1,3 +1,4 @@
+import { partitionFiscalSale, selectFiscalPartition, partitionSummary, partitionMessages } from "./fiscal-partition.js";
 import { Prisma } from "../../generated/prisma/client.ts";
 import prisma from "../../config/prisma.js";
 import { enqueueNative, requeueNative, cancelNative, isNative, lockSale, validateNative } from "./nfce/fiscal.service.js";
@@ -59,20 +60,9 @@ const vendaInclude = {
       pet: { select: { id: true, nome: true } },
     },
   },
-  pagamentos: true,
+  pagamentos: { include: { sessaoCaixa: { include: { caixa: { select: { empresaId: true } } } } } },
   documentosFiscais: { orderBy: { createdAt: "desc" } },
 };
-
-function itemKind(item) {
-  return item?.itemCatalogo?.tipo || null;
-}
-
-function compatibleWithType(item, tipo) {
-  if (tipo === "RECIBO") return true;
-  if (tipo === "NFSE") return itemKind(item) === "SERVICO";
-  if (["NFE", "NFCE"].includes(tipo)) return itemKind(item) === "PRODUTO";
-  return false;
-}
 
 function documentSeries(config, tipo) {
   if (tipo === "NFE") return config?.serieNfe || null;
@@ -131,19 +121,6 @@ function companyIssues(empresa, config, tipo) {
   return { issues, warnings };
 }
 
-function saleCompatibleItems(venda, tipo) {
-  return venda.itens.filter((item) => compatibleWithType(item, tipo));
-}
-
-function allocatedTotal(venda, items) {
-  const saleSubtotal = n(venda.subtotal) || venda.itens.reduce((sum, item) => sum + n(item.valorTotal), 0);
-  const subsetSubtotal = items.reduce((sum, item) => sum + n(item.valorTotal), 0);
-  if (saleSubtotal <= 0) return money(subsetSubtotal);
-  const ratio = subsetSubtotal / saleSubtotal;
-  const globalAdjustment = n(venda.acrescimo) - n(venda.desconto);
-  return money(subsetSubtotal + globalAdjustment * ratio);
-}
-
 function snapshotRecipient(cliente) {
   if (!cliente) return null;
   return {
@@ -165,7 +142,8 @@ function snapshotRecipient(cliente) {
 }
 
 function snapshotItems(items) {
-  return items.map((line) => {
+  return items.map((part) => {
+    const line = part.line;
     const item = line.itemCatalogo;
     const fiscal = item?.fiscalConfig;
     return {
@@ -175,8 +153,12 @@ function snapshotItems(items) {
       descricao: line.descricao,
       quantidade: n(line.quantidade),
       valorUnitario: money(line.valorUnitario),
-      desconto: money(line.desconto),
-      valorTotal: money(line.valorTotal),
+      descontoItem: part.itemDiscount/100,
+      descontoGlobalRateado: part.discount/100,
+      acrescimoRateado: part.surcharge/100,
+      desconto: (part.itemDiscount+part.discount)/100,
+      valorTotalOriginal: part.base/100,
+      valorTotal: part.total/100,
       pet: line.pet || null,
       fiscal: fiscal ? {
         ncm: fiscal.ncm || null,
@@ -193,17 +175,18 @@ function snapshotItems(items) {
 }
 
 function snapshotPayments(payments) {
-  return payments.map((payment) => ({
+  return payments.map(({payment,original,value}) => ({
     id: payment.id,
     forma: payment.forma,
     status: payment.status,
-    valor: money(payment.valor),
+    valorOriginal: original/100,
+    valor: value/100,
     parcelas: payment.parcelas || 1,
   }));
 }
 
-async function fetchSale(empresaId, vendaId) {
-  const venda = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, include: vendaInclude });
+async function fetchSale(empresaId, vendaId, db=prisma, organizacaoId) {
+  const venda = await db.venda.findFirst({ where: { id: vendaId, empresaId, ...(organizacaoId?{empresa:{organizacaoId}}:{}) }, include: vendaInclude });
   if (!venda) throw new Error("VENDA_NAO_ENCONTRADA");
   return venda;
 }
@@ -345,83 +328,69 @@ export async function salvarConfiguracaoItem({ empresaId, organizacaoId, usuario
   });
 }
 
-export async function validarVendaParaDocumento({ empresaId, vendaId, tipo }) {
-  const venda = await fetchSale(empresaId, vendaId);
-  if (venda.status !== "FINALIZADA") throw new Error("VENDA_NAO_FINALIZADA");
-  const config = await prisma.configuracaoFiscalEmpresa.findUnique({ where: { empresaId } });
-  if(tipo==="NFCE"&&config?.nfceHabilitada)return validateNative({empresaId,vendaId});
-  const items = saleCompatibleItems(venda, tipo);
-  const issues = [];
-  const warnings = [];
-  if (!items.length) issues.push("A venda não possui itens compatíveis com este tipo de documento.");
-  const company = companyIssues(venda.empresa, config, tipo);
+function validatePartition(venda,config,tipo) {
+  const issues=[],warnings=[];
+  let partida,particaoFiscal;
+  try{
+    const partition=partitionFiscalSale(venda);
+    particaoFiscal=partitionSummary(partition);
+    partida=selectFiscalPartition(partition,tipo);
+  }catch(error){
+    if(!partitionMessages[error.message])throw error;
+    issues.push(partitionMessages[error.message]);
+  }
+  const items=(partida?.lines||[]).map(l=>l.line);
+  const company=companyIssues(venda.empresa,config,tipo);
   issues.push(...company.issues);
   warnings.push(...company.warnings);
-  for (const item of items) issues.push(...fiscalItemIssues(item, tipo));
-  const incompatible = venda.itens.filter((item) => !compatibleWithType(item, tipo));
-  if (incompatible.length && tipo !== "RECIBO") warnings.push(`${incompatible.length} item(ns) de outro tipo não farão parte deste documento.`);
+  for(const item of items)issues.push(...fiscalItemIssues(item,tipo));
+  const ignored=partida?venda.itens.length-items.length:0;
+  if(ignored&&tipo!=="RECIBO")warnings.push(`${ignored} item(ns) pertencem à outra parcela fiscal e não serão cobrados neste documento.`);
+  if(tipo==="NFSE"){
+    warnings.push("NFS-e: o PointVet prepara o documento; autorização real depende da integração fiscal de serviços.");
+    const codes=new Set(items.map(i=>i.itemCatalogo?.fiscalConfig?.codigoServicoMunicipal).filter(Boolean));
+    if(codes.size>1)warnings.push("Há códigos de serviço distintos; a futura integração poderá exigir documentos separados por atividade.");
+  }
+  if(tipo==="RECIBO")warnings.push("Recibo interno do valor integral, sem substituir os documentos fiscais.");
+  return {ok:issues.length===0,tipo,issues:[...new Set(issues)],warnings:[...new Set(warnings)],itensCompativeis:items.length,itensIgnorados:ignored,valorDocumento:partida?partida.total/100:null,particaoFiscal,ambiente:config?.ambiente||"HOMOLOGACAO",provedor:config?.provedorFiscal||null};
+}
+export async function validarVendaParaDocumento({ empresaId, vendaId, tipo }) {
+  const venda=await fetchSale(empresaId,vendaId);
+  if(venda.status!=="FINALIZADA")throw new Error("VENDA_NAO_FINALIZADA");
+  const config=await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
+  if(tipo==="NFCE"&&config?.nfceHabilitada)return validateNative({empresaId,vendaId});
+  return validatePartition(venda,config,tipo);
+}
+async function buildDocumentSnapshot(empresaId,vendaId,tipo,db=prisma,organizacaoId){
+  const venda=await fetchSale(empresaId,vendaId,db,organizacaoId);
+  if(venda.status!=="FINALIZADA")throw new Error("VENDA_NAO_FINALIZADA");
+  const partition=partitionFiscalSale(venda);
+  const group=selectFiscalPartition(partition,tipo);
+  const config=await db.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
   return {
-    ok: issues.length === 0,
-    tipo,
-    issues: [...new Set(issues)],
-    warnings: [...new Set(warnings)],
-    itensCompativeis: items.length,
-    itensIgnorados: incompatible.length,
-    valorDocumento: allocatedTotal(venda, items),
-    ambiente: config?.ambiente || "HOMOLOGACAO",
-    provedor: config?.provedorFiscal || null,
+    venda,config,valorTotal:group.total/100,
+    particaoFiscal:partitionSummary(partition),
+    destinatario:snapshotRecipient(venda.cliente),
+    itens:snapshotItems(group.lines),
+    pagamentos:snapshotPayments(group.payments),
   };
 }
-
-async function buildDocumentSnapshot(empresaId, vendaId, tipo) {
-  const venda = await fetchSale(empresaId, vendaId);
-  if (venda.status !== "FINALIZADA") throw new Error("VENDA_NAO_FINALIZADA");
-  const items = saleCompatibleItems(venda, tipo);
-  if (!items.length) throw new Error("DOCUMENTO_SEM_ITENS_COMPATIVEIS");
-  const config = await prisma.configuracaoFiscalEmpresa.findUnique({ where: { empresaId } });
-  return {
-    venda,
-    config,
-    items,
-    valorTotal: allocatedTotal(venda, items),
-    destinatario: snapshotRecipient(venda.cliente),
-    itens: snapshotItems(items),
-    pagamentos: snapshotPayments(venda.pagamentos),
-  };
-}
-
-export async function criarDocumento({ empresaId, organizacaoId, usuarioId, vendaId, tipo }) {
-  const nativeConfig = await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
-  if (tipo === "NFCE" && nativeConfig?.nfceHabilitada)
-    return enqueueNative({empresaId,organizacaoId,usuarioId,vendaId});
-
-  const tiposConflitantes = ["NFE", "NFCE"].includes(tipo) ? ["NFE", "NFCE"] : [tipo];
-  const existing = await prisma.documentoFiscal.findFirst({
-    where: { empresaId, vendaId, tipo: { in: tiposConflitantes }, status: { not: "CANCELADO" } },
-    orderBy: { createdAt: "desc" },
-  });
-  if (existing) throw new Error("DOCUMENTO_DUPLICADO");
-  const snapshot = await buildDocumentSnapshot(empresaId, vendaId, tipo);
-  return prisma.$transaction(async (tx) => {
-    await lockSale(tx, empresaId, vendaId);
-    const duplicate = await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:tiposConflitantes},OR:[{status:{not:"CANCELADO"}},{provedorReferencia:"POINTVET-NFCE"}]}});
-    if(duplicate) throw new Error("DOCUMENTO_DUPLICADO");
-    const documento = await tx.documentoFiscal.create({
-      data: {
-        empresaId,
-        vendaId,
-        usuarioId,
-        tipo,
-        status: "PENDENTE",
-        ambiente: snapshot.config?.ambiente || "HOMOLOGACAO",
-        serie: documentSeries(snapshot.config, tipo),
-        valorTotal: snapshot.valorTotal,
-        destinatarioSnapshot: snapshot.destinatario || undefined,
-        itensSnapshot: snapshot.itens,
-        pagamentosSnapshot: snapshot.pagamentos,
-      },
-    });
-    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CRIAR", entidade: "DOCUMENTO_FISCAL", entidadeId: documento.id, dadosNovos: { tipo, vendaId, valorTotal: snapshot.valorTotal, ambiente: documento.ambiente } });
+export async function criarDocumento({empresaId,organizacaoId,usuarioId,vendaId,tipo}){
+  const nativeConfig=await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
+  if(tipo==="NFCE"&&nativeConfig?.nfceHabilitada)return enqueueNative({empresaId,organizacaoId,usuarioId,vendaId});
+  const tiposConflitantes=["NFE","NFCE"].includes(tipo)?["NFE","NFCE"]:[tipo];
+  return prisma.$transaction(async tx=>{
+    await lockSale(tx,empresaId,vendaId);
+    const duplicate=await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:tiposConflitantes},OR:[{status:{not:"CANCELADO"}},{provedorReferencia:"POINTVET-NFCE"}]}});
+    if(duplicate)throw new Error("DOCUMENTO_DUPLICADO");
+    const snapshot=await buildDocumentSnapshot(empresaId,vendaId,tipo,tx,organizacaoId);
+    if(tipo==="NFCE"&&snapshot.config?.nfceHabilitada)throw new Error("NFCE_CONFIG_MUDOU");
+    const documento=await tx.documentoFiscal.create({data:{
+      empresaId,vendaId,usuarioId,tipo,status:"PENDENTE",ambiente:snapshot.config?.ambiente||"HOMOLOGACAO",
+      serie:documentSeries(snapshot.config,tipo),valorTotal:snapshot.valorTotal,
+      destinatarioSnapshot:snapshot.destinatario||undefined,itensSnapshot:snapshot.itens,pagamentosSnapshot:snapshot.pagamentos,
+    }});
+    await auditar(tx,{organizacaoId,empresaId,usuarioId,acao:"CRIAR",entidade:"DOCUMENTO_FISCAL",entidadeId:documento.id,dadosNovos:{tipo,vendaId,valorTotal:snapshot.valorTotal,ambiente:documento.ambiente,particaoFiscal:snapshot.particaoFiscal}});
     return documento;
   });
 }
@@ -457,124 +426,66 @@ function buildProviderPayload(snapshot, tipo, config) {
     itens: snapshot.itens,
     pagamentos: snapshot.pagamentos,
     valorTotal: snapshot.valorTotal,
+    particaoFiscal: snapshot.particaoFiscal,
     referencia: { vendaId: snapshot.venda.id, vendaNumero: snapshot.venda.numero },
   };
 }
 
-export async function processarDocumento({ empresaId, organizacaoId, usuarioId, id }) {
-  const documento = await prisma.documentoFiscal.findFirst({ where: { id, empresaId } });
-  if (!documento) throw new Error("DOCUMENTO_NAO_ENCONTRADO");
-  if (isNative(documento)) return requeueNative({empresaId,organizacaoId},id);
-  if (!["PENDENTE", "ERRO", "REJEITADO"].includes(documento.status)) throw new Error("DOCUMENTO_NAO_PROCESSAVEL");
-  const snapshot = await buildDocumentSnapshot(empresaId, documento.vendaId, documento.tipo);
-  const validacao = await validarVendaParaDocumento({ empresaId, vendaId: documento.vendaId, tipo: documento.tipo });
-  if (!validacao.ok) {
-    const error = new Error(documento.tipo === "RECIBO" ? "CONFIGURACAO_FISCAL_INCOMPLETA" : "ITEM_FISCAL_INCOMPLETO");
-    error.detalhes = validacao;
-    throw error;
-  }
-  const config = snapshot.config;
-  const payload = buildProviderPayload(snapshot, documento.tipo, config);
-  const now = new Date();
-
-  if (documento.tipo === "RECIBO") {
-    return prisma.$transaction(async (tx) => {
-      const updated = await tx.documentoFiscal.update({
-        where: { id },
-        data: {
-          status: "AUTORIZADO",
-          ambiente: config?.ambiente || "HOMOLOGACAO",
-          simulado: false,
-          numero: `REC-${snapshot.venda.numero}`,
-          serie: "INT",
-          valorTotal: snapshot.valorTotal,
-          protocolo: `INT-${Date.now()}`,
-          provedorReferencia: "PETRISE-RECIBO",
-          destinatarioSnapshot: snapshot.destinatario || undefined,
-          itensSnapshot: snapshot.itens,
-          pagamentosSnapshot: snapshot.pagamentos,
-          payloadEnvio: payload,
-          respostaProvedor: { tipo: "RECIBO_INTERNO", aviso: "Recibo interno. Não substitui documento fiscal exigido pela legislação." },
-          tentativas: { increment: 1 },
-          ultimaTentativaEm: now,
-          mensagemErro: null,
-          emitidoEm: now,
-        },
-      });
-      await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "EMITIR", entidade: "DOCUMENTO_FISCAL", entidadeId: id, dadosNovos: { tipo: documento.tipo, status: "AUTORIZADO", interno: true } });
-      return updated;
-    });
-  }
-
-  if (!config) throw new Error("CONFIGURACAO_FISCAL_INCOMPLETA");
-  const provider = providerName(config);
-  if (!provider) throw new Error("PROVEDOR_NAO_CONFIGURADO");
-  if (["development", "simulador", "mock"].includes(provider)) {
-    if (config.ambiente === "PRODUCAO") throw new Error("SIMULADOR_PROIBIDO_PRODUCAO");
-    const simulatedReference = `SIM-${documento.tipo}-${snapshot.venda.numero}-${Date.now()}`;
-    return prisma.$transaction(async (tx) => {
-      const updated = await tx.documentoFiscal.update({
-        where: { id },
-        data: {
-          status: "AUTORIZADO",
-          ambiente: "HOMOLOGACAO",
-          simulado: true,
-          numero: `HOM-${snapshot.venda.numero}`,
-          serie: documentSeries(config, documento.tipo) || "HOM",
-          chave: null,
-          valorTotal: snapshot.valorTotal,
-          protocolo: simulatedReference,
-          provedorReferencia: simulatedReference,
-          destinatarioSnapshot: snapshot.destinatario || undefined,
-          itensSnapshot: snapshot.itens,
-          pagamentosSnapshot: snapshot.pagamentos,
-          payloadEnvio: payload,
-          respostaProvedor: { simulated: true, status: "AUTORIZADO", message: "Documento simulado em homologação. Não possui validade fiscal." },
-          tentativas: { increment: 1 },
-          ultimaTentativaEm: now,
-          mensagemErro: null,
-          emitidoEm: now,
-        },
-      });
-      await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "EMITIR", entidade: "DOCUMENTO_FISCAL", entidadeId: id, dadosNovos: { tipo: documento.tipo, status: "AUTORIZADO", simulado: true } });
-      return updated;
-    });
-  }
-
-  await prisma.documentoFiscal.update({
-    where: { id },
-    data: {
-      status: "ERRO",
-      ambiente: config.ambiente,
-      payloadEnvio: payload,
-      tentativas: { increment: 1 },
-      ultimaTentativaEm: now,
-      mensagemErro: `Adaptador do provedor “${config.provedorFiscal}” ainda não está conectado.`,
-    },
+export async function processarDocumento({empresaId,organizacaoId,usuarioId,id}){
+  const initial=await prisma.documentoFiscal.findFirst({where:{id,empresaId,empresa:{organizacaoId}}});
+  if(!initial)throw new Error("DOCUMENTO_NAO_ENCONTRADO");
+  if(isNative(initial))return requeueNative({empresaId,organizacaoId},id);
+  const result=await prisma.$transaction(async tx=>{
+    if(!initial.vendaId)throw new Error("DOCUMENTO_NAO_PROCESSAVEL");
+    await lockSale(tx,empresaId,initial.vendaId);
+    const documento=await tx.documentoFiscal.findFirst({where:{id,empresaId,empresa:{organizacaoId}}});
+    if(!documento||!["PENDENTE","ERRO","REJEITADO"].includes(documento.status))throw new Error("DOCUMENTO_NAO_PROCESSAVEL");
+    const snapshot=await buildDocumentSnapshot(empresaId,documento.vendaId,documento.tipo,tx,organizacaoId);
+    const config=snapshot.config;
+    if(documento.tipo==="NFCE"&&config?.nfceHabilitada)throw new Error("NFCE_LEGADO_REQUER_REVISAO");
+    const validacao=validatePartition(snapshot.venda,config,documento.tipo);
+    if(!validacao.ok){
+      const error=new Error(documento.tipo==="RECIBO"?"CONFIGURACAO_FISCAL_INCOMPLETA":"ITEM_FISCAL_INCOMPLETO");
+      error.detalhes=validacao;throw error;
+    }
+    const payload=buildProviderPayload(snapshot,documento.tipo,config),now=new Date();
+    const internal=documento.tipo==="RECIBO",provider=providerName(config);
+    if(!internal&&!config)throw new Error("CONFIGURACAO_FISCAL_INCOMPLETA");
+    if(!internal&&!provider)throw new Error("PROVEDOR_NAO_CONFIGURADO");
+    const simulated=!internal&&["development","simulador","mock"].includes(provider);
+    if(simulated&&config.ambiente==="PRODUCAO")throw new Error("SIMULADOR_PROIBIDO_PRODUCAO");
+    if(!internal&&!simulated){
+      await tx.documentoFiscal.update({where:{id},data:{status:"ERRO",ambiente:config.ambiente,payloadEnvio:payload,tentativas:{increment:1},ultimaTentativaEm:now,mensagemErro:`Adaptador do provedor “${config.provedorFiscal}” ainda não está conectado.`}});
+      return {unavailable:true};
+    }
+    const reference=internal?`INT-${Date.now()}`:`SIM-${documento.tipo}-${snapshot.venda.numero}-${Date.now()}`;
+    const updated=await tx.documentoFiscal.update({where:{id},data:{
+      status:"AUTORIZADO",ambiente:internal?(config?.ambiente||"HOMOLOGACAO"):"HOMOLOGACAO",simulado:simulated,
+      numero:internal?`REC-${snapshot.venda.numero}`:`HOM-${snapshot.venda.numero}`,
+      serie:internal?"INT":(documentSeries(config,documento.tipo)||"HOM"),
+      chave:null,valorTotal:snapshot.valorTotal,protocolo:reference,provedorReferencia:internal?"PETRISE-RECIBO":reference,
+      destinatarioSnapshot:snapshot.destinatario||undefined,itensSnapshot:snapshot.itens,pagamentosSnapshot:snapshot.pagamentos,payloadEnvio:payload,
+      respostaProvedor:internal?{tipo:"RECIBO_INTERNO",aviso:"Recibo interno. Não substitui documento fiscal exigido pela legislação."}:{simulated:true,status:"AUTORIZADO",message:"Documento simulado em homologação. Não possui validade fiscal."},
+      tentativas:{increment:1},ultimaTentativaEm:now,mensagemErro:null,emitidoEm:now,
+    }});
+    await auditar(tx,{organizacaoId,empresaId,usuarioId,acao:"EMITIR",entidade:"DOCUMENTO_FISCAL",entidadeId:id,dadosNovos:{tipo:documento.tipo,status:"AUTORIZADO",interno:internal,simulado:simulated,particaoFiscal:snapshot.particaoFiscal}});
+    return {updated};
   });
-  throw new Error("PROVEDOR_NAO_IMPLEMENTADO");
+  if(result.unavailable)throw new Error("PROVEDOR_NAO_IMPLEMENTADO");
+  return result.updated;
 }
 
-export async function cancelarDocumento({ empresaId, organizacaoId, usuarioId, id, motivo }) {
-  const documento = await prisma.documentoFiscal.findFirst({ where: { id, empresaId } });
-  if (!documento) throw new Error("DOCUMENTO_NAO_ENCONTRADO");
-  if (isNative(documento)) return cancelNative({empresaId,organizacaoId,usuarioId},id,motivo);
-  if (!["PENDENTE", "ERRO", "REJEITADO", "AUTORIZADO"].includes(documento.status)) throw new Error("DOCUMENTO_NAO_CANCELAVEL");
-  if (documento.status === "AUTORIZADO" && !documento.simulado && documento.tipo !== "RECIBO") {
-    throw new Error("CANCELAMENTO_PROVEDOR_NAO_IMPLEMENTADO");
-  }
-  return prisma.$transaction(async (tx) => {
-    const now = new Date();
-    const updated = await tx.documentoFiscal.update({
-      where: { id },
-      data: {
-        status: "CANCELADO",
-        canceladoEm: now,
-        motivoCancelamento: motivo,
-        cancelamentoProtocolo: documento.simulado || documento.tipo === "RECIBO" ? `CANC-${Date.now()}` : null,
-      },
-    });
-    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CANCELAR", entidade: "DOCUMENTO_FISCAL", entidadeId: id, dadosNovos: { motivo, tipo: documento.tipo } });
+export async function cancelarDocumento({empresaId,organizacaoId,usuarioId,id,motivo}){
+  const initial=await prisma.documentoFiscal.findFirst({where:{id,empresaId,empresa:{organizacaoId}}});
+  if(!initial)throw new Error("DOCUMENTO_NAO_ENCONTRADO");
+  if(isNative(initial))return cancelNative({empresaId,organizacaoId,usuarioId},id,motivo);
+  return prisma.$transaction(async tx=>{
+    if(initial.vendaId)await lockSale(tx,empresaId,initial.vendaId);
+    const documento=await tx.documentoFiscal.findFirst({where:{id,empresaId,empresa:{organizacaoId}}});
+    if(!documento||!["PENDENTE","ERRO","REJEITADO","AUTORIZADO"].includes(documento.status))throw new Error("DOCUMENTO_NAO_CANCELAVEL");
+    if(documento.status==="AUTORIZADO"&&!documento.simulado&&documento.tipo!=="RECIBO")throw new Error("CANCELAMENTO_PROVEDOR_NAO_IMPLEMENTADO");
+    const updated=await tx.documentoFiscal.update({where:{id},data:{status:"CANCELADO",canceladoEm:new Date(),motivoCancelamento:motivo,cancelamentoProtocolo:documento.simulado||documento.tipo==="RECIBO"?`CANC-${Date.now()}`:null}});
+    await auditar(tx,{organizacaoId,empresaId,usuarioId,acao:"CANCELAR",entidade:"DOCUMENTO_FISCAL",entidadeId:id,dadosNovos:{motivo,tipo:documento.tipo}});
     return updated;
   });
 }
@@ -623,15 +534,20 @@ export async function listarVendas({ empresaId, vendaId, busca, limite = 100 }) 
     take: Math.min(Number(limite) || 100, 300),
     include: {
       cliente: { select: { id: true, nome: true, cpfCnpj: true } },
-      itens: { include: { itemCatalogo: { select: { id: true, tipo: true } } } },
+      itens: { include: { itemCatalogo: { select: { id: true, tipo: true, empresaId:true, produto:{select:{somenteInsumo:true}}, servico:{select:{id:true}} } } } },
+      pagamentos:{include:{sessaoCaixa:{include:{caixa:{select:{empresaId:true}}}}}},
       documentosFiscais: { orderBy: { createdAt: "desc" } },
     },
   });
-  return vendas.map((venda) => {
-    const hasProducts = venda.itens.some((item) => item.itemCatalogo?.tipo === "PRODUTO");
-    const hasServices = venda.itens.some((item) => item.itemCatalogo?.tipo === "SERVICO");
-    const tiposPossiveis = ["RECIBO", ...(hasProducts ? ["NFCE", "NFE"] : []), ...(hasServices ? ["NFSE"] : [])];
-    return { ...venda, tiposPossiveis };
+  return vendas.map(({pagamentos,...venda})=>{
+    let particaoFiscal,particaoErro,tiposPossiveis=[];
+    try{
+      const p=partitionFiscalSale({...venda,pagamentos});particaoFiscal=partitionSummary(p);
+      for(const tipo of ["RECIBO","NFCE","NFE","NFSE"]){
+        try{selectFiscalPartition(p,tipo);tiposPossiveis.push(tipo);}catch(error){if(!partitionMessages[error.message])throw error;}
+      }
+    }catch(error){if(!partitionMessages[error.message])throw error;particaoErro=partitionMessages[error.message];}
+    return {...venda,particaoFiscal,particaoErro,tiposPossiveis};
   });
 }
 

@@ -38,8 +38,8 @@ api.defaults.adapter=async c=>{
  if(path==="/fiscal/nfce/series"){nfce.series=[{id:"s-a",ativo:true,...body}];return ok({serie:nfce.series[0]});}
  if(path==="/fiscal/itens")return ok({dados:items.filter(i=>(!c.params?.pendente||!i.fiscalPronto)&&(!c.params?.busca||i.nome.toLowerCase().includes(c.params.busca.toLowerCase())))});
  if(path==="/fiscal/itens/item-a"){items[0].fiscalConfig={...body};items[0].fiscalPronto=true;return ok({success:true});}
- if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:80,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE"],documentosFiscais:[]}]});
- if(path==="/fiscal/vendas/sale/validacao")return ok({validacao:{ok:true,valorDocumento:80}});
+ if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:210,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE","NFSE"],particaoFiscal:{totalVenda:210,mercadorias:50,servicos:160,itensNaoClassificados:0},documentosFiscais:[]}]});
+ if(path==="/fiscal/vendas/sale/validacao")return ok({validacao:{ok:true,valorDocumento:c.params?.tipo==="NFCE"?50:c.params?.tipo==="NFSE"?160:210,particaoFiscal:{totalVenda:210,mercadorias:50,servicos:160,itensNaoClassificados:0}}});
  if(path==="/fiscal/documentos"&&method==="GET")return ok({dados:[]});
  throw Error("Unexpected "+method+" "+path);
 };
@@ -90,8 +90,8 @@ async function run(){
  await click("Módulos");await until(()=>document.querySelector('[role="switch"][aria-label="Fiscal"]'),"modules");
  assert(document.querySelector('[role="switch"][aria-label="Fiscal"]').disabled,"uncontracted module");overflow();
  await click("Alternar área CI");await until(()=>document.body.textContent.includes("Checklist do CNPJ"),"fiscal overview");overflow();
- await click("Vendas");await until(()=>document.body.textContent.includes("Cliente Teste"),"sales");
- await click("Documento");modal=await until(()=>document.querySelector('[role="dialog"]'),"issue modal");await until(()=>byText("Adicionar à fila",modal)&&!byText("Adicionar à fila",modal).disabled,"validation");overflow();await click("Cancelar",modal);
+ await click("Vendas");await until(()=>document.body.textContent.includes("Cliente Teste"),"sales");assert(document.body.textContent.includes("Mercadorias:")&&document.body.textContent.includes("Serviços:"),"fiscal shares visible");
+ await click("Documento");modal=await until(()=>document.querySelector('[role="dialog"]'),"issue modal");await until(()=>byText("Adicionar à fila",modal)&&!byText("Adicionar à fila",modal).disabled,"validation");assert(modal.textContent.includes("Separação fiscal desta venda")&&modal.textContent.includes("Nenhuma nova cobrança"),"fiscal preview and no duplicate payment");overflow();await click("Cancelar",modal);
  await click("Tributação");await until(()=>document.body.textContent.includes("Vacina V10"),"tax items");document.querySelector('.fiscal-check-inline input').click();await until(()=>document.querySelectorAll(".fiscal-table tbody tr").length===1&&document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending filter");
  (await until(()=>document.querySelector('[aria-label="Editar tributação de Vacina V10"]'),"pending tax edit")).click();modal=await until(()=>document.querySelector('[role="dialog"]'),"tax modal");input(modal.querySelector('input[maxlength="8"]'),"87654321");await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"fiscal save");assert(calls.some(c=>c.path==="/fiscal/itens/item-a"&&c.body.ncm==="87654321"),"tax payload");
  document.querySelector('.fiscal-check-inline input').click();

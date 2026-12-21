@@ -4,6 +4,7 @@ import prisma from "../../../config/prisma.js";
 import { presignObject, storageConfigured } from "../../../config/storage.js";
 import { buildSnapshot, makeNfcePayload, localIso, assertRtcTransportAllowed, assertRtcPayloadTransport } from "./nfce-payload.js";
 import { createFiscalClient, runSdk, pilotEnabled, assertPilot, NATIVE_PROVIDER } from "./fiscal-client.js";
+import { partitionFiscalSale, selectFiscalPartition, partitionSummary } from "../fiscal-partition.js";
 import { mapSefaz, friendlyLocal } from "./sefaz-error-mapper.js";
 const now=()=>new Date();
 const fail=code=>{throw new Error(code)};
@@ -11,7 +12,7 @@ const leaseMs=4*60*1000;
 const sha=xml=>createHash("sha256").update(xml).digest("hex");
 const scope=(e,ambiente)=>({organizacaoId:e.organizacaoId,empresaId:e.id,ambiente,uf:e.estado,cnpj:e.cnpj.replace(/\D/g,"")});
 const prefix=(ctx,id)=>"fiscal/nfce/"+sha(JSON.stringify([ctx.organizacaoId,ctx.empresaId,ctx.ambiente,id]));
-const saleInclude={empresa:{include:{configuracaoFiscal:true}},cliente:true,itens:{include:{itemCatalogo:{include:{produto:true,fiscalConfig:true}}},orderBy:{id:"asc"}},pagamentos:{include:{sessaoCaixa:{include:{caixa:true}}},orderBy:{id:"asc"}}};
+const saleInclude={empresa:{include:{configuracaoFiscal:true}},cliente:true,itens:{include:{itemCatalogo:{include:{produto:true,servico:true,fiscalConfig:true}}},orderBy:{id:"asc"}},pagamentos:{include:{sessaoCaixa:{include:{caixa:true}}},orderBy:{id:"asc"}}};
 export const isNative=d=>d?.tipo==="NFCE"&&d.provedorReferencia===NATIVE_PROVIDER&&!d.simulado;
 export async function lockSale(tx,empresaId,vendaId){
   const rows=await tx.$queryRaw`SELECT "id" FROM "vendas" WHERE "id"=${vendaId} AND "empresaId"=${empresaId} FOR UPDATE`;
@@ -22,8 +23,9 @@ export async function validateNative({empresaId,vendaId},db=prisma){
   if(!sale)fail("VENDA_NAO_ENCONTRADA");
   const cfg=sale.empresa.configuracaoFiscal;
   const issues=[];
-  let snapshot;
+  let snapshot,particaoFiscal,parcela;
   try{
+    const part=partitionFiscalSale(sale);particaoFiscal=partitionSummary(part);parcela=selectFiscalPartition(part,"NFCE");
     if(!cfg?.nfceHabilitada||cfg.ambiente!=="HOMOLOGACAO")fail("NFCE_DESABILITADA");
     const ctx=scope(sale.empresa,cfg.ambiente); assertPilot(ctx);
     if(!storageConfigured())fail("NFCE_STORAGE_INDISPONIVEL");
@@ -38,8 +40,8 @@ export async function validateNative({empresaId,vendaId},db=prisma){
     else if(series.ultimoNumeroNfce>=999999999)issues.push(friendlyLocal("NFCE_SERIE_ESGOTADA"));
     if(!credential)issues.push(friendlyLocal("NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA"));
   }catch(e){issues.push(friendlyLocal(e.message));}
-  return {ok:!issues.length,tipo:"NFCE",issues,warnings:["NFC-e de homologação, sem valor fiscal. A autorização depende da SEFAZ."],
-    itensCompativeis:snapshot?.items.length||0,itensIgnorados:0,valorDocumento:snapshot?snapshot.total/100:Number(sale.valorTotal),ambiente:"HOMOLOGACAO",provedor:NATIVE_PROVIDER};
+  return {ok:!issues.length,tipo:"NFCE",issues,warnings:["NFC-e de homologação, sem valor fiscal. A autorização depende da SEFAZ.",...(particaoFiscal?.servicos>0?["Serviços ficam fora da NFC-e e devem ser tratados separadamente na NFS-e."]:[])],
+    itensCompativeis:parcela?.lines.length||0,itensIgnorados:parcela?sale.itens.length-parcela.lines.length:0,valorDocumento:parcela?parcela.total/100:null,particaoFiscal,ambiente:"HOMOLOGACAO",provedor:NATIVE_PROVIDER};
 }
 export async function enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,automatico=false},db=prisma){
   return db.$transaction(async tx=>{
@@ -63,7 +65,10 @@ export async function enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,a
       if(isNative(existing)&&existing.status!=="CANCELADO")return existing;
       fail("DOCUMENTO_DUPLICADO");
     }
-    const doc=await tx.documentoFiscal.create({data:{empresaId,vendaId,usuarioId,tipo:"NFCE",ambiente:cfg.ambiente,provedorReferencia:NATIVE_PROVIDER,valorTotal:venda.valorTotal,status:"PENDENTE",nfceProximaTentativaEm:now()}});
+    let parcela,partitionError;
+    try{parcela=selectFiscalPartition(partitionFiscalSale(venda),"NFCE");}
+    catch(error){if(!automatico)throw error;partitionError=error.message;}
+    const doc=await tx.documentoFiscal.create({data:{empresaId,vendaId,usuarioId,tipo:"NFCE",ambiente:cfg.ambiente,provedorReferencia:NATIVE_PROVIDER,valorTotal:parcela?parcela.total/100:null,status:partitionError?"ERRO":"PENDENTE",nfceProximaTentativaEm:partitionError?null:now(),mensagemErro:partitionError?friendlyLocal(partitionError):null}});
     await tx.venda.update({where:{id:vendaId},data:{nfceAutoPendente:false}});
     await tx.auditoria.create({data:{empresaId,organizacaoId,usuarioId,acao:"CRIAR",entidade:"NFC_E_NATIVA",entidadeId:doc.id,dadosNovos:{ambiente:cfg.ambiente,vendaId,automatico}}});
     return doc;

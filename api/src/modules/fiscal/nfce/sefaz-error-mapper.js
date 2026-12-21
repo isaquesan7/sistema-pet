@@ -1,3 +1,4 @@
+import { partitionMessages } from "../fiscal-partition.js";
 const messages={
   100:"NFC-e autorizada.",101:"NFC-e cancelada.",135:"Evento registrado e vinculado.",217:"NFC-e ainda não localizada. Conferir novamente antes de emitir.",
   204:"Nota com esta chave já existe. Consulte o protocolo antes de tentar novamente.",539:"Numeração já utilizada com outra chave. Conferência fiscal necessária.",
@@ -24,6 +25,8 @@ export function friendlyLocal(code){
     NFCE_VENDA_INCOMPATIVEL:"A venda ou o regime não é compatível com o piloto fiscal.",
     NFCE_DESABILITADA:"Integração NFC-e não habilitada em homologação.",
     NFCE_EMITENTE_INCOMPLETO:"Complete o CNPJ, inscrição estadual, endereço e código IBGE do emitente.",
+    NFCE_CONFIG_MUDOU:"A configuração da NFC-e mudou durante a operação. Atualize a tela e tente novamente.",
+    NFCE_LEGADO_REQUER_REVISAO:"Rascunho de NFC-e anterior ao motor nativo. Revise e cancele o rascunho antes de emitir pela fila nativa.",
     NFCE_VENDA_MISTA_OU_INSUMO:"Esta versão só emite vendas de mercadorias de revenda; separe os serviços e insumos.",
     NFCE_TRIBUTACAO_NAO_SUPORTADA:"Revise NCM e origem. Piloto: 102/5102 para MEI e Simples; 500/5405 apenas para Simples.",
     NFCE_PAGAMENTO_NAO_SUPORTADO:"Confira os pagamentos aprovados e o caixa desta venda.",
@@ -51,5 +54,5 @@ export function friendlyLocal(code){
     NFCE_GTIN_INVALIDO:"Código de barras incompatível com GTIN.",
     NFCE_CONSULTA_NECESSARIA:"Resultado da transmissão ainda incerto. Consulte a SEFAZ antes de qualquer reenvio."
   };
-  return errors[code]||"Não foi possível concluir a operação fiscal. Confira a configuração e o retorno.";
+  return partitionMessages[code]||errors[code]||"Não foi possível concluir a operação fiscal. Confira a configuração e o retorno.";
 }

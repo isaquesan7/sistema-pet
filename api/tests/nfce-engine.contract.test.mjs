@@ -100,6 +100,27 @@ test("2027 unsupported or unconfirmed RTC profile fails closed",()=>{
  for(const cfg of [{...rtcCfg,nfceRtcConfig:null},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,aliquotaIbs:"0"}},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,aliquotaCbs:"99.9999"}},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,competencia:"2027-02"}},{...rtcCfg,nfceRtcConfig:{modo:"REGULAR",referencia:"CI fiscal"}}])assert.throws(()=>buildSnapshot(rtcSale(),cfg,rtcDate),/NFCE_RTC_/);
  for(const mutate of [s=>s.finalizadaEm=new Date("2026-12-31T12:00:00Z"),s=>delete s.itens[1].itemCatalogo.fiscalConfig.nfceRtcItem,s=>s.itens[1].itemCatalogo.fiscalConfig.nfceRtcItem.cClassTrib="200001",s=>s.itens[1].itemCatalogo.fiscalConfig.ncm="23099000"]) {const s=rtcSale();mutate(s);assert.throws(()=>buildSnapshot(s,rtcCfg,rtcDate),/NFCE_RTC_/);}
 });
+const mixedSale=()=>{
+ const s=sale();const service={empresaId:ctx.empresaId,tipo:"SERVICO",id:"svc",nome:"Consulta",servico:{},fiscalConfig:{codigoServicoMunicipal:"0501"}};
+ s.itens.push({id:"c",quantidade:1,valorUnitario:80,desconto:0,valorTotal:80,itemCatalogo:service});
+ s.subtotal=109;s.valorTotal=107;s.pagamentos[0].valor=67;s.pagamentos.push({...s.pagamentos[0],id:"pix",forma:"PIX",valor:40});
+ return s;
+};
+test("mixed sale: NFCE XML only merchandise and allocated tender, no service cost or new payment",()=>{
+ const date=new Date("2026-12-21T16:00:00Z"),s=mixedSale(),snapshot=buildSnapshot(s,cfg,date);
+ const n=makeNfcePayload(snapshot,3,48,date,"12345678").NFe[0].infNFe;
+ assert.equal(snapshot.commercialTotal,10700);assert.equal(snapshot.items.length,2);assert.equal(snapshot.ignoredItems,1);
+ assert.equal(n.total.ICMSTot.vNF,"28.47");assert.equal(n.total.ICMSTot.vDesc,"1.53");
+ assert.equal(n.det.length,2);assert.equal(n.pag.detPag.reduce((v,p)=>v+Math.round(Number(p.vPag)*100),0),2847);
+ assert.ok(snapshot.payments.every(p=>p.value<=p.originalValue));assert.equal(s.pagamentos[0].valor,67);
+ const invalid=mixedSale();invalid.pagamentos[1].forma="CREDITO_CLIENTE";invalid.pagamentos[1].status="PENDENTE";
+ assert.throws(()=>buildSnapshot(invalid,cfg,date),/NFCE_PAGAMENTO_NAO_SUPORTADO/);
+ const unknown=mixedSale();unknown.itens[2].itemCatalogo=null;assert.throws(()=>buildSnapshot(unknown,cfg,date),/FISCAL_ITEM_NAO_CLASSIFICADO/);
+ const rtcMixed=rtcSale();rtcMixed.itens.push(mixedSale().itens[2]);rtcMixed.subtotal=109;rtcMixed.valorTotal=107;rtcMixed.pagamentos[0].valor=107;
+ const rtc=makeNfcePayload(buildSnapshot(rtcMixed,rtcCfg,rtcDate),3,49,rtcDate,"12345678").NFe[0].infNFe;
+ assert.equal(rtc.det.length,2);assert.equal(rtc.total.vNFTot,"28.47");assert.equal(rtc.total.ICMSTot.vNF,"28.47");assert.equal(rtc.total.IBSCBSTot.gTribSN.vCBSSN,"0.35");
+ const surcharge=mixedSale();surcharge.acrescimo=1;surcharge.valorTotal=108;surcharge.pagamentos[1].valor=41;assert.throws(()=>buildSnapshot(surcharge,cfg,date),/NFCE_ACRESCIMO_NAO_SUPORTADO/);
+});
 test("real NFeWizard SDK offline: validate synthetic A1, sign XSD-checked model 65, isolate tenant and generate real PDF", {timeout:90000},async()=>{
  const dir=await mkdtemp(join(tmpdir(),"pointvet-test-nfce-"));
  try{
@@ -119,6 +140,8 @@ test("real NFeWizard SDK offline: validate synthetic A1, sign XSD-checked model 
   assert.match(st.xml,/<ICMSSN500>/);assert.match(st.xml,/<vICMSSTRet>1.85<\/vICMSSTRet>/);assert.match(st.xml,/<vFCPSTRet>0.37<\/vFCPSTRet>/);
   const rtc=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(rtcSale(),rtcCfg,rtcDate),3,45,rtcDate,"12345678")}});
   assert.match(rtc.xml,/<cAtivSN>01<\/cAtivSN>/);assert.match(rtc.xml,/<gTribSN>/);assert.match(rtc.xml,/<vIBSSN>0.03<\/vIBSSN>/);assert.match(rtc.xml,/<vCBSSN>0.33<\/vCBSSN>/);
+  const mixed=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(mixedSale(),cfg,new Date("2026-12-21T16:00:00Z")),3,48,new Date("2026-12-21T16:00:00Z"),"12345678")}});
+  assert.match(mixed.xml,/<vNF>28.47<\/vNF>/);assert.doesNotMatch(mixed.xml,/<xProd>Consulta<\/xProd>/);
   const signed=result.xml.match(/<NFe(?:\s[^>]*)?>[\s\S]*?<\/NFe>/)[0];
   const authorized='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">'+signed+'<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>CI</verAplic><chNFe>'+result.key+'</chNFe><dhRecbto>'+localIso(new Date(),"BA")+'</dhRecbto><nProt>123456789012345</nProt><digVal>'+result.digest+'</digVal><cStat>100</cStat><xMotivo>CI SIMULADO</xMotivo></infProt></protNFe></nfeProc>';
   const pdf=await runSdk({operation:"danfe",ctx,credential,params:{xml:authorized}});

@@ -5,7 +5,7 @@ import {randomUUID,createHash} from "node:crypto";
 import prisma from "../src/config/prisma.js";
 import {enqueueNative,processOne,requeueNative,reconcileNativeIntent,cancelNative} from "../src/modules/fiscal/nfce/fiscal.service.js";
 import {cancelarVenda} from "../src/modules/pdv/pdv.service.js";
-import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem,salvarConfiguracao} from "../src/modules/fiscal/fiscal.service.js";
+import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem,salvarConfiguracao,processarDocumento,cancelarDocumento,listarVendas} from "../src/modules/fiscal/fiscal.service.js";
 test("NFC-e native queue: durable claim, one number, commercial sale unaffected, uncertain response queries only",async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,"true");assert.equal(process.env.NODE_ENV,"test");
  assert.equal(process.env.DATABASE_URL,"postgresql://pointvet_ci:pointvet_ci_only@localhost:5432/pointvet_unified_ci");
@@ -97,6 +97,63 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   const nextDoc=await enqueueNative({...args,vendaId:nextSale.id});
   await processOne({...opts,clientFactory:async()=>({prepare:async()=>{throw Error("NFCE_XML_INVALIDO")}})});
   assert.equal((await prisma.documentoFiscal.findUnique({where:{id:nextDoc.id}})).nfceNumero,3);
+  // Same-CNPJ mixed child sale of a multi-CNPJ command. A second CNPJ must
+  // never be included in the first child's fiscal projection.
+  const otherCompany=id("empresa");
+  await prisma.empresa.create({data:{id:otherCompany,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"CI OUTRO CNPJ",nomeFantasia:"CI OUTRO",cnpj:"97"+String(Date.now()).slice(-12),estado:"BA",cidade:"Salvador"}});
+  const otherItem=await prisma.itemCatalogo.create({data:{empresaId:otherCompany,tipo:"SERVICO",nome:"Serviço outro CNPJ",precoVenda:30,servico:{create:{}},fiscalConfig:{create:{codigoServicoMunicipal:"0501"}}}});
+  const otherCash=await prisma.caixa.create({data:{empresaId:otherCompany,nome:"CI outro caixa"}});
+  const otherSession=await prisma.sessaoCaixa.create({data:{caixaId:otherCash.id,usuarioAberturaId:actor}});
+  const command=await prisma.comanda.create({data:{organizacaoId:org,empresaOrigemId:empresaId,status:"FECHADA",rascunhoUnificado:true,fechadaEm:new Date()}});
+  const service=await prisma.itemCatalogo.create({data:{empresaId,tipo:"SERVICO",nome:"Consulta CI",precoVenda:80,servico:{create:{}},fiscalConfig:{create:{codigoServicoMunicipal:"0501"}}}});
+  await prisma.configuracaoFiscalEmpresa.update({where:{empresaId},data:{provedorFiscal:"development"}});
+  const mixed=await prisma.venda.create({data:{empresaId,comandaId:command.id,usuarioId:actor,status:"FINALIZADA",subtotal:210,valorTotal:210,finalizadaEm:new Date(),itens:{create:[
+    {itemCatalogoId:item.id,descricao:"Ração CI",quantidade:5,valorUnitario:10,valorTotal:50},
+    {itemCatalogoId:service.id,descricao:"Consulta CI",quantidade:2,valorUnitario:80,valorTotal:160}
+  ]},pagamentos:{create:[{sessaoCaixaId:sessao.id,forma:"PIX",status:"APROVADO",valor:100},{sessaoCaixaId:sessao.id,forma:"DINHEIRO",status:"APROVADO",valor:110}]}}});
+  const otherChild=await prisma.venda.create({data:{empresaId:otherCompany,comandaId:command.id,usuarioId:actor,status:"FINALIZADA",subtotal:30,valorTotal:30,finalizadaEm:new Date(),itens:{create:{itemCatalogoId:otherItem.id,descricao:"Outro serviço",quantidade:1,valorUnitario:30,valorTotal:30}},pagamentos:{create:{sessaoCaixaId:otherSession.id,forma:"PIX",status:"APROVADO",valor:30}}}});
+  const mixedArgs={...args,vendaId:mixed.id};
+  const beforeTender=await prisma.pagamento.findMany({where:{vendaId:{in:[mixed.id,otherChild.id]}},orderBy:{id:"asc"}});
+  const goodsValidation=await validarVendaParaDocumento({empresaId,vendaId:mixed.id,tipo:"NFCE"});
+  const serviceValidation=await validarVendaParaDocumento({empresaId,vendaId:mixed.id,tipo:"NFSE"});
+  assert.equal(goodsValidation.ok,true,JSON.stringify(goodsValidation));assert.equal(goodsValidation.valorDocumento,50);assert.equal(goodsValidation.itensIgnorados,1);
+  assert.equal(serviceValidation.ok,true,JSON.stringify(serviceValidation));assert.equal(serviceValidation.valorDocumento,160);
+  assert.deepEqual(goodsValidation.particaoFiscal,serviceValidation.particaoFiscal);
+  const view=(await listarVendas({empresaId,vendaId:mixed.id}))[0];
+  assert.equal(view.particaoFiscal.totalVenda,210);assert.equal(view.particaoFiscal.mercadorias,50);assert.equal(view.particaoFiscal.servicos,160);
+  assert.equal((await listarVendas({empresaId,vendaId:otherChild.id})).length,0);
+  await assert.rejects(()=>validarVendaParaDocumento({empresaId,vendaId:otherChild.id,tipo:"NFSE"}),/VENDA_NAO_ENCONTRADA/);
+  const goods=await criarDocumento({...mixedArgs,tipo:"NFCE"});
+  assert.equal(Number(goods.valorTotal),50);
+  const serviceDocs=await Promise.allSettled([criarDocumento({...mixedArgs,tipo:"NFSE"}),criarDocumento({...mixedArgs,tipo:"NFSE"})]);
+  const svc=serviceDocs.find(x=>x.status==="fulfilled")?.value;
+  assert.ok(svc);assert.equal(serviceDocs.filter(x=>x.status==="rejected"&&x.reason.message==="DOCUMENTO_DUPLICADO").length,1);
+  assert.equal(Number(svc.valorTotal),160);assert.equal(svc.itensSnapshot.length,1);assert.equal(svc.itensSnapshot[0].tipo,"SERVICO");
+  await assert.rejects(()=>criarDocumento({...mixedArgs,tipo:"NFE"}),/DOCUMENTO_DUPLICADO/);
+  await assert.rejects(()=>processarDocumento({...mixedArgs,organizacaoId:otherOrg,id:svc.id}),/DOCUMENTO_NAO_ENCONTRADO/);
+  const serviceIssued=await processarDocumento({...mixedArgs,id:svc.id});
+  assert.equal(serviceIssued.simulado,true);assert.equal(serviceIssued.status,"AUTORIZADO");assert.equal(Number(serviceIssued.valorTotal),160);
+  assert.equal(serviceIssued.pagamentosSnapshot.reduce((v,p)=>v+Math.round(p.valor*100),0),16000);
+  let mixedPayload;
+  await processOne({...opts,clientFactory:async()=>({prepare:async payload=>{mixedPayload=payload;throw Error("NFCE_XML_INVALIDO")}})});
+  const goodsFrozen=await prisma.documentoFiscal.findUnique({where:{id:goods.id}});
+  assert.equal(goodsFrozen.nfceNumero,4);assert.equal(Number(goodsFrozen.valorTotal),50);assert.equal(goodsFrozen.itensSnapshot.length,1);
+  assert.equal(mixedPayload.NFe[0].infNFe.total.ICMSTot.vNF,"50.00");
+  for(const payment of beforeTender.filter(p=>p.vendaId===mixed.id)){
+    const productValue=goodsFrozen.pagamentosSnapshot.find(p=>p.id===payment.id)?.value||0;
+    const serviceValue=Math.round((serviceIssued.pagamentosSnapshot.find(p=>p.id===payment.id)?.valor||0)*100);
+    assert.equal(productValue+serviceValue,Math.round(Number(payment.valor)*100));
+  }
+  const receipt=await criarDocumento({...mixedArgs,tipo:"RECIBO"});
+  const receiptIssued=await processarDocumento({...mixedArgs,id:receipt.id});
+  assert.equal(Number(receiptIssued.valorTotal),210);assert.equal(receiptIssued.pagamentosSnapshot.reduce((v,p)=>v+p.valor,0),210);
+  await cancelarDocumento({...mixedArgs,id:svc.id,motivo:"CI cancelar somente serviço"});
+  assert.equal((await prisma.documentoFiscal.findUnique({where:{id:svc.id}})).status,"CANCELADO");
+  assert.equal((await prisma.documentoFiscal.findUnique({where:{id:goods.id}})).status,"ERRO");
+  assert.equal(await prisma.documentoFiscal.count({where:{vendaId:otherChild.id}}),0);
+  assert.deepEqual(await prisma.pagamento.findMany({where:{vendaId:{in:[mixed.id,otherChild.id]}},orderBy:{id:"asc"}}),beforeTender);
+  assert.equal((await prisma.venda.findUnique({where:{id:mixed.id}})).status,"FINALIZADA");
+  assert.equal((await prisma.venda.findUnique({where:{id:otherChild.id}})).status,"FINALIZADA");
   const before=await newSale();
   await prisma.configuracaoFiscalEmpresa.update({where:{empresaId},data:{nfceMeiSobDemanda:false,nfceAutoAtivacao:"ci-activation-one"}});
   const stale=await newSale();
@@ -109,6 +166,16 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   assert.equal(await prisma.documentoFiscal.count({where:{vendaId:automatic.id}}),1);
   assert.equal((await prisma.venda.findUnique({where:{id:automatic.id}})).nfceAutoPendente,false);
   assert.equal(await prisma.documentoFiscal.count({where:{vendaId:{in:[before.id,stale.id]}}}),0);
+  assert.equal(await reconcileNativeIntent(),false);
+  const mixedAuto=await prisma.venda.create({data:{empresaId,usuarioId:actor,status:"FINALIZADA",subtotal:90,valorTotal:90,finalizadaEm:new Date(),itens:{create:[{itemCatalogoId:item.id,descricao:"Produto",quantidade:1,valorUnitario:10,valorTotal:10},{itemCatalogoId:service.id,descricao:"Serviço",quantidade:1,valorUnitario:80,valorTotal:80}]},pagamentos:{create:{sessaoCaixaId:sessao.id,forma:"PIX",status:"APROVADO",valor:90}}}});
+  assert.equal(mixedAuto.nfceAutoPendente,true);assert.equal(await reconcileNativeIntent(),true);
+  const autoGoods=await prisma.documentoFiscal.findFirst({where:{vendaId:mixedAuto.id}});
+  assert.equal(autoGoods.tipo,"NFCE");assert.equal(Number(autoGoods.valorTotal),10);assert.equal(await prisma.documentoFiscal.count({where:{vendaId:mixedAuto.id}}),1);
+  const unknownAuto=await prisma.venda.create({data:{empresaId,usuarioId:actor,status:"FINALIZADA",subtotal:20,valorTotal:20,finalizadaEm:new Date(),itens:{create:[{itemCatalogoId:item.id,descricao:"Produto",quantidade:1,valorUnitario:10,valorTotal:10},{descricao:"Pacote legado",quantidade:1,valorUnitario:10,valorTotal:10}]},pagamentos:{create:{sessaoCaixaId:sessao.id,forma:"PIX",status:"APROVADO",valor:20}}}});
+  assert.equal(await reconcileNativeIntent(),true);
+  const unknownDoc=await prisma.documentoFiscal.findFirst({where:{vendaId:unknownAuto.id}});
+  assert.equal(unknownDoc.status,"ERRO");assert.equal(unknownDoc.nfceNumero,null);assert.equal(unknownDoc.valorTotal,null);
+  assert.equal((await prisma.venda.findUnique({where:{id:unknownAuto.id}})).nfceAutoPendente,false);
   assert.equal(await reconcileNativeIntent(),false);
   const rtcConfig={modo:"DAS",competencia:"2027-01",referencia:"CI PGDAS",aliquotaIbs:"0.1250",aliquotaCbs:"1.2345"};
   const configArgs={empresaId,organizacaoId:org,usuarioId:actor,dados:{regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",tipoDocumentoPadrao:"NFCE",emissaoAutomaticaVenda:true,codigoMunicipioIbge:"2927408",nfceRtcConfig:rtcConfig}};
