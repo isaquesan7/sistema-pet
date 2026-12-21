@@ -25,7 +25,7 @@ test("preparation-only gate and SEFAZ status are scoped and never authorize",asy
  const status=await checkSefazStatus({},ctx,opts);assert.equal(status.disponivel,true);assert.equal(status.cStat,107);assert.equal(status.raw,undefined);
  for(const other of [{...ctx,ambiente:"PRODUCAO"},{...ctx,uf:"SP"},{...ctx,empresaId:"other"}])await assert.rejects(()=>checkSefazStatus({},other,opts),/NFCE_DESABILITADA/);
  assert.equal(called,1);
- const soap='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeStatusServicoNFResponse><nfeStatusServicoNFResult><retConsStatServ><tpAmb>2</tpAmb><cUF>29</cUF><cStat>107</cStat></retConsStatServ></nfeStatusServicoNFResult></nfeStatusServicoNFResponse></soap:Body></soap:Envelope>';
+ const soap='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4"><retConsStatServ xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>2</tpAmb><cUF>29</cUF><cStat>107</cStat></retConsStatServ></nfeResultMsg></soap:Body></soap:Envelope>';
  assert.deepEqual(await parseStatusResponse(soap),{ambiente:"HOMOLOGACAO",uf:"BA",cStat:107});
  for(const bad of [soap.replace("<tpAmb>2","<tpAmb>1"),soap.replace("<cUF>29","<cUF>43"),soap.replace("<cStat>107","<cStat>abc"),"<!DOCTYPE test>"])await assert.rejects(()=>parseStatusResponse(bad),/NFCE_STATUS_INVALIDO/);
 });
