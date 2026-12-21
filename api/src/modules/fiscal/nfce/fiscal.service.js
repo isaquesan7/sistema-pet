@@ -28,7 +28,9 @@ export async function enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,a
     const ctx=scope(venda.empresa,cfg.ambiente);assertPilot(ctx);
     const existing=await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:["NFE","NFCE"]},status:{not:"CANCELADO"}}});
     if(existing){if(isNative(existing))return existing;fail("DOCUMENTO_DUPLICADO");}
-    return tx.documentoFiscal.create({data:{empresaId,vendaId,usuarioId,tipo:"NFCE",ambiente:cfg.ambiente,provedorReferencia:NATIVE_PROVIDER,valorTotal:venda.valorTotal,status:"PENDENTE",nfceProximaTentativaEm:now()}});
+    const doc=await tx.documentoFiscal.create({data:{empresaId,vendaId,usuarioId,tipo:"NFCE",ambiente:cfg.ambiente,provedorReferencia:NATIVE_PROVIDER,valorTotal:venda.valorTotal,status:"PENDENTE",nfceProximaTentativaEm:now()}});
+    await tx.auditoria.create({data:{empresaId,organizacaoId,usuarioId,acao:"CRIAR",entidade:"NFC_E_NATIVA",entidadeId:doc.id,dadosNovos:{ambiente:cfg.ambiente,vendaId,automatico}}});
+    return doc;
   });
 }
 async function getDoc(db,ctx,id){

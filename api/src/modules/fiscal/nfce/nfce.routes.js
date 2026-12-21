@@ -1,6 +1,7 @@
 import {Router} from "express";
 import {z} from "zod";
 import prisma from "../../../config/prisma.js";
+import {storageConfigured} from "../../../config/storage.js";
 import {exigirPermissao} from "../../../middlewares/auth.middleware.js";
 import {saveCredential,publicCredentialSelect} from "./certificate.service.js";
 import {downloadNative,consultarNative} from "./fiscal.service.js";
@@ -46,6 +47,7 @@ router.put("/configuracao",exigirPermissao("fiscal.gerenciar"),wrapper(async(req
   if(!cfg||cfg.ambiente!=="HOMOLOGACAO"||![1,4].includes(cfg.crt))throw Error("NFCE_EMITENTE_INCOMPLETO");
   if(dados.habilitada){
    assertPilot({...c,uf:e.estado});
+   if(!storageConfigured())throw Error("NFCE_STORAGE_INDISPONIVEL");
    const cred=await tx.credencialNfce.findFirst({where:{empresaId:c.empresaId,organizacaoId:c.organizacaoId,ambiente:c.ambiente,certificadoValidoAte:{gt:new Date()}},select:{id:true}});
    const series=await tx.serieNfceCaixa.count({where:{empresaId:c.empresaId,organizacaoId:c.organizacaoId,ambiente:c.ambiente,ativo:true,caixa:{ativo:true}}});
    if(!cred||!series)throw Error("NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA");

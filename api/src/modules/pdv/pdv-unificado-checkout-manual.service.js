@@ -1,6 +1,6 @@
 /**
  * Checkout de gestão, 100% MANUAL. Somente o operador declara dinheiro/Pix/
- * cartões/transferência recebidos fora do PointVet. Não chama fiscal, TEF,
+ * cartões/transferência recebidos fora do PointVet. Não transmite documento fiscal, TEF,
  * PSP, bancos, balança ou leitores. Falha fechado sem a variável explícita,
  * allowlists de organização e de CNPJs (empresa) e preferência da organização.
  *
@@ -8,7 +8,7 @@
  * qualquer etapa não deixa declarações, vendas-filhas nem baixa parcial.
  */
 import prisma from "../../config/prisma.js";
-import { criarDocumentoAutomaticoVenda } from "../fiscal/fiscal.service.js";
+import { enqueueNative } from "../fiscal/nfce/fiscal.service.js";
 import { pilotEnabled } from "../fiscal/nfce/fiscal-client.js";
 import {consultarReservaFechamento} from "./pdv-unificado.service.js";
 import {conferirRecebimentosManuais} from "./pdv-unificado-recebimento-manual.contract.js";
@@ -74,11 +74,12 @@ export async function fecharVendaManualUnificada({
    emissaoFiscal:false,recebimento:"DECLARADO_PELO_ATENDENTE",
    mensagem:"Venda de gestão registrada. O PointVet não emitiu documento fiscal nem processou pagamentos."};
  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000}));
- // Fiscal enqueue after all CNPJ child sales and payments have committed.
+ // DB-only optional fiscal queue after all CNPJ child sales and payments have committed.
+ // No SDK, transmission, number reservation or fiscal dependency in the checkout transaction.
  if(pilotEnabled())for(const venda of resultado.vendas||[]){
   try{
    const cfg=await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId:venda.empresaId}});
-   if(cfg?.nfceHabilitada&&cfg.tipoDocumentoPadrao==="NFCE")await criarDocumentoAutomaticoVenda({empresaId:venda.empresaId,organizacaoId,usuarioId,vendaId:venda.vendaId});
+   if(cfg?.nfceHabilitada&&cfg.tipoDocumentoPadrao==="NFCE")await enqueueNative({empresaId:venda.empresaId,organizacaoId,usuarioId,vendaId:venda.vendaId,automatico:true});
   }catch{console.warn("NFC-e: venda unificada requer conferência fiscal.");}
  }
  return resultado;
