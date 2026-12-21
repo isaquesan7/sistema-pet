@@ -102,12 +102,12 @@ async function run(){
  pick(new File(["bad"],"invalid.txt"));await until(()=>document.body.textContent.includes("Selecione um arquivo .pfx"),"bad pfx");
  pick(new File(["synthetic test"],"test.pfx"));
  input(field("Senha do certificado"),"synthetic-password");input(field("Identificador CSC"),"1");input(field("Token CSC de homologação"),"synthetic-token");
- await click("Salvar credenciais");await until(()=>document.body.textContent.includes("Certificado cadastrado"),"saved certificate");
+ await until(()=>!byText("Salvar credenciais").disabled,"credential button ready");await click("Salvar credenciais");await until(()=>document.body.textContent.includes("Certificado cadastrado"),"saved certificate");
  assert(field("Senha do certificado").value===""&&field("Token CSC de homologação").value==="","secret fields must clear");
  const cscCall=calls.find(c=>c.path==="/fiscal/nfce/credencial");assert(cscCall.company===a.id&&cscCall.body.idCsc==="1"&&cscCall.body.pfxBase64===btoa("synthetic test"),"scoped pfx");
  const terminal=document.querySelector('[role="combobox"][aria-label="Terminal"]');terminal.scrollIntoView({block:"center"});terminal.click();
  (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Caixa principal")),"cash option")).click();
- input(field("Série (0–889)"),"3");await click("Cadastrar série");await until(()=>!byText("Habilitar homologação").disabled,"series saved");
+ input(field("Série (0–889)"),"3");await until(()=>!byText("Cadastrar série").disabled,"series button ready");await click("Cadastrar série");await until(()=>!byText("Habilitar homologação").disabled,"series saved");
  assert(calls.find(c=>c.path==="/fiscal/nfce/series").body.serieNfce===3,"series payload");
  await click("Habilitar homologação");await until(()=>byText("Desativar piloto"),"pilot enabled");
  assert(document.querySelector('.nfce-upload input').disabled,"credentials locked while active");

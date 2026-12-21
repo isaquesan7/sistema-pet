@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "61" ]] || die "candidate is not 61 migrations"
+[[ "$(count_dirs "$FULL")" == "62" ]] || die "candidate is not 62 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -94,7 +94,8 @@ cp -a "$SCRATCH/full" "$FULL"
 SUPPLY_MIGRATION=20261220120000_internal_supply_cost_only
 SUPPORT_MIGRATION=20261220160000_platform_support_attachments
 NFCE_MIGRATION=20261220193000_nfce_native_foundation
-mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$SCRATCH/"
+NFCE_INTENT_MIGRATION=20261220223000_nfce_durable_intent
+mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$FULL/$NFCE_INTENT_MIGRATION" "$SCRATCH/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
 psql_ci <<'SQL'
@@ -160,8 +161,22 @@ SELECT CASE WHEN
  AND (SELECT count(*) FROM public.series_nfce_caixas)=0
  AND (SELECT count(*) FROM public.credenciais_nfce)=0
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "NFC-e migration activated or changed legacy fiscal records"
+# A finalized legacy sale must not acquire an automatic intent during upgrade.
+[[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "61" ]] || die "pre-intent migration count mismatch"
+psql_ci <<'SQL'
+INSERT INTO public.vendas(id,"empresaId","usuarioId",status,subtotal,"valorTotal","finalizadaEm","updatedAt")
+ VALUES ('m573-old-sale','m573-co1','m573-support-user','FINALIZADA',10,10,now(),now());
+SQL
+mv "$SCRATCH/$NFCE_INTENT_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c "
+SELECT CASE WHEN
+ (SELECT count(*) FROM public.vendas WHERE id='m573-old-sale' AND status='FINALIZADA' AND NOT \"nfceAutoPendente\" AND \"nfceAutoAtivacao\" IS NULL)=1
+ AND (SELECT count(*) FROM public.configuracoes_fiscais_empresas WHERE \"nfceAutoAtivacao\" IS NOT NULL)=0
+ AND (SELECT count(*) FROM public.documentos_fiscais WHERE id='m573-doc' AND simulado AND status='AUTORIZADO')=1
+ THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "durable intent changed legacy fiscal behavior"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "61" ]] || die "39 candidate migrations did not complete"
+[[ "$after" == "62" ]] || die "40 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "
@@ -182,6 +197,7 @@ SELECT CASE WHEN
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")"
 [[ "$result" == "CONSISTENT" ]] || die "legacy multi-CNPJ invariant mismatch"
 printf 'POINTVET_M573_SYNTHETIC_UPGRADE_CONSISTENT baselineMigrations=%s candidateMigrations=%s appliedNew=%s legacyComandas=2 mixedComandas=1 retainedItems=3 clinical=1 bath=1 sales=0 productionAuthorized=false\n' "$before" "$after" "$((after-before))"
+
 
 
 

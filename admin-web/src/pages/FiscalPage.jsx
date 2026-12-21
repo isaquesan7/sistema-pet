@@ -190,6 +190,7 @@ function FiscalWorkspace() {
     const points = [];
     if (!summary.configurado) points.push("Configuração fiscal do CNPJ ainda não foi salva.");
     if (summary.itens?.pendentes) points.push(`${summary.itens.pendentes} item(ns) ainda precisam de tributação.`);
+    if(summary.intencoesNfcePendentes)points.push(summary.intencoesNfcePendentes+" venda(s) com intenção automática aguardando fila ou revisão.");
     if (!summary.provedor && !config.nfceHabilitada) points.push("Provedor fiscal não configurado para documentos oficiais.");
     return points;
   }, [summary,config.nfceHabilitada]);
@@ -243,7 +244,7 @@ function FiscalWorkspace() {
       {tab === "VENDAS" && <section className="panel fiscal-list-panel">
         <FiscalTitle icon={ShoppingCart} title="Vendas finalizadas" description="Escolha o documento compatível com os itens da venda."/>{linkedSaleId&&<div className="nfce-doc-actions"><span className="badge badge--info">Venda selecionada pelo PDV</span><button className="secondary-button" onClick={()=>setLinkedSaleId(null)}>Mostrar todas as vendas</button></div>}<FiscalToolbar query={salesQuery} search={search} onSearch={setSearch} placeholder="Buscar cliente ou item..."/>
         <div className="table-scroll"><table className="data-table fiscal-table"><thead><tr><th>Venda</th><th>Data</th><th>Cliente</th><th>Total</th><th>Documentos</th><th></th></tr></thead><tbody>
-          {sales.map((sale)=><tr key={sale.id}><td><b>#{sale.numero}</b></td><td>{formatDateTime(sale.finalizadaEm)}</td><td>{sale.cliente?.nome || "Consumidor não identificado"}</td><td><b>{formatCurrency(sale.valorTotal)}</b></td><td><div className="fiscal-doc-chips">{sale.documentosFiscais?.length ? sale.documentosFiscais.map((doc)=><span key={doc.id} className={`badge badge--${statusTones[doc.status]||'muted'}`}>{docLabels[doc.tipo]||doc.tipo}: {statusLabels[doc.status]||doc.status}</span>) : <span className="muted-text">Sem documento</span>}</div></td><td>{canIssue && <button className="primary-button fiscal-mini" disabled={!availableTypes(sale).length} onClick={()=>openIssue(sale)}><Plus size={13}/> Documento</button>}</td></tr>)}
+          {sales.map((sale)=><tr key={sale.id}><td><b>#{sale.numero}</b></td><td>{formatDateTime(sale.finalizadaEm)}</td><td>{sale.cliente?.nome || "Consumidor não identificado"}</td><td><b>{formatCurrency(sale.valorTotal)}</b></td><td><div className="fiscal-doc-chips">{sale.documentosFiscais?.length ? sale.documentosFiscais.map((doc)=><span key={doc.id} className={`badge badge--${statusTones[doc.status]||'muted'}`}>{docLabels[doc.tipo]||doc.tipo}: {statusLabels[doc.status]||doc.status}</span>) : <span className={sale.nfceAutoPendente?"badge badge--warning":"muted-text"}>{sale.nfceAutoPendente?"NFC-e aguardando fila/revisão":"Sem documento"}</span>}</div></td><td>{canIssue && <button className="primary-button fiscal-mini" disabled={!availableTypes(sale).length} onClick={()=>openIssue(sale)}><Plus size={13}/> Documento</button>}</td></tr>)}
           {!sales.length && <FiscalEmpty query={salesQuery} cols={6} icon={ShoppingCart} text="Nenhuma venda encontrada."/>}
         </tbody></table></div>
       </section>}

@@ -751,7 +751,7 @@ jobs:
       - name: Install dependencies for isolated upgrade
         working-directory: api
         run: npm ci
-      - name: M.5.73 apply 22 then 39 migrations with synthetic legacy multi-CNPJ
+      - name: M.5.73 apply 22 then 40 migrations with synthetic legacy multi-CNPJ
         working-directory: api
         run: bash scripts/ci-pointvet-m573-upgrade-rehearsal.sh
 

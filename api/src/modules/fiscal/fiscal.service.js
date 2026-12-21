@@ -622,6 +622,7 @@ export async function obterResumo({ empresaId }) {
   ]);
   const countByStatus = Object.fromEntries(docs.map((row) => [row.status, row._count._all]));
   const configuredItems = items.filter(itemFiscalReady).length;
+  const pendingNativeIntents=await prisma.venda.count({where:{empresaId,status:"FINALIZADA",nfceAutoPendente:true}});
   return {
     configurado: Boolean(config),
     ambiente: config?.ambiente || "HOMOLOGACAO",
@@ -636,6 +637,7 @@ export async function obterResumo({ empresaId }) {
       cancelados: countByStatus.CANCELADO || 0,
     },
     vendasSemDocumento: pendingSales,
+    intencoesNfcePendentes:pendingNativeIntents,
   };
 }
 
