@@ -2021,7 +2021,6 @@ model Venda {
   // Intent captured atomically by the database on transition to FINALIZADA.
   nfceAutoPendente Boolean @default(false)
   nfceAutoAtivacao String?
-  nfceRtcConfig Json? // Monthly, accountant-confirmed RTC profile (native NFC-e).
 
   empresa Empresa  @relation(fields: [empresaId], references: [id])
   comanda Comanda? @relation(fields: [comandaId], references: [id])
@@ -2999,6 +2998,7 @@ model ConfiguracaoFiscalEmpresa {
   nfceHabilitada Boolean @default(false)
   nfceMeiSobDemanda Boolean @default(true)
   nfceAutoAtivacao String?
+  nfceRtcConfig Json? // Monthly, accountant-confirmed RTC profile (native NFC-e).
 
   provedorFiscal String?
   provedorContaReferencia String?
