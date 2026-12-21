@@ -6,7 +6,7 @@ const messages={
   280:"Certificado inválido.",281:"Certificado vencido.",301:"Irregularidade fiscal do emitente.",302:"Irregularidade fiscal do destinatário.",303:"Destinatário não habilitado.",
   337:"CFOP incompatível com MEI.",382:"CFOP incompatível com CSOSN.",386:"CFOP incompatível com CSOSN.",462:"Código de segurança CSC não cadastrado.",463:"CSC revogado.",464:"CSC não corresponde à UF.",
   590:"Regime tributário incompatível com tributação.",600:"CSOSN incompatível com NFC-e.",778:"NCM inválido ou inexistente.",782:"CSOSN inválido para MEI.",865:"Valores de pagamentos menores que o total da nota.",
-  1275:"Total do IBS no Simples Nacional diverge da soma dos itens.",1276:"Total da CBS no Simples Nacional diverge da soma dos itens.",1277:"Confira o grupo de totais do IBS/CBS do Simples Nacional.",1284:"Confira o preenchimento do total do IBS/CBS do Simples Nacional.",
+  1275:"Informe o grupo de totais do IBS/CBS do Simples Nacional.",1276:"Grupo de totais IBS/CBS do Simples Nacional informado indevidamente.",1277:"Total do IBS no Simples Nacional diverge da soma dos itens.",1284:"Total da CBS no Simples Nacional diverge da soma dos itens.",
   501:"Prazo de cancelamento ultrapassado.",573:"Evento duplicado. Consulte o protocolo."
 };
 export function mapSefaz(code){
