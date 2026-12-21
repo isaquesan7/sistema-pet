@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { parseStringPromise } from "xml2js";
 import prisma from "../../../config/prisma.js";
 import { presignObject, storageConfigured } from "../../../config/storage.js";
-import { buildSnapshot, makeNfcePayload, localIso, assertTaxProfileDate } from "./nfce-payload.js";
+import { buildSnapshot, makeNfcePayload, localIso, assertRtcTransportAllowed, assertRtcPayloadTransport } from "./nfce-payload.js";
 import { createFiscalClient, runSdk, pilotEnabled, assertPilot, NATIVE_PROVIDER } from "./fiscal-client.js";
 import { mapSefaz, friendlyLocal } from "./sefaz-error-mapper.js";
 const now=()=>new Date();
@@ -27,8 +27,9 @@ export async function validateNative({empresaId,vendaId},db=prisma){
     if(!cfg?.nfceHabilitada||cfg.ambiente!=="HOMOLOGACAO")fail("NFCE_DESABILITADA");
     const ctx=scope(sale.empresa,cfg.ambiente); assertPilot(ctx);
     if(!storageConfigured())fail("NFCE_STORAGE_INDISPONIVEL");
-    snapshot=buildSnapshot(sale,cfg);
-    assertTaxProfileDate(snapshot.crt,now(),snapshot.emit.uf);
+    const fiscalDate=now();
+    snapshot=buildSnapshot(sale,cfg,fiscalDate);
+    assertRtcTransportAllowed(snapshot,fiscalDate);
     const [series,credential]=await Promise.all([
       db.serieNfceCaixa.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,caixaId:snapshot.caixaId,ativo:true,caixa:{ativo:true}}}),
       db.credencialNfce.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,certificadoValidoAte:{gt:now()}},select:{id:true}})
@@ -101,9 +102,9 @@ async function claim(db){
       if(!doc.nfceSerieId){
         const sale=await tx.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},include:saleInclude});
         if(!sale)fail("VENDA_NAO_ENCONTRADA");
-        const snapshot=buildSnapshot(sale,doc.empresa.configuracaoFiscal);
         const fiscalDate=now();
-        assertTaxProfileDate(snapshot.crt,fiscalDate,snapshot.emit.uf);
+        const snapshot=buildSnapshot(sale,doc.empresa.configuracaoFiscal,fiscalDate);
+        assertRtcTransportAllowed(snapshot,fiscalDate);
         const series=await tx.serieNfceCaixa.findFirst({where:{organizacaoId:ctx.organizacaoId,empresaId:ctx.empresaId,caixaId:snapshot.caixaId,ambiente:ctx.ambiente,ativo:true,caixa:{ativo:true}}});
         if(!series)fail("NFCE_SERIE_NAO_CONFIGURADA");
         const rowsSerie=await tx.$queryRaw`SELECT "ultimoNumeroNfce","ativo" FROM "series_nfce_caixas" WHERE "id"=${series.id} FOR UPDATE`;
@@ -163,7 +164,7 @@ export async function processOne({db=prisma,clientFactory=createFiscalClient,rea
     }else{
       const sale=await db.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},select:{status:true}});
       if(sale?.status!=="FINALIZADA")fail("VENDA_NAO_FINALIZADA");
-      assertTaxProfileDate(doc.payloadEnvio?.NFe?.[0]?.infNFe?.emit?.CRT,now(),ctx.uf);
+      assertRtcPayloadTransport(doc.payloadEnvio,now(),ctx.uf);
       const prepared=await client.prepare(doc.payloadEnvio);
       envelope=prepared.xml;
       if(sha(envelope)!==prepared.sha256)fail("NFCE_XML_INVALIDO");
@@ -174,7 +175,7 @@ export async function processOne({db=prisma,clientFactory=createFiscalClient,rea
       // If the commercial sale was reversed during preparation, do not send.
       const current=await db.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},select:{status:true}});
       if(current?.status!=="FINALIZADA")fail("NFCE_CONSULTA_NECESSARIA");
-      assertTaxProfileDate(doc.payloadEnvio?.NFe?.[0]?.infNFe?.emit?.CRT,now(),ctx.uf);
+      assertRtcPayloadTransport(doc.payloadEnvio,now(),ctx.uf);
       result=await client.authorize(envelope);
     }
     if(result.key!==doc.chave)fail("NFCE_CONSULTA_NECESSARIA");

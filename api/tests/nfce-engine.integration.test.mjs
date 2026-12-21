@@ -5,7 +5,7 @@ import {randomUUID,createHash} from "node:crypto";
 import prisma from "../src/config/prisma.js";
 import {enqueueNative,processOne,requeueNative,reconcileNativeIntent,cancelNative} from "../src/modules/fiscal/nfce/fiscal.service.js";
 import {cancelarVenda} from "../src/modules/pdv/pdv.service.js";
-import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem} from "../src/modules/fiscal/fiscal.service.js";
+import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem,salvarConfiguracao} from "../src/modules/fiscal/fiscal.service.js";
 test("NFC-e native queue: durable claim, one number, commercial sale unaffected, uncertain response queries only",async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,"true");assert.equal(process.env.NODE_ENV,"test");
  assert.equal(process.env.DATABASE_URL,"postgresql://pointvet_ci:pointvet_ci_only@localhost:5432/pointvet_unified_ci");
@@ -37,6 +37,12 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   assert.deepEqual(stored.fiscalConfig.nfceIcmsSt,st.nfceIcmsSt);
   const reset=await salvarConfiguracaoItem({...itemArgs,dados:{...ordinary,cest:null,nfceIcmsSt:null}});
   assert.equal(reset.fiscalConfig.nfceIcmsSt,null);
+  assert.equal(reset.fiscalConfig.nfceRtcItem,null);
+  const rtcItem={cAtivSN:"01",cst:"000",cClassTrib:"000001",referencia:"CI classificação",ncm:ordinary.ncm,cfop:ordinary.cfop,csosn:ordinary.cstCsosn,cest:null,origem:ordinary.origemMercadoria};
+  await assert.rejects(()=>salvarConfiguracaoItem({...itemArgs,organizacaoId:otherOrg,dados:{...ordinary,nfceRtcItem:rtcItem}}),/ITEM_NAO_ENCONTRADO/);
+  await assert.rejects(()=>salvarConfiguracaoItem({...itemArgs,dados:{...ordinary,nfceRtcItem:{...rtcItem,ncm:"23099000"}}}),/NFCE_RTC_ITEM_INVALIDO/);
+  assert.deepEqual((await salvarConfiguracaoItem({...itemArgs,dados:{...ordinary,nfceRtcItem:rtcItem}})).fiscalConfig.nfceRtcItem,rtcItem);
+  assert.equal((await salvarConfiguracaoItem({...itemArgs,dados:{...ordinary,nfceRtcItem:null}})).fiscalConfig.nfceRtcItem,null);
   assert.equal(venda.nfceAutoPendente,false,"MEI sob demanda does not create automatic intent");
   assert.equal(await criarDocumentoAutomaticoVenda(args),null,"MEI sob demanda");
   const validation=await validarVendaParaDocumento({empresaId,vendaId:venda.id,tipo:"NFCE"});
@@ -104,6 +110,13 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   assert.equal((await prisma.venda.findUnique({where:{id:automatic.id}})).nfceAutoPendente,false);
   assert.equal(await prisma.documentoFiscal.count({where:{vendaId:{in:[before.id,stale.id]}}}),0);
   assert.equal(await reconcileNativeIntent(),false);
+  const rtcConfig={modo:"DAS",competencia:"2027-01",referencia:"CI PGDAS",aliquotaIbs:"0.1250",aliquotaCbs:"1.2345"};
+  const configArgs={empresaId,organizacaoId:org,usuarioId:actor,dados:{regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",tipoDocumentoPadrao:"NFCE",emissaoAutomaticaVenda:true,codigoMunicipioIbge:"2927408",nfceRtcConfig:rtcConfig}};
+  await assert.rejects(()=>salvarConfiguracao(configArgs),/NFCE_DESABILITE_ANTES_DE_CONFIGURAR/);
+  await prisma.configuracaoFiscalEmpresa.update({where:{empresaId},data:{nfceHabilitada:false}});
+  await assert.rejects(()=>salvarConfiguracao({...configArgs,organizacaoId:otherOrg}),/NFCE_EMPRESA_NAO_ENCONTRADA/);
+  const saved=await salvarConfiguracao(configArgs);assert.equal(saved.crt,1);assert.deepEqual(saved.nfceRtcConfig,rtcConfig);
+  const cleared=await salvarConfiguracao({...configArgs,dados:{...configArgs.dados,nfceRtcConfig:null}});assert.equal(cleared.nfceRtcConfig,null);
 
  }finally{delete process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS;await prisma.$disconnect();}
 });

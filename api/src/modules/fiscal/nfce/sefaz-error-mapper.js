@@ -6,12 +6,14 @@ const messages={
   280:"Certificado inválido.",281:"Certificado vencido.",301:"Irregularidade fiscal do emitente.",302:"Irregularidade fiscal do destinatário.",303:"Destinatário não habilitado.",
   337:"CFOP incompatível com MEI.",382:"CFOP incompatível com CSOSN.",386:"CFOP incompatível com CSOSN.",462:"Código de segurança CSC não cadastrado.",463:"CSC revogado.",464:"CSC não corresponde à UF.",
   590:"Regime tributário incompatível com tributação.",600:"CSOSN incompatível com NFC-e.",778:"NCM inválido ou inexistente.",782:"CSOSN inválido para MEI.",865:"Valores de pagamentos menores que o total da nota.",
+  1275:"Total do IBS no Simples Nacional diverge da soma dos itens.",1276:"Total da CBS no Simples Nacional diverge da soma dos itens.",1277:"Confira o grupo de totais do IBS/CBS do Simples Nacional.",1284:"Confira o preenchimento do total do IBS/CBS do Simples Nacional.",
   501:"Prazo de cancelamento ultrapassado.",573:"Evento duplicado. Consulte o protocolo."
 };
 export function mapSefaz(code){
   const c=Number(code);
-  const uncertain=[0,103,104,105,106,108,109,128,136,204,217,539,573,656].includes(c)||!Number.isInteger(c)||c<100||c>999;
-  return {cStat:Number.isInteger(c)&&c>=100&&c<=999?c:null,uncertain,message:messages[c]||"Retorno fiscal requer conferência. Consulte o código SEFAZ."};
+  const knownRtc=[1275,1276,1277,1284].includes(c);
+  const uncertain=[0,103,104,105,106,108,109,128,136,204,217,539,573,656].includes(c)||!Number.isInteger(c)||c<100||(c>999&&!knownRtc);
+  return {cStat:Number.isInteger(c)&&c>=100&&c<=9999?c:null,uncertain,message:messages[c]||"Retorno fiscal requer conferência. Consulte o código SEFAZ."};
 }
 export function friendlyLocal(code){
   const errors={
@@ -39,6 +41,12 @@ export function friendlyLocal(code){
     NFCE_CSC_INVALIDO:"Identificador ou token CSC inválido.",
     NFCE_XML_INVALIDO:"O XML fiscal não passou nas verificações locais.",
     NFCE_ST_CONFIG_INVALIDA:"Para 500/5405, informe CEST e os valores de ICMS-ST/FCP por unidade, conferidos com a contabilidade.",
+    NFCE_EMPRESA_NAO_ENCONTRADA:"Empresa não encontrada nesta organização.",
+    NFCE_RTC_CONFIG_INVALIDA:"Configure o perfil IBS/CBS do Simples Nacional, competência e alíquotas efetivas validadas pela contabilidade.",
+    NFCE_RTC_ITEM_INVALIDO:"Confirme a classificação IBS/CBS de cada produto na tributação do catálogo. Alterações dos códigos fiscais exigem nova conferência.",
+    NFCE_RTC_COMPETENCIA_INVALIDA:"A venda, o XML e a configuração de IBS/CBS devem pertencer à mesma competência. Confira com a contabilidade.",
+    NFCE_RTC_REGULAR_PENDENTE:"O regime regular de IBS/CBS ainda não está habilitado no piloto.",
+    NFCE_RTC_HOMOLOGACAO_BLOQUEADA:"A transmissão do perfil IBS/CBS de 2027 ainda está bloqueada para homologação controlada.",
     NFCE_RTC_PENDENTE:"A versão fiscal de 2027 para o Simples ainda precisa da configuração e validação de IBS/CBS. Nenhuma nota nova foi enviada.",
     NFCE_GTIN_INVALIDO:"Código de barras incompatível com GTIN.",
     NFCE_CONSULTA_NECESSARIA:"Resultado da transmissão ainda incerto. Consulte a SEFAZ antes de qualquer reenvio."

@@ -2,7 +2,7 @@ import { Prisma } from "../../generated/prisma/client.ts";
 import prisma from "../../config/prisma.js";
 import { enqueueNative, requeueNative, cancelNative, isNative, lockSale, validateNative } from "./nfce/fiscal.service.js";
 import { pilotEnabled } from "./nfce/fiscal-client.js";
-import { nfceStSchema } from "./fiscal.schema.js";
+import { nfceStSchema, nfceRtcCompanySchema, nfceRtcItemSchema } from "./fiscal.schema.js";
 
 function n(value) {
   const parsed = Number(value ?? 0);
@@ -261,16 +261,28 @@ export async function salvarConfiguracao({ empresaId, organizacaoId, usuarioId, 
     certificadoValidoAte: isoDate(dados.certificadoValidoAte),
   };
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${empresaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+    const locked = await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${empresaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
+    if(!locked.length)throw new Error("NFCE_EMPRESA_NAO_ENCONTRADA");
     const current = await tx.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
     if(current?.nfceHabilitada && (current.regime!==dados.regime || current.ambiente!==dados.ambiente || current.emissaoAutomaticaVenda!==Boolean(dados.emissaoAutomaticaVenda) || current.codigoMunicipioIbge!==payload.codigoMunicipioIbge || dados.tipoDocumentoPadrao!=="NFCE"))
       throw new Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
+    if(dados.nfceRtcConfig!==undefined){
+      const rtc=dados.nfceRtcConfig===null?null:nfceRtcCompanySchema.safeParse(dados.nfceRtcConfig);
+      if(rtc&&(!rtc.success||dados.regime!=="SIMPLES_NACIONAL")) throw new Error("NFCE_RTC_CONFIG_INVALIDA");
+      const value=rtc?.data??null;
+      const previous=current?.nfceRtcConfig??null;
+      const old=previous===null?null:nfceRtcCompanySchema.safeParse(previous);
+      if(current?.nfceHabilitada && JSON.stringify(old?.data??previous)!==JSON.stringify(value))throw new Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
+      payload.nfceRtcConfig=value===null?Prisma.DbNull:value;
+    }else if(dados.regime!=="SIMPLES_NACIONAL"&&current?.nfceRtcConfig){
+      payload.nfceRtcConfig=Prisma.DbNull;
+    }
     const config = await tx.configuracaoFiscalEmpresa.upsert({
       where: { empresaId },
       update: payload,
       create: { empresaId, ...payload },
     });
-    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL", entidadeId: config.id, dadosNovos: { ...payload, certificadoReferencia: payload.certificadoReferencia ? "[CONFIGURADO]" : null } });
+    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL", entidadeId: config.id, dadosNovos: { ...payload, ...(payload.nfceRtcConfig===Prisma.DbNull?{nfceRtcConfig:null}:{}), certificadoReferencia: payload.certificadoReferencia ? "[CONFIGURADO]" : null } });
     return config;
   });
 }
@@ -301,7 +313,7 @@ export async function listarItens({ empresaId, busca, tipo, pendente }) {
 }
 
 export async function salvarConfiguracaoItem({ empresaId, organizacaoId, usuarioId, itemId, dados }) {
-  const item = await prisma.itemCatalogo.findFirst({ where: { id: itemId, empresaId } });
+  const item = await prisma.itemCatalogo.findFirst({ where: { id: itemId, empresaId, empresa:{organizacaoId} } });
   if (!item) throw new Error("ITEM_NAO_ENCONTRADO");
   const payload = {
     ncm: clean(dados.ncm),
@@ -313,6 +325,11 @@ export async function salvarConfiguracaoItem({ empresaId, organizacaoId, usuario
     aliquotaIcms: dados.aliquotaIcms === undefined || dados.aliquotaIcms === null ? null : n(dados.aliquotaIcms),
     aliquotaIss: dados.aliquotaIss === undefined || dados.aliquotaIss === null ? null : n(dados.aliquotaIss),
   };
+  if(dados.nfceRtcItem!==undefined){
+    const rtc=dados.nfceRtcItem===null?null:nfceRtcItemSchema.safeParse(dados.nfceRtcItem);
+    if(rtc&&(!rtc.success||item.tipo!=="PRODUTO"||rtc.data.ncm!==payload.ncm||rtc.data.cfop!==payload.cfop||rtc.data.csosn!==payload.cstCsosn||rtc.data.cest!==(payload.cest||null)||rtc.data.origem!==payload.origemMercadoria))throw new Error("NFCE_RTC_ITEM_INVALIDO");
+    payload.nfceRtcItem=rtc?.data??Prisma.DbNull;
+  }
   if (dados.nfceIcmsSt !== undefined) {
     if (dados.nfceIcmsSt && (!nfceStSchema.safeParse(dados.nfceIcmsSt).success || item.tipo !== "PRODUTO" || payload.cfop !== "5405" || payload.cstCsosn !== "500" || !/^\d{7}$/.test(payload.cest || ""))) throw new Error("NFCE_ST_CONFIG_INVALIDA");
     payload.nfceIcmsSt = dados.nfceIcmsSt === null ? Prisma.DbNull : dados.nfceIcmsSt;
@@ -323,7 +340,7 @@ export async function salvarConfiguracaoItem({ empresaId, organizacaoId, usuario
       update: payload,
       create: { itemCatalogoId: itemId, ...payload },
     });
-    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL_ITEM", entidadeId: itemId, dadosNovos: { ...payload, ...(dados.nfceIcmsSt === null ? { nfceIcmsSt: null } : {}) } });
+    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL_ITEM", entidadeId: itemId, dadosNovos: { ...payload, ...(dados.nfceRtcItem===null?{nfceRtcItem:null}:{}), ...(dados.nfceIcmsSt === null ? { nfceIcmsSt: null } : {}) } });
     return tx.itemCatalogo.findUnique({ where: { id: itemId }, include: { fiscalConfig: true, produto: true, servico: true, categoria: true } });
   });
 }

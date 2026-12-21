@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
 import {seal,unseal,inspectAndNormalizePfx} from "../src/modules/fiscal/nfce/certificate.service.js";
-import {buildSnapshot,makeNfcePayload,localIso,assertTaxProfileDate} from "../src/modules/fiscal/nfce/nfce-payload.js";
+import {buildSnapshot,makeNfcePayload,localIso,assertTaxProfileDate,assertRtcTransportAllowed,assertRtcPayloadTransport} from "../src/modules/fiscal/nfce/nfce-payload.js";
 import {assertPilot,runSdk,pilotEnabled} from "../src/modules/fiscal/nfce/fiscal-client.js";
 import {mapSefaz} from "../src/modules/fiscal/nfce/sefaz-error-mapper.js";
 const ctx={organizacaoId:"org-synthetic",empresaId:"empresa-synthetic",ambiente:"HOMOLOGACAO",uf:"BA",cnpj:"11222333000181"};
@@ -32,10 +32,10 @@ test("MEI and Simples internal retail payload with exact monetary totals and no 
  assert.equal(n.emit.CRT,4);assert.equal(n.ide.mod,65);assert.equal(n.ide.tpAmb,2);assert.equal(n.ide.dhEmi,"2026-12-20T17:00:00-03:00");
  assert.equal(n.total.ICMSTot.vProd,"30.00");assert.equal(n.total.ICMSTot.vDesc,"3.00");assert.equal(n.total.ICMSTot.vNF,"27.00");
  assert.equal(n.pag.detPag[0].vPag,"27.00");assert.equal(n.det[0].imposto.ICMS.ICMSSN102.CSOSN,"102");
- assert.equal(makeNfcePayload(buildSnapshot(sale(),{...cfg,crt:1}),1,1,new Date("2026-12-20T20:00:00Z")).NFe[0].infNFe.emit.CRT,1);
+ assert.equal(makeNfcePayload(buildSnapshot(sale(),{...cfg,crt:1},new Date("2026-12-20T20:00:00Z")),1,1,new Date("2026-12-20T20:00:00Z")).NFe[0].infNFe.emit.CRT,1);
  assert.throws(()=>buildSnapshot(sale(),{...cfg,crt:3}));
  for(const mutate of [s=>s.itens[0].itemCatalogo.produto.somenteInsumo=true,s=>s.itens[0].itemCatalogo.tipo="SERVICO",s=>s.itens[0].itemCatalogo.fiscalConfig.cstCsosn="500",s=>s.itens[0].itemCatalogo.empresaId="other",s=>s.pagamentos[0].valor=20,s=>s.pagamentos[0].forma="CREDITO_CLIENTE",s=>s.status="ESTORNADA",s=>s.cliente={cpfCnpj:"11222333000181"}]){const s=sale();mutate(s);assert.throws(()=>buildSnapshot(s,cfg));}
- assert.equal(mapSefaz(204).uncertain,true);assert.equal(mapSefaz(217).uncertain,true);assert.equal(mapSefaz(656).uncertain,true);assert.equal(mapSefaz(782).uncertain,false);
+ assert.equal(mapSefaz(204).uncertain,true);assert.equal(mapSefaz(217).uncertain,true);assert.equal(mapSefaz(656).uncertain,true);assert.equal(mapSefaz(782).uncertain,false);assert.equal(mapSefaz(1275).uncertain,false);assert.equal(mapSefaz(1275).cStat,1275);assert.equal(mapSefaz(1999).uncertain,true);
 });
 test("BA: consumer identification boundary and CPF checksum",()=>{
  const s=sale();s.itens=[{...s.itens[0],quantidade:1,valorUnitario:500,desconto:0,valorTotal:500}];s.subtotal=500;s.desconto=0;s.valorTotal=500;s.pagamentos[0].valor=500;
@@ -54,20 +54,51 @@ const stSale=()=>{
 };
 test("ST only CRT 1, complete retained values, explicit FCP, exact cents and no double taxation",()=>{
  const date=new Date("2026-12-20T20:00:00Z"), simple={...cfg,crt:1};
- const n=makeNfcePayload(buildSnapshot(stSale(),simple),3,42,date).NFe[0].infNFe;
+ const n=makeNfcePayload(buildSnapshot(stSale(),simple,date),3,42,date).NFe[0].infNFe;
  assert.deepEqual(n.det[0].imposto.ICMS.ICMSSN500,{orig:"0",CSOSN:"500",vBCSTRet:"18.25",pST:"18.0000",vICMSSubstituto:"1.40",vICMSSTRet:"1.85",vBCFCPSTRet:"18.25",pFCPSTRet:"2.0000",vFCPSTRet:"0.37"});
  assert.equal(n.det[1].imposto.ICMS.ICMSSN102.CSOSN,"102");
  assert.equal(n.total.ICMSTot.vFCPSTRet,"0.37");
  assert.equal(n.total.ICMSTot.vST,"0.00");assert.equal(n.total.ICMSTot.vNF,"27.00");
  assert.throws(()=>buildSnapshot(stSale(),cfg),/NFCE_TRIBUTACAO_NAO_SUPORTADA/);
  for(const mutate of [f=>delete f.nfceIcmsSt,f=>delete f.nfceIcmsSt.fcp,f=>f.nfceIcmsSt.retidoUnit="",f=>f.cest=null,f=>f.nfceIcmsSt.aliquota="101",f=>f.nfceIcmsSt.fcp.retidoUnit="-1"]){
-   const s=stSale();mutate(s.itens[0].itemCatalogo.fiscalConfig);assert.throws(()=>buildSnapshot(s,simple),/NFCE_ST_CONFIG_INVALIDA/);
+   const s=stSale();mutate(s.itens[0].itemCatalogo.fiscalConfig);assert.throws(()=>buildSnapshot(s,simple,date),/NFCE_ST_CONFIG_INVALIDA/);
  }
  const s=stSale();s.itens[0].itemCatalogo.fiscalConfig.nfceIcmsSt.fcp=null;
- assert.equal(makeNfcePayload(buildSnapshot(s,simple),3,42,date).NFe[0].infNFe.total.ICMSTot.vFCPSTRet,"0.00");
+ assert.equal(makeNfcePayload(buildSnapshot(s,simple,date),3,42,date).NFe[0].infNFe.total.ICMSTot.vFCPSTRet,"0.00");
  assert.doesNotThrow(()=>assertTaxProfileDate(1,new Date("2027-01-01T02:59:59Z"),"BA"));
  assert.throws(()=>assertTaxProfileDate(1,new Date("2027-01-01T03:00:00Z"),"BA"),/NFCE_RTC_PENDENTE/);
  assert.doesNotThrow(()=>assertTaxProfileDate(4,new Date("2027-01-01T03:00:00Z"),"BA"));
+});
+const rtcDate=new Date("2027-01-15T15:00:00Z");
+const rtcCfg={...cfg,crt:1,nfceRtcConfig:{modo:"DAS",competencia:"2027-01",referencia:"CI PGDAS-D (sintético)",aliquotaIbs:"0.1250",aliquotaCbs:"1.2345"}};
+function rtcSale(){
+ const s=stSale();s.finalizadaEm=rtcDate;
+ for(const l of s.itens){const f=l.itemCatalogo.fiscalConfig;f.nfceRtcItem={cAtivSN:"01",cst:"000",cClassTrib:"000001",referencia:"CI classificação",ncm:f.ncm,cfop:f.cfop,csosn:f.cstCsosn,cest:f.cest||null,origem:f.origemMercadoria};}
+ return s;
+}
+test("2027 Simples within DAS: explicit fiscal classifications, per-line rounding, unchanged total and independent offline gate",()=>{
+ const s=buildSnapshot(rtcSale(),rtcCfg,rtcDate);
+ const payload=makeNfcePayload(s,3,45,rtcDate,"12345678"),n=payload.NFe[0].infNFe;
+ assert.deepEqual(s.items.map(l=>[l.rtc.base,l.rtc.ibs,l.rtc.cbs]),[[1769,2,22],[931,1,11]]);
+ assert.equal(n.det[0].prod.cAtivSN,"01");assert.equal(n.det[0].imposto.IBSCBS.CST,"000");
+ assert.deepEqual(n.det[0].imposto.IBSCBS.gTribSN,{gIBSSN:{pIBSSN:"0.1250",vIBSSN:"0.02"},gCBSSN:{pCBSSN:"1.2345",vCBSSN:"0.22"}});
+ assert.deepEqual(n.total.IBSCBSTot,{vBCIBSCBS:"0.00",gTribSN:{vIBSSN:"0.03",vCBSSN:"0.33"}});
+ assert.equal(n.total.ICMSTot.vNF,"27.00");assert.equal(n.total.vNFTot,"27.00");assert.equal(n.pag.detPag[0].vPag,"27.00");
+ assert.equal(n.emit.tpRegimeIBSCBS,undefined);assert.equal(n.det[0].imposto.IBSCBS.gIBSCBS,undefined);
+ assert.throws(()=>assertRtcTransportAllowed(s,rtcDate,{}),/NFCE_RTC_HOMOLOGACAO_BLOQUEADA/);
+ assert.throws(()=>assertRtcPayloadTransport(payload,rtcDate,"BA",{}),/NFCE_RTC_HOMOLOGACAO_BLOQUEADA/);
+ const gate={POINTVET_NFCE_RTC_HOMOLOGACAO_ENABLED:"1"};
+ assert.doesNotThrow(()=>assertRtcTransportAllowed(s,rtcDate,gate));
+ assert.doesNotThrow(()=>assertRtcPayloadTransport(payload,rtcDate,"BA",gate));
+ assert.throws(()=>assertRtcPayloadTransport(payload,new Date("2027-02-01T12:00:00Z"),"BA",gate),/NFCE_RTC_COMPETENCIA_INVALIDA/);
+ const old=makeNfcePayload(buildSnapshot(sale(),{...cfg,crt:1},new Date("2026-12-20T20:00:00Z")),3,46,new Date("2026-12-20T20:00:00Z"));
+ assert.throws(()=>assertRtcPayloadTransport(old,rtcDate,"BA",gate),/NFCE_RTC_COMPETENCIA_INVALIDA/);
+ const mei=makeNfcePayload(buildSnapshot(sale(),cfg,rtcDate),3,47,rtcDate).NFe[0].infNFe;
+ assert.equal(mei.total.IBSCBSTot,undefined);assert.equal(mei.det[0].imposto.IBSCBS,undefined);
+});
+test("2027 unsupported or unconfirmed RTC profile fails closed",()=>{
+ for(const cfg of [{...rtcCfg,nfceRtcConfig:null},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,aliquotaIbs:"0"}},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,aliquotaCbs:"99.9999"}},{...rtcCfg,nfceRtcConfig:{...rtcCfg.nfceRtcConfig,competencia:"2027-02"}},{...rtcCfg,nfceRtcConfig:{modo:"REGULAR",referencia:"CI fiscal"}}])assert.throws(()=>buildSnapshot(rtcSale(),cfg,rtcDate),/NFCE_RTC_/);
+ for(const mutate of [s=>s.finalizadaEm=new Date("2026-12-31T12:00:00Z"),s=>delete s.itens[1].itemCatalogo.fiscalConfig.nfceRtcItem,s=>s.itens[1].itemCatalogo.fiscalConfig.nfceRtcItem.cClassTrib="200001",s=>s.itens[1].itemCatalogo.fiscalConfig.ncm="23099000"]) {const s=rtcSale();mutate(s);assert.throws(()=>buildSnapshot(s,rtcCfg,rtcDate),/NFCE_RTC_/);}
 });
 test("real NFeWizard SDK offline: validate synthetic A1, sign XSD-checked model 65, isolate tenant and generate real PDF", {timeout:90000},async()=>{
  const dir=await mkdtemp(join(tmpdir(),"pointvet-test-nfce-"));
@@ -84,8 +115,10 @@ test("real NFeWizard SDK offline: validate synthetic A1, sign XSD-checked model 
   const result=await runSdk({operation:"prepare",ctx,credential,params:{payload}});
   assert.match(result.key,/^29\d{42}$/);assert.match(result.xml,/<Signature/);assert.match(result.xml,/<qrCode>/);assert.match(result.xml,/<CRT>4<\/CRT>/);
   assert.equal(result.key.slice(6,20),ctx.cnpj);
-  const st=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(stSale(),{...cfg,crt:1}),3,43,new Date("2026-12-20T20:00:00Z"),"12345678")}});
+  const st=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(stSale(),{...cfg,crt:1},new Date("2026-12-20T20:00:00Z")),3,43,new Date("2026-12-20T20:00:00Z"),"12345678")}});
   assert.match(st.xml,/<ICMSSN500>/);assert.match(st.xml,/<vICMSSTRet>1.85<\/vICMSSTRet>/);assert.match(st.xml,/<vFCPSTRet>0.37<\/vFCPSTRet>/);
+  const rtc=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(rtcSale(),rtcCfg,rtcDate),3,45,rtcDate,"12345678")}});
+  assert.match(rtc.xml,/<cAtivSN>01<\/cAtivSN>/);assert.match(rtc.xml,/<gTribSN>/);assert.match(rtc.xml,/<vIBSSN>0.03<\/vIBSSN>/);assert.match(rtc.xml,/<vCBSSN>0.33<\/vCBSSN>/);
   const signed=result.xml.match(/<NFe(?:\s[^>]*)?>[\s\S]*?<\/NFe>/)[0];
   const authorized='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">'+signed+'<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>CI</verAplic><chNFe>'+result.key+'</chNFe><dhRecbto>'+localIso(new Date(),"BA")+'</dhRecbto><nProt>123456789012345</nProt><digVal>'+result.digest+'</digVal><cStat>100</cStat><xMotivo>CI SIMULADO</xMotivo></infProt></protNFe></nfeProc>';
   const pdf=await runSdk({operation:"danfe",ctx,credential,params:{xml:authorized}});

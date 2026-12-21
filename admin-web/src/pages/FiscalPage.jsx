@@ -51,7 +51,9 @@ function availableTypes(sale) {
   });
 }
 
+const emptyRtc=()=>({modo:"",competencia:"",referencia:"",aliquotaIbs:"",aliquotaCbs:""});
 const blankConfig = {
+  nfceRtcConfig: emptyRtc(),
   regime: "OUTRO", ambiente: "HOMOLOGACAO", provedorFiscal: "", provedorContaReferencia: "",
   serieNfe: "1", serieNfce: "1", serieNfse: "", tipoDocumentoPadrao: "", emissaoAutomaticaVenda: false,
   naturezaOperacaoPadrao: "", codigoMunicipioIbge: "", certificadoReferencia: "", certificadoValidoAte: "",
@@ -60,6 +62,7 @@ const blankConfig = {
 function configFromApi(data) {
   if (!data) return blankConfig;
   return {
+    nfceRtcConfig: {...emptyRtc(),...data.nfceRtcConfig},
     regime: data.regime || "OUTRO",
     ambiente: data.ambiente || "HOMOLOGACAO",
     provedorFiscal: data.provedorFiscal || "",
@@ -84,6 +87,7 @@ function fiscalForm(item) {
     ncm: f.ncm || "", cest: f.cest || "", cfop: f.cfop || "", origemMercadoria: f.origemMercadoria || "",
     cstCsosn: f.cstCsosn || "", codigoServicoMunicipal: f.codigoServicoMunicipal || "",
     aliquotaIcms: str(f.aliquotaIcms), aliquotaIss: str(f.aliquotaIss),
+    rtcEnabled: Boolean(f.nfceRtcItem&&f.nfceRtcItem.ncm===f.ncm&&f.nfceRtcItem.cfop===f.cfop&&f.nfceRtcItem.csosn===f.cstCsosn&&f.nfceRtcItem.cest===(f.cest||null)&&f.nfceRtcItem.origem===f.origemMercadoria), rtcReference: f.nfceRtcItem?.referencia || "",
     nfceIcmsSt: f.nfceIcmsSt || emptySt(), stEnabled: Boolean(f.nfceIcmsSt),
     stFcpChoice: f.nfceIcmsSt ? (f.nfceIcmsSt.fcp ? "sim" : "nao") : "",
   };
@@ -132,13 +136,13 @@ function FiscalWorkspace() {
   }
 
   const configMutation = useMutation({
-    mutationFn: async () => (await api.put("/fiscal/configuracao", { ...configForm, tipoDocumentoPadrao: configForm.tipoDocumentoPadrao || null, codigoMunicipioIbge: configForm.codigoMunicipioIbge || null, certificadoValidoAte: configForm.certificadoValidoAte || null },{expectedCompanyId:selectedCompany?.id})).data,
+    mutationFn: async () => (await api.put("/fiscal/configuracao", { ...configForm, nfceRtcConfig: configForm.regime!=="SIMPLES_NACIONAL"||!configForm.nfceRtcConfig.modo?null:configForm.nfceRtcConfig.modo==="REGULAR"?{modo:"REGULAR",referencia:configForm.nfceRtcConfig.referencia}:configForm.nfceRtcConfig, tipoDocumentoPadrao: configForm.tipoDocumentoPadrao || null, codigoMunicipioIbge: configForm.codigoMunicipioIbge || null, certificadoValidoAte: configForm.certificadoValidoAte || null },{expectedCompanyId:selectedCompany?.id})).data,
     onSuccess: () => { setError(""); setSuccess("Configuração fiscal salva."); invalidate(); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
 
   const itemMutation = useMutation({
-    mutationFn: async () => (await api.put(`/fiscal/itens/${itemModal.id}`, { ...itemForm, nfceIcmsSt: itemModal.tipo==="PRODUTO"&&itemForm.cstCsosn==="500"&&itemForm.stEnabled ? itemForm.nfceIcmsSt : null, aliquotaIcms: toNumberOrNull(itemForm.aliquotaIcms), aliquotaIss: toNumberOrNull(itemForm.aliquotaIss) },{expectedCompanyId:selectedCompany?.id})).data,
+    mutationFn: async () => (await api.put(`/fiscal/itens/${itemModal.id}`, { ...itemForm, nfceRtcItem: itemModal.tipo==="PRODUTO"&&itemForm.rtcEnabled?{cAtivSN:"01",cst:"000",cClassTrib:"000001",referencia:itemForm.rtcReference,ncm:itemForm.ncm,cfop:itemForm.cfop,csosn:itemForm.cstCsosn,cest:itemForm.cest||null,origem:itemForm.origemMercadoria}:null, nfceIcmsSt: itemModal.tipo==="PRODUTO"&&itemForm.cstCsosn==="500"&&itemForm.stEnabled ? itemForm.nfceIcmsSt : null, aliquotaIcms: toNumberOrNull(itemForm.aliquotaIcms), aliquotaIss: toNumberOrNull(itemForm.aliquotaIss) },{expectedCompanyId:selectedCompany?.id})).data,
     onSuccess: () => { setItemModal(null); setError(""); setSuccess("Tributação do item atualizada."); invalidate(); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
@@ -294,13 +298,31 @@ function FiscalWorkspace() {
           <FormField label="Documento padrão"><StyledSelect className="form-control" value={configForm.tipoDocumentoPadrao} onChange={(e)=>setConfigForm({...configForm,tipoDocumentoPadrao:e.target.value})} disabled={!canManage||config.nfceHabilitada}><option value="">Manual</option>{Object.entries(docLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
           <label className="fiscal-auto"><input type="checkbox" checked={configForm.emissaoAutomaticaVenda} onChange={(e)=>setConfigForm({...configForm,emissaoAutomaticaVenda:e.target.checked})} disabled={!canManage||config.nfceHabilitada}/><span><strong>Adicionar documento automaticamente à fila após a venda</strong><small>O PointVet prepara o rascunho. A transmissão oficial continua dependendo do provedor.</small></span></label>
         </div>}
+        {configForm.regime==="SIMPLES_NACIONAL"&&<section className="panel form-stack" style={{padding:16,marginTop:16}}>
+          <FiscalTitle icon={Calculator} title="IBS e CBS — Simples Nacional" description="Perfil fiscal para as emissões de 2027."/>
+          <InlineNotice tone="info">Os percentuais efetivos devem ser confirmados pela contabilidade para a competência. O piloto aceita somente comércio varejista dentro do DAS; a emissão de 2027 depende de liberação específica em homologação.</InlineNotice>
+          <div className="fiscal-item-grid">
+            <FormField label="Regime de IBS/CBS"><StyledSelect className="form-control" value={configForm.nfceRtcConfig.modo} disabled={!canManage||config.nfceHabilitada} onChange={e=>setConfigForm({...configForm,nfceRtcConfig:{...emptyRtc(),modo:e.target.value}})}><option value="">Não configurado</option><option value="DAS">Dentro do DAS (Simples Nacional)</option><option value="REGULAR">Regime regular de IBS/CBS (futuro)</option></StyledSelect></FormField>
+            {configForm.nfceRtcConfig.modo==="DAS"&&<FormField label="Competência IBS/CBS"><input className="form-control" type="month" min="2027-01" max="2027-12" value={configForm.nfceRtcConfig.competencia} disabled={!canManage||config.nfceHabilitada} onChange={e=>setConfigForm({...configForm,nfceRtcConfig:{...configForm.nfceRtcConfig,competencia:e.target.value}})}/></FormField>}
+            {configForm.nfceRtcConfig.modo==="DAS"&&[["aliquotaIbs","Alíquota efetiva IBS (%)"],["aliquotaCbs","Alíquota efetiva CBS (%)"]].map(([key,label])=><FormField key={key} label={label}><input className="form-control" type="number" min="0.0001" max="100" step="0.0001" value={configForm.nfceRtcConfig[key]} disabled={!canManage||config.nfceHabilitada} onChange={e=>setConfigForm({...configForm,nfceRtcConfig:{...configForm.nfceRtcConfig,[key]:e.target.value}})}/></FormField>)}
+            {configForm.nfceRtcConfig.modo&&<FormField label="Referência contábil IBS/CBS" className="fiscal-wide"><input className="form-control" maxLength={180} placeholder="Ex.: orientação contábil / PGDAS-D da competência" value={configForm.nfceRtcConfig.referencia} disabled={!canManage||config.nfceHabilitada} onChange={e=>setConfigForm({...configForm,nfceRtcConfig:{...configForm.nfceRtcConfig,referencia:e.target.value}})}/></FormField>}
+          </div>
+          {configForm.nfceRtcConfig.modo==="REGULAR"&&<InlineNotice tone="warning">Preferência registrada, mas este regime ainda não permite emissão nativa.</InlineNotice>}
+          {config.nfceHabilitada&&<InlineNotice tone="warning">Desative o piloto NFC-e antes de alterar o perfil tributário.</InlineNotice>}
+        </section>}
         {configForm.ambiente === "PRODUCAO" && <InlineNotice tone="warning">Antes de usar Produção, conecte e homologue o provedor fiscal escolhido. O simulador <b>development</b> é bloqueado em Produção.</InlineNotice>}
         {canManage && <div className="fiscal-config-actions"><button className="primary-button" onClick={()=>configMutation.mutate()} disabled={configMutation.isPending||!configQuery.isSuccess}><Save size={17}/>{configMutation.isPending?"Salvando...":"Salvar configuração"}</button></div>}
       </section>}
 
-      <Modal icon={Calculator} size="lg" open={Boolean(itemModal)} onClose={()=>setItemModal(null)} title={itemModal ? `Tributação — ${itemModal.nome}` : "Tributação"} subtitle={itemModal?.tipo === "PRODUTO" ? "Dados usados para NF-e/NFC-e." : "Dados usados para NFS-e."} footer={<><button className="secondary-button" onClick={()=>setItemModal(null)}>Cancelar</button><button className="primary-button" onClick={()=>itemMutation.mutate()} disabled={itemMutation.isPending || (itemModal?.tipo==="PRODUTO"&&itemForm.cstCsosn==="500"&&itemForm.stEnabled&&(!itemForm.stFcpChoice||![itemForm.nfceIcmsSt.referencia,itemForm.nfceIcmsSt.baseUnit,itemForm.nfceIcmsSt.aliquota,itemForm.nfceIcmsSt.substitutoUnit,itemForm.nfceIcmsSt.retidoUnit,...(itemForm.nfceIcmsSt.fcp?Object.values(itemForm.nfceIcmsSt.fcp):[])].every(v=>String(v).trim())))}><Save size={16}/>{itemMutation.isPending?"Salvando...":"Salvar"}</button></>}>
+      <Modal icon={Calculator} size="lg" open={Boolean(itemModal)} onClose={()=>setItemModal(null)} title={itemModal ? `Tributação — ${itemModal.nome}` : "Tributação"} subtitle={itemModal?.tipo === "PRODUTO" ? "Dados usados para NF-e/NFC-e." : "Dados usados para NFS-e."} footer={<><button className="secondary-button" onClick={()=>setItemModal(null)}>Cancelar</button><button className="primary-button" onClick={()=>itemMutation.mutate()} disabled={itemMutation.isPending || (itemForm.rtcEnabled&&itemForm.rtcReference.trim().length<3) || (itemModal?.tipo==="PRODUTO"&&itemForm.cstCsosn==="500"&&itemForm.stEnabled&&(!itemForm.stFcpChoice||![itemForm.nfceIcmsSt.referencia,itemForm.nfceIcmsSt.baseUnit,itemForm.nfceIcmsSt.aliquota,itemForm.nfceIcmsSt.substitutoUnit,itemForm.nfceIcmsSt.retidoUnit,...(itemForm.nfceIcmsSt.fcp?Object.values(itemForm.nfceIcmsSt.fcp):[])].every(v=>String(v).trim())))}><Save size={16}/>{itemMutation.isPending?"Salvando...":"Salvar"}</button></>}>
         <div className="modal-body form-stack admin-fiscal-modal"><InlineNotice tone="error">{error}</InlineNotice>
-          {itemModal?.tipo === "PRODUTO" ? <div className="fiscal-item-grid"><FormField label="NCM"><input className="form-control" maxLength="8" value={itemForm.ncm} onChange={(e)=>setItemForm({...itemForm,ncm:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CEST"><input className="form-control" maxLength="7" value={itemForm.cest} onChange={(e)=>setItemForm({...itemForm,cest:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CFOP"><input className="form-control" maxLength="4" value={itemForm.cfop} onChange={(e)=>setItemForm({...itemForm,cfop:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="Origem"><input className="form-control" maxLength="1" value={itemForm.origemMercadoria} onChange={(e)=>setItemForm({...itemForm,origemMercadoria:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CST / CSOSN"><input className="form-control" maxLength="4" value={itemForm.cstCsosn} onChange={(e)=>setItemForm({...itemForm,cstCsosn:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="Alíquota ICMS (%)"><input className="form-control" type="number" min="0" max="100" step="0.01" value={itemForm.aliquotaIcms} onChange={(e)=>setItemForm({...itemForm,aliquotaIcms:e.target.value})}/></FormField></div> : <div className="fiscal-item-grid"><FormField label="Código do serviço municipal"><input className="form-control" value={itemForm.codigoServicoMunicipal} onChange={(e)=>setItemForm({...itemForm,codigoServicoMunicipal:e.target.value})}/></FormField><FormField label="Alíquota ISS (%)"><input className="form-control" type="number" min="0" max="100" step="0.01" value={itemForm.aliquotaIss} onChange={(e)=>setItemForm({...itemForm,aliquotaIss:e.target.value})}/></FormField></div>}
+          {itemModal?.tipo === "PRODUTO" ? <div className="fiscal-item-grid"><FormField label="NCM"><input className="form-control" maxLength="8" value={itemForm.ncm} onChange={(e)=>setItemForm({...itemForm,rtcEnabled:false,ncm:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CEST"><input className="form-control" maxLength="7" value={itemForm.cest} onChange={(e)=>setItemForm({...itemForm,rtcEnabled:false,cest:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CFOP"><input className="form-control" maxLength="4" value={itemForm.cfop} onChange={(e)=>setItemForm({...itemForm,rtcEnabled:false,cfop:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="Origem"><input className="form-control" maxLength="1" value={itemForm.origemMercadoria} onChange={(e)=>setItemForm({...itemForm,rtcEnabled:false,origemMercadoria:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="CST / CSOSN"><input className="form-control" maxLength="4" value={itemForm.cstCsosn} onChange={(e)=>setItemForm({...itemForm,rtcEnabled:false,cstCsosn:e.target.value.replace(/\D/g,'')})}/></FormField><FormField label="Alíquota ICMS (%)"><input className="form-control" type="number" min="0" max="100" step="0.01" value={itemForm.aliquotaIcms} onChange={(e)=>setItemForm({...itemForm,aliquotaIcms:e.target.value})}/></FormField></div> : <div className="fiscal-item-grid"><FormField label="Código do serviço municipal"><input className="form-control" value={itemForm.codigoServicoMunicipal} onChange={(e)=>setItemForm({...itemForm,codigoServicoMunicipal:e.target.value})}/></FormField><FormField label="Alíquota ISS (%)"><input className="form-control" type="number" min="0" max="100" step="0.01" value={itemForm.aliquotaIss} onChange={(e)=>setItemForm({...itemForm,aliquotaIss:e.target.value})}/></FormField></div>}
+          {itemModal?.tipo==="PRODUTO"&&<section className="panel form-stack" style={{padding:16}}>
+            <strong>IBS/CBS — classificação do produto</strong>
+            <InlineNotice tone="info">Confirme com a contabilidade se este produto se enquadra em comércio varejista integralmente tributado dentro do DAS. Não marque por padrão.</InlineNotice>
+            <label className="fiscal-auto"><input type="checkbox" checked={itemForm.rtcEnabled} onChange={e=>setItemForm({...itemForm,rtcEnabled:e.target.checked})}/><span><strong>Confirmar perfil de varejo no DAS</strong><small>Atividade 01 · CST 000 · Classificação tributária 000001.</small></span></label>
+            {itemForm.rtcEnabled&&<FormField label="Referência da classificação IBS/CBS"><input className="form-control" maxLength={180} value={itemForm.rtcReference} onChange={e=>setItemForm({...itemForm,rtcReference:e.target.value})}/></FormField>}
+          </section>}
           {itemModal?.tipo==="PRODUTO"&&itemForm.cstCsosn==="500"&&<section className="panel form-stack" style={{padding:16}}>
             <strong>ICMS-ST retido — NFC-e nativa</strong>
             <InlineNotice tone="info">Para o Simples Nacional, CFOP 5405. Informe os valores por unidade do catálogo e a referência conferida pela contabilidade. Não calcule a retenção com base no preço de venda.</InlineNotice>
