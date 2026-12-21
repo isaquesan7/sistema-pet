@@ -28,6 +28,11 @@ on:
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
       - "api/tests/nfce-foundation.integration.test.mjs"
+      - "api/tests/nfce-engine.*.test.mjs"
+      - "api/src/modules/fiscal/nfce/**"
+      - "api/package-lock.json"
+      - "api/package.json"
+      - "POINTVET_NFCE_ETAPA2.md"
       - "api/tests/servico-insumos.*.test.mjs"
       - "api/src/modules/catalogo/servico-insumos*.js"
       - "api/src/modules/estoque/execucao-servico.service.js"
@@ -698,6 +703,16 @@ jobs:
         env:
           NODE_ENV: test
         run: node --import tsx --test tests/nfce-foundation.integration.test.mjs
+
+      - name: Native NFC-e real SDK offline certificate, XSD and thermal PDF
+        working-directory: api
+        run: node --test tests/nfce-engine.contract.test.mjs
+
+      - name: Native NFC-e durable queue (disposable DB, mocked transport)
+        working-directory: api
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test tests/nfce-engine.integration.test.mjs
 
   synthetic-legacy-upgrade:
     # Never connect to Railway, commercial credentials or a restored customer dump.

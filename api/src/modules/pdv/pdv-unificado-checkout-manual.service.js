@@ -8,6 +8,8 @@
  * qualquer etapa não deixa declarações, vendas-filhas nem baixa parcial.
  */
 import prisma from "../../config/prisma.js";
+import { criarDocumentoAutomaticoVenda } from "../fiscal/fiscal.service.js";
+import { pilotEnabled } from "../fiscal/nfce/fiscal-client.js";
 import {consultarReservaFechamento} from "./pdv-unificado.service.js";
 import {conferirRecebimentosManuais} from "./pdv-unificado-recebimento-manual.contract.js";
 import {executarComRetrySerializableM540} from "./pdv-unificado-fechamento-manual.contract.js";
@@ -25,7 +27,7 @@ export async function fecharVendaManualUnificada({
   throw Error("CHECKOUT_MANUAL_DESATIVADO");
  const versao=dados?.versao;
  const contexto={organizacaoId,usuarioId,empresaId,id,versao};
- return executarComRetrySerializableM540(()=>prisma.$transaction(async tx=>{
+ const resultado=await executarComRetrySerializableM540(()=>prisma.$transaction(async tx=>{
   // A preferência pode ter sido revogada depois da autenticação HTTP.
   const configAtual=await tx.configuracaoOrganizacao.findUnique({
    where:{organizacaoId},select:{pdvUnificadoHabilitado:true}
@@ -72,6 +74,14 @@ export async function fecharVendaManualUnificada({
    emissaoFiscal:false,recebimento:"DECLARADO_PELO_ATENDENTE",
    mensagem:"Venda de gestão registrada. O PointVet não emitiu documento fiscal nem processou pagamentos."};
  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000}));
+ // Fiscal enqueue after all CNPJ child sales and payments have committed.
+ if(pilotEnabled())for(const venda of resultado.vendas||[]){
+  try{
+   const cfg=await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId:venda.empresaId}});
+   if(cfg?.nfceHabilitada&&cfg.tipoDocumentoPadrao==="NFCE")await criarDocumentoAutomaticoVenda({empresaId:venda.empresaId,organizacaoId,usuarioId,vendaId:venda.vendaId});
+  }catch{console.warn("NFC-e: venda unificada requer conferência fiscal.");}
+ }
+ return resultado;
 }
 
 /** Estorno TOTAL de gestão. A devolução externa é declarada pelo operador;
@@ -110,3 +120,4 @@ export async function estornarVendaManualUnificada({
    mensagem:"Estorno integral registrado. A devolução externa foi declarada; PointVet não transferiu valores nem emitiu documento fiscal."};
  },{isolationLevel:"Serializable",maxWait:10000,timeout:30000}));
 }
+

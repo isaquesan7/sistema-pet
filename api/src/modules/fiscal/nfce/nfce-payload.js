@@ -1,0 +1,61 @@
+import { randomInt } from "node:crypto";
+export const UF_CODES={AC:12,AL:27,AP:16,AM:13,BA:29,CE:23,DF:53,ES:32,GO:52,MA:21,MT:51,MS:50,MG:31,PA:15,PB:25,PR:41,PE:26,PI:22,RJ:33,RN:24,RS:43,RO:11,RR:14,SC:42,SP:35,SE:28,TO:17};
+const UNITS={UNIDADE:"UN",QUILOGRAMA:"KG",GRAMA:"G",LITRO:"L",MILILITRO:"ML",PACOTE:"PCT",CAIXA:"CX"};
+const PAY={DINHEIRO:"01",PIX:"17",CARTAO_DEBITO:"04",CARTAO_CREDITO:"03"};
+const fail=code=>{throw new Error(code)};
+const cents=value=>{const n=Number(value);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*100)))fail("NFCE_VALORES_INVALIDOS");return Math.round(n*100)};
+const money=n=>(n/100).toFixed(2);
+const text=(v,max)=>String(v??"").trim().slice(0,max);
+const digits=v=>String(v??"").replace(/\D/g,"");
+// 2A supports internal retail sales only; never invent fiscal classifications or payment values.
+export function buildSnapshot(venda,config){
+  const e=venda.empresa;
+  if(venda.status!=="FINALIZADA"||!e?.ativo||e.id!==venda.empresaId||![1,4].includes(config?.crt)||config.ambiente!=="HOMOLOGACAO")fail("NFCE_VENDA_INCOMPATIVEL");
+  if(!UF_CODES[e.estado]||digits(e.cnpj).length!==14||!/^\d{7}$/.test(config.codigoMunicipioIbge||"")||!String(config.codigoMunicipioIbge).startsWith(String(UF_CODES[e.estado]))||digits(e.inscricaoEstadual).length<2||digits(e.cep).length!==8||[e.razaoSocial,e.logradouro,e.numero,e.bairro,e.cidade].some(v=>!text(v,60)))fail("NFCE_EMITENTE_INCOMPLETO");
+  if(!venda.itens.length||venda.itens.some(l=>l.itemCatalogo?.empresaId!==e.id||l.itemCatalogo?.tipo!=="PRODUTO"||!l.itemCatalogo?.produto||l.itemCatalogo.produto.somenteInsumo))fail("NFCE_VENDA_MISTA_OU_INSUMO");
+  if(cents(venda.acrescimo)!==0)fail("NFCE_ACRESCIMO_NAO_SUPORTADO");
+  const items=venda.itens.map(l=>{
+    const i=l.itemCatalogo,f=i.fiscalConfig;
+    const q=Number(l.quantidade), unit=cents(l.valorUnitario), gross=Math.round(q*unit), discount=cents(l.desconto), net=cents(l.valorTotal);
+    if(!Number.isFinite(q)||q<=0||gross-discount!==net||gross<=0||discount>gross||!UNITS[i.produto.unidade])fail("NFCE_VALORES_INVALIDOS");
+    if(!f||!/^\d{8}$/.test(f.ncm||"")||! /^[0-8]$/.test(f.origemMercadoria||"")||f.cstCsosn!=="102"||f.cfop!=="5102")fail("NFCE_TRIBUTACAO_NAO_SUPORTADA");
+    // 500/5405 intentionally reserved for validated ST fields; no assumed zeroes.
+    const gtin=text(i.codigoBarras,32);
+    if(gtin&&!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(gtin))fail("NFCE_GTIN_INVALIDO");
+    if(f.cest&&!/^\d{7}$/.test(f.cest))fail("NFCE_TRIBUTACAO_NAO_SUPORTADA");
+    return {id:l.id,code:text(i.codigoInterno||i.id,60),name:text(l.descricao||i.nome,120),gtin:gtin||"SEM GTIN",q,unit,gross,discount,net,u:UNITS[i.produto.unidade],ncm:f.ncm,cfop:f.cfop,origin:f.origemMercadoria,cest:f.cest||null};
+  });
+  const global=cents(venda.desconto),subtotal=items.reduce((sum,x)=>sum+x.net,0),total=cents(venda.valorTotal);
+  if(global>subtotal||subtotal-global!==total||total<=0||subtotal!==cents(venda.subtotal))fail("NFCE_VALORES_INVALIDOS");
+  // Allocate global discounts by cumulative integer cents, exactly matching the sale.
+  let cumulative=0,prior=0;
+  for(const line of items){cumulative+=line.net;const allocated=Math.round(global*cumulative/subtotal);line.discount+=allocated-prior;prior=allocated;}
+  const payments=venda.pagamentos.filter(p=>p.status==="APROVADO");
+  if(!payments.length||payments.some(p=>!PAY[p.forma]||!p.sessaoCaixa?.caixaId||p.sessaoCaixa.caixa?.empresaId!==e.id)||payments.reduce((s,p)=>s+cents(p.valor),0)!==total)fail("NFCE_PAGAMENTO_NAO_SUPORTADO");
+  const terminals=new Set(payments.map(p=>p.sessaoCaixa.caixaId));if(terminals.size!==1)fail("NFCE_CAIXA_INDEFINIDO");
+  // Only identified CPF consumers in the initial NFC-e flow; do not issue B2B by assumption.
+  const recipient=digits(venda.cliente?.cpfCnpj);
+  if(recipient && recipient.length!==11)fail("NFCE_DESTINATARIO_NAO_SUPORTADO");
+  return {caixaId:[...terminals][0],crt:config.crt,emit:{cnpj:digits(e.cnpj),ie:digits(e.inscricaoEstadual),nome:text(e.razaoSocial,60),fantasia:text(e.nomeFantasia,60),cep:digits(e.cep),rua:text(e.logradouro,60),numero:text(e.numero,60),bairro:text(e.bairro,60),cidade:text(e.cidade,60),uf:e.estado,ibge:config.codigoMunicipioIbge,complemento:text(e.complemento,60)},recipient:recipient||null,items,total,payments:payments.map(p=>({id:p.id,code:PAY[p.forma],value:cents(p.valor)}))};
+}
+export function localIso(date,uf){
+  const zone=({AC:"America/Rio_Branco",AM:"America/Manaus",RO:"America/Porto_Velho",RR:"America/Boa_Vista",MT:"America/Cuiaba",MS:"America/Campo_Grande",BA:"America/Bahia",PA:"America/Belem",AP:"America/Belem",TO:"America/Araguaina",MA:"America/Fortaleza",CE:"America/Fortaleza",PI:"America/Fortaleza",PE:"America/Recife",AL:"America/Maceio",PB:"America/Fortaleza",RN:"America/Fortaleza",SE:"America/Maceio"})[uf]||"America/Sao_Paulo";
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",timeZoneName:"longOffset"}).formatToParts(date).map(p=>[p.type,p.value]));
+  return parts.year+"-"+parts.month+"-"+parts.day+"T"+parts.hour+":"+parts.minute+":"+parts.second+parts.timeZoneName.replace("GMT","");
+}
+export function makeNfcePayload(s,serie,numero,date=new Date(),cnf=String(randomInt(10000000,100000000))){
+  if(!Number.isInteger(numero)||numero<1||numero>999999999||!Number.isInteger(serie)||serie<0||serie>889)fail("NFCE_NUMERACAO_INVALIDA");
+  const e=s.emit;
+  const gross=s.items.reduce((sum,x)=>sum+x.gross,0),discount=s.items.reduce((sum,x)=>sum+x.discount,0);
+  if(gross-discount!==s.total)fail("NFCE_VALORES_INVALIDOS");
+  const zeros=keys=>Object.fromEntries(keys.map(k=>[k,"0.00"]));
+  return {idLote:String(numero),indSinc:1,NFe:[{infNFe:{
+    ide:{cUF:UF_CODES[e.uf],cNF:cnf,natOp:"VENDA DE MERCADORIA",mod:65,serie,nNF:numero,dhEmi:localIso(date,e.uf),tpNF:1,idDest:1,cMunFG:e.ibge,tpImp:4,tpEmis:1,tpAmb:2,finNFe:1,indFinal:1,indPres:1,procEmi:0,verProc:"PointVet-1"},
+    emit:{CNPJCPF:e.cnpj,xNome:e.nome,xFant:e.fantasia||e.nome,enderEmit:{xLgr:e.rua,nro:e.numero,...(e.complemento?{xCpl:e.complemento}:{}),xBairro:e.bairro,cMun:e.ibge,xMun:e.cidade,UF:e.uf,CEP:e.cep,cPais:1058,xPais:"BRASIL"},IE:e.ie,CRT:s.crt},
+    ...(s.recipient?{dest:{CNPJCPF:s.recipient,indIEDest:9}}:{}),
+    det:s.items.map((l,i)=>({prod:{cProd:l.code,cEAN:l.gtin,xProd:i===0?"NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL":l.name,NCM:l.ncm,...(l.cest?{CEST:l.cest}:{}),CFOP:l.cfop,uCom:l.u,qCom:l.q.toFixed(4),vUnCom:money(l.unit),vProd:money(l.gross),cEANTrib:l.gtin,uTrib:l.u,qTrib:l.q.toFixed(4),vUnTrib:money(l.unit),...(l.discount?{vDesc:money(l.discount)}:{}),indTot:1},
+      imposto:{ICMS:{ICMSSN102:{orig:l.origin,CSOSN:"102"}},PIS:{PISOutr:{CST:"99",vBC:"0.00",pPIS:"0.00",vPIS:"0.00"}},COFINS:{COFINSOutr:{CST:"99",vBC:"0.00",pCOFINS:"0.00",vCOFINS:"0.00"}}}})),
+    total:{ICMSTot:{...zeros(["vBC","vICMS","vICMSDeson","vFCP","vBCST","vST","vFCPST","vFCPSTRet"]),vProd:money(gross),...zeros(["vFrete","vSeg"]),vDesc:money(discount),...zeros(["vII","vIPI","vIPIDevol","vPIS","vCOFINS","vOutro"]),vNF:money(s.total)}},
+    transp:{modFrete:9},pag:{detPag:s.payments.map(p=>({tPag:p.code,vPag:money(p.value),...(["03","04"].includes(p.code)?{card:{tpIntegra:2}}:{})}))}
+  }}]};
+}

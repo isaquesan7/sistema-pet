@@ -1,5 +1,7 @@
 import "dotenv/config";
 import app from "./app.js";
+import { startFiscalWorker } from "./modules/fiscal/nfce/fiscal.service.js";
+const stopFiscalWorker = startFiscalWorker();
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
@@ -18,6 +20,7 @@ const server = app.listen(PORT, HOST, () => {
 });
 
 function shutdown(signal) {
+  stopFiscalWorker();
   console.log(`\n${signal} recebido. Encerrando servidor...`);
 
   server.close(() => {

@@ -1,0 +1,39 @@
+const messages={
+  100:"NFC-e autorizada.",101:"NFC-e cancelada.",135:"Evento registrado e vinculado.",217:"NFC-e ainda não localizada. Conferir novamente antes de emitir.",
+  204:"Nota com esta chave já existe. Consulte o protocolo antes de tentar novamente.",539:"Numeração já utilizada com outra chave. Conferência fiscal necessária.",
+  108:"SEFAZ temporariamente indisponível.",109:"SEFAZ sem previsão de retorno.",656:"SEFAZ limitou consultas. Aguarde antes de repetir.",
+  215:"XML fora do leiaute fiscal. Revise a configuração.",225:"XML do lote não atende ao leiaute.",242:"Mensagem SOAP inválida.",213:"Certificado não corresponde ao emitente.",
+  280:"Certificado inválido.",281:"Certificado vencido.",301:"Irregularidade fiscal do emitente.",302:"Irregularidade fiscal do destinatário.",303:"Destinatário não habilitado.",
+  337:"CFOP incompatível com MEI.",382:"CFOP incompatível com CSOSN.",462:"Código de segurança CSC não cadastrado.",463:"CSC revogado.",464:"CSC não corresponde à UF.",
+  590:"Regime tributário incompatível com tributação.",600:"CSOSN incompatível com NFC-e.",778:"NCM inválido ou inexistente.",782:"CSOSN inválido para MEI.",865:"Valores de pagamentos menores que o total da nota.",
+  501:"Prazo de cancelamento ultrapassado.",573:"Evento duplicado. Consulte o protocolo."
+};
+export function mapSefaz(code){
+  const c=Number(code);
+  const uncertain=[0,103,104,105,106,108,109,128,136,204,217,539,573,656].includes(c)||!Number.isInteger(c)||c<100||c>999;
+  return {cStat:Number.isInteger(c)&&c>=100&&c<=999?c:null,uncertain,message:messages[c]||"Retorno fiscal requer conferência. Consulte o código SEFAZ."};
+}
+export function friendlyLocal(code){
+  const errors={
+    NFCE_DESABILITADA:"Integração NFC-e não habilitada em homologação.",
+    NFCE_EMITENTE_INCOMPLETO:"Complete o CNPJ, inscrição estadual, endereço e código IBGE do emitente.",
+    NFCE_VENDA_MISTA_OU_INSUMO:"Esta versão só emite vendas de mercadorias de revenda; separe os serviços e insumos.",
+    NFCE_TRIBUTACAO_NAO_SUPORTADA:"Revise NCM, origem, CFOP 5102 e CSOSN 102. Outros enquadramentos precisam de validação.",
+    NFCE_PAGAMENTO_NAO_SUPORTADO:"Confira os pagamentos aprovados e o caixa desta venda.",
+    NFCE_CAIXA_INDEFINIDO:"Não foi possível identificar um único caixa para a venda.",
+    NFCE_ACRESCIMO_NAO_SUPORTADO:"Acréscimos ainda requerem um fluxo fiscal validado.",
+    NFCE_VALORES_INVALIDOS:"Os valores dos itens, descontos e pagamentos não conferem.",
+    NFCE_DESTINATARIO_NAO_SUPORTADO:"O destinatário não é compatível com a NFC-e inicial.",
+    NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA:"Cadastre um certificado A1 válido e CSC de homologação.",
+    NFCE_SERIE_NAO_CONFIGURADA:"Configure a série NFC-e do caixa neste ambiente.",
+    NFCE_CERTIFICADO_INVALIDO:"Certificado inválido ou senha incorreta.",
+    NFCE_CERTIFICADO_CNPJ_DIVERGENTE:"O CNPJ do certificado não corresponde ao emitente.",
+    NFCE_CERTIFICADO_VENCIDO:"O certificado A1 está vencido ou ainda não é válido.",
+    NFCE_CHAVE_INDISPONIVEL:"A chave de proteção fiscal não está disponível.",
+    NFCE_CSC_INVALIDO:"Identificador ou token CSC inválido.",
+    NFCE_XML_INVALIDO:"O XML fiscal não passou nas verificações locais.",
+    NFCE_GTIN_INVALIDO:"Código de barras incompatível com GTIN.",
+    NFCE_CONSULTA_NECESSARIA:"Resultado da transmissão ainda incerto. Consulte a SEFAZ antes de qualquer reenvio."
+  };
+  return errors[code]||"Não foi possível concluir a operação fiscal. Confira a configuração e o retorno.";
+}

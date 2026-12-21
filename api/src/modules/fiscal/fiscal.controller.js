@@ -1,3 +1,4 @@
+import { friendlyLocal } from "./nfce/sefaz-error-mapper.js";
 import * as service from "./fiscal.service.js";
 import {
   configuracaoEmpresaSchema,
@@ -38,6 +39,7 @@ function mapError(error, res, next) {
   };
   const mapped = errors[error.message];
   if (mapped) return res.status(mapped[0]).json({ success: false, message: mapped[1], detalhes: error.detalhes || undefined });
+  if (/^NFCE_[A-Z_]+$/.test(error.message)) return res.status(409).json({success:false,code:error.message,message:friendlyLocal(error.message)});
   return next(error);
 }
 
@@ -120,3 +122,4 @@ export async function cancelarDocumento(req, res, next) {
     return res.json({ success: true, documento: await service.cancelarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: req.params.id, motivo: dados.motivo }) });
   } catch (error) { mapError(error, res, next); }
 }
+
