@@ -15,6 +15,11 @@ function keyFor(version, env) {
   if (key.length !== 32) fail("NFCE_CHAVE_INDISPONIVEL");
   return key;
 }
+export function encryptionReady(env=process.env){
+  const version=env.POINTVET_NFCE_KEY_VERSION;
+  if(!version||version.length>80)return false;
+  try{const key=keyFor(version,env);key.fill(0);return true;}catch{return false;}
+}
 function aad(ctx, field, version) {
   if (!fields.includes(field) || !ctx.organizacaoId || !ctx.empresaId || !["HOMOLOGACAO","PRODUCAO"].includes(ctx.ambiente)) fail("NFCE_CONTEXTO_INVALIDO");
   return Buffer.from(JSON.stringify(["pointvet-nfce-v1", ctx.organizacaoId, ctx.empresaId, ctx.ambiente, field, version]));

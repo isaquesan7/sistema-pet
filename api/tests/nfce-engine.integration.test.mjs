@@ -28,6 +28,16 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
  process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED="1";process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS=empresaId;
  for(const k of ["STORAGE_ENDPOINT","STORAGE_BUCKET","STORAGE_ACCESS_KEY_ID","STORAGE_SECRET_ACCESS_KEY"])process.env[k]="synthetic-injected-only";
  try{
+  // Setup-only release must never enqueue or transmit, even if a legacy config was active.
+  process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED="0";
+  process.env.POINTVET_NFCE_HOMOLOGACAO_PREPARACAO_ENABLED="1";
+  assert.equal((await validarVendaParaDocumento({empresaId,vendaId:venda.id,tipo:"NFCE"})).ok,false);
+  await assert.rejects(()=>enqueueNative(args),/NFCE_DESABILITADA/);
+  assert.equal(await processOne({db:prisma,clientFactory:async()=>{throw Error("must not call fiscal client")}}),false);
+  assert.equal(await reconcileNativeIntent(),false);
+  assert.equal(await prisma.documentoFiscal.count({where:{vendaId:venda.id}}),0);
+  delete process.env.POINTVET_NFCE_HOMOLOGACAO_PREPARACAO_ENABLED;
+  process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED="1";
   const itemArgs={empresaId,organizacaoId:org,usuarioId:actor,itemId:item.id};
   const ordinary={ncm:"23091000",cfop:"5102",cstCsosn:"102",origemMercadoria:"0"};
   const st={...ordinary,cfop:"5405",cstCsosn:"500",cest:"2200100",nfceIcmsSt:{referencia:"CI entrada",baseUnit:"10.1250",aliquota:"18",substitutoUnit:"0.7",retidoUnit:"1.25",fcp:null}};
@@ -225,5 +235,5 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   const saved=await salvarConfiguracao(configArgs);assert.equal(saved.crt,1);assert.deepEqual(saved.nfceRtcConfig,rtcConfig);
   const cleared=await salvarConfiguracao({...configArgs,dados:{...configArgs.dados,nfceRtcConfig:null}});assert.equal(cleared.nfceRtcConfig,null);
 
- }finally{delete process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS;await prisma.$disconnect();}
+ }finally{delete process.env.POINTVET_NFCE_HOMOLOGACAO_PREPARACAO_ENABLED;delete process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS;await prisma.$disconnect();}
 });

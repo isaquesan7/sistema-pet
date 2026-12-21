@@ -295,7 +295,7 @@ function FiscalWorkspace() {
         </tbody></table></div>
       </section>}
 
-      {tab === "NFCE" && canManage && <NfceSettings companyId={selectedCompany?.id} onGeneralSettings={()=>setTab("CONFIG")}/>}
+      {tab === "NFCE" && canManage && <NfceSettings key={selectedCompany?.id} companyId={selectedCompany?.id} onGeneralSettings={()=>setTab("CONFIG")}/>}
       {tab === "CONFIG" && <section className="panel fiscal-config-panel">
         <FiscalTitle icon={Building2} title={config.empresa?.nomeFantasia||selectedCompany?.nomeFantasia||"Configuração do CNPJ"} description={(config.empresa?.razaoSocial||"")+" · "+(config.empresa?.cnpj||selectedCompany?.cnpj||"CNPJ não informado")}/>
         {configQuery.isLoading&&<div className="admin-empty"><RefreshCw size={22}/>Carregando configuração...</div>}

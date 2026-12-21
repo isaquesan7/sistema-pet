@@ -14,7 +14,7 @@ const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica 
 setStoredSession({accessToken:"ci",usuario:{id:"user",empresas:[a,b],organizacoes:[org,{id:"org-b",nome:"Clínica Beta"}]}},false);setSelectedCompanyId(a.id);
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII=";
 const calls=[];let failUpload=true,config={regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",empresa:a,provedorFiscal:"development",serieNfe:"1"};
-let nfce={disponivel:true,habilitada:false,crt:4,ambiente:"HOMOLOGACAO",meiSobDemanda:true,emissaoAutomaticaVenda:false,credencial:null,series:[],caixas:[{id:"caixa-a",nome:"Caixa principal"}]};
+let nfce={disponivel:true,emissaoDisponivel:true,emitenteCompleto:true,criptografiaConfigurada:true,armazenamentoConfigurado:true,habilitada:false,crt:4,ambiente:"HOMOLOGACAO",meiSobDemanda:true,emissaoAutomaticaVenda:false,credencial:null,series:[],caixas:[{id:"caixa-a",nome:"Caixa principal"}]};
 let items=[{id:"item-a",nome:"Vacina V10",tipo:"PRODUTO",fiscalPronto:false,fiscalConfig:{ncm:"12345678"}},{id:"item-b",nome:"Consulta",tipo:"SERVICO",fiscalPronto:true,fiscalConfig:{codigoServicoMunicipal:"123",aliquotaIss:3}}];
 let species=[{id:"s1",nome:"Cão"},{id:"s2",nome:"Gato"}],categories=[{id:"c1",nome:"Vacina",tipo:"PRODUTO",_count:{itens:1}},{id:"c2",nome:"Consulta",tipo:"SERVICO"}];
 let mods=[{modulo:"PDV",habilitado:true,contratado:true},{modulo:"FISCAL",habilitado:false,contratado:false}];
@@ -35,6 +35,7 @@ api.defaults.adapter=async c=>{
  if(path.startsWith("/fiscal/nfce/")&&company!==a.id)throw Error("Wrong CNPJ");
  if(path==="/fiscal/nfce/configuracao"){if(method==="PUT"){nfce={...nfce,...body};config={...config,nfceHabilitada:body.habilitada,emissaoAutomaticaVenda:body.emissaoAutomaticaVenda};}return ok({...nfce});}
  if(path==="/fiscal/nfce/credencial"){nfce.credencial={idCsc:body.idCsc,certificadoValidoAte:"2035-01-01T00:00:00Z"};return ok({credencial:nfce.credencial});}
+ if(path==="/fiscal/nfce/status-sefaz")return ok({status:{ambiente:"HOMOLOGACAO",uf:"BA",disponivel:true,cStat:107,mensagem:"Serviço de homologação em operação.",consultadoEm:"2026-12-21T14:00:00Z"}});
  if(path==="/fiscal/nfce/series"){nfce.series=[{id:"s-a",ativo:true,...body}];return ok({serie:nfce.series[0]});}
  if(path==="/fiscal/itens")return ok({dados:items.filter(i=>(!c.params?.pendente||!i.fiscalPronto)&&(!c.params?.busca||i.nome.toLowerCase().includes(c.params.busca.toLowerCase())))});
  if(path==="/fiscal/itens/item-a"){items[0].fiscalConfig={...body};items[0].fiscalPronto=true;return ok({success:true});}
@@ -131,6 +132,8 @@ async function run(){
  (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Caixa principal")),"cash option")).click();
  input(field("Série (0–889)"),"3");await until(()=>!byText("Cadastrar série").disabled,"series button ready");await click("Cadastrar série");await until(()=>!byText("Habilitar homologação").disabled,"series saved");
  assert(calls.find(c=>c.path==="/fiscal/nfce/series").body.serieNfce===3,"series payload");
+ await click("Testar conexão SEFAZ");await until(()=>document.body.textContent.includes("Código 107"),"status check");
+ assert(calls.some(c=>c.path==="/fiscal/nfce/status-sefaz"&&c.company===a.id),"scoped status check");
  await click("Habilitar homologação");await until(()=>byText("Desativar piloto"),"pilot enabled");
  assert(document.querySelector('.nfce-upload input').disabled,"credentials locked while active");
  assert(calls.find(c=>c.path==="/fiscal/nfce/configuracao"&&c.method==="PUT").body.meiSobDemanda===true,"MEI manual");

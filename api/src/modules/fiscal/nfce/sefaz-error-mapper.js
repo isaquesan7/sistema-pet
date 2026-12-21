@@ -21,6 +21,7 @@ export function friendlyLocal(code){
     NFCE_CONTINGENCIA_DESABILITADA:"A contingência ainda não está habilitada para esta homologação.",
     NFCE_CONTINGENCIA_MOTIVO_INVALIDO:"Informe o motivo técnico da contingência (15 a 255 caracteres).",
     NFCE_CONTINGENCIA_IDENTIDADE_RESERVADA:"Esta nota já tem um número, modo ou identidade fiscal. Consulte a SEFAZ; não gere outra nota para a mesma venda.",
+    NFCE_STATUS_INVALIDO:"Não foi possível validar a resposta do ambiente de homologação da SEFAZ-BA.",
     NFCE_PREF_INVALIDA:"Escolha emissão sob demanda ou automática, sem combinar as duas opções.",
     NFCE_STORAGE_INDISPONIVEL:"O armazenamento fiscal privado ainda não está disponível.",
     NFCE_SERIE_ESGOTADA:"A numeração desta série está esgotada.",

@@ -33,11 +33,16 @@ function stLine(f,q){
   return {referencia:v.referencia,base:retainedCents(v.baseUnit,q),aliquota:rate(v.aliquota),substituto:retainedCents(v.substitutoUnit,q),retido:retainedCents(v.retidoUnit,q),
     fcp:v.fcp?{base:retainedCents(v.fcp.baseUnit,q),aliquota:rate(v.fcp.aliquota),retido:retainedCents(v.fcp.retidoUnit,q)}:null};
 }
+// Same local issuer checks used by readiness and emission.
+export function assertIssuerReady(e,config){
+  if(!e||!e.ativo||!config||![1,4].includes(config.crt)||config.ambiente!=="HOMOLOGACAO")fail("NFCE_EMITENTE_INCOMPLETO");
+  if(!UF_CODES[e.estado]||digits(e.cnpj).length!==14||!/^\d{7}$/.test(config.codigoMunicipioIbge||"")||!String(config.codigoMunicipioIbge).startsWith(String(UF_CODES[e.estado]))||digits(e.inscricaoEstadual).length<2||digits(e.cep).length!==8||[e.razaoSocial,e.logradouro,e.numero,e.bairro,e.cidade].some(v=>!text(v,60)))fail("NFCE_EMITENTE_INCOMPLETO");
+}
 // Internal retail sales only; never invent fiscal classifications or payment values.
 export function buildSnapshot(venda,config,date=new Date()){
   const e=venda.empresa;
   if(venda.status!=="FINALIZADA"||!e?.ativo||e.id!==venda.empresaId||![1,4].includes(config?.crt)||config.ambiente!=="HOMOLOGACAO")fail("NFCE_VENDA_INCOMPATIVEL");
-  if(!UF_CODES[e.estado]||digits(e.cnpj).length!==14||!/^\d{7}$/.test(config.codigoMunicipioIbge||"")||!String(config.codigoMunicipioIbge).startsWith(String(UF_CODES[e.estado]))||digits(e.inscricaoEstadual).length<2||digits(e.cep).length!==8||[e.razaoSocial,e.logradouro,e.numero,e.bairro,e.cidade].some(v=>!text(v,60)))fail("NFCE_EMITENTE_INCOMPLETO");
+  assertIssuerReady(e,config);
   const full=partitionFiscalSale(venda),projected=selectFiscalPartition(full,"NFCE");
   const total=projected.total;
   if(cents(venda.acrescimo)!==0)fail("NFCE_ACRESCIMO_NAO_SUPORTADO");

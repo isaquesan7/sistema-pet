@@ -7,8 +7,14 @@ import { fileURLToPath } from "node:url";
 import { loadCredential } from "./certificate.service.js";
 export const NATIVE_PROVIDER="POINTVET-NFCE";
 export function pilotEnabled(env=process.env){return env.POINTVET_NFCE_HOMOLOGACAO_ENABLED==="1";}
+function allowedScope(ctx,env){return ctx.ambiente==="HOMOLOGACAO"&&ctx.uf==="BA"&&Boolean(ctx.empresaId)&&String(env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").includes(ctx.empresaId);}
+export function pilotAvailable(ctx,env=process.env){return pilotEnabled(env)&&allowedScope(ctx,env);}
+export function preparationAvailable(ctx,env=process.env){return (pilotEnabled(env)||env.POINTVET_NFCE_HOMOLOGACAO_PREPARACAO_ENABLED==="1")&&allowedScope(ctx,env);}
 export function assertPilot(ctx,env=process.env){
-  if(!pilotEnabled(env)||ctx.ambiente!=="HOMOLOGACAO"||ctx.uf!=="BA"||!String(env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").includes(ctx.empresaId))throw new Error("NFCE_DESABILITADA");
+  if(!pilotAvailable(ctx,env))throw new Error("NFCE_DESABILITADA");
+}
+export function assertPreparation(ctx,env=process.env){
+  if(!preparationAvailable(ctx,env))throw new Error("NFCE_DESABILITADA");
 }
 export function contingencyEnabled(env=process.env){return pilotEnabled(env)&&env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED==="1";}
 const childPath=fileURLToPath(new URL("./sdk-process.js",import.meta.url));
@@ -33,4 +39,16 @@ export async function createFiscalClient(db,ctx,{env=process.env,execute=runSdk}
   if(credential.uf!==ctx.uf)throw new Error("NFCE_CONTEXTO_INVALIDO");
   const run=(operation,params)=>execute({operation,credential,ctx:{uf:ctx.uf,ambiente:ctx.ambiente,cnpj:ctx.cnpj,organizacaoId:ctx.organizacaoId,empresaId:ctx.empresaId},params});
   return {prepare:payload=>run("prepare",{payload}),authorize:xml=>run("authorize",{xml}),consult:key=>run("consult",{key}),cancel:event=>run("cancel",{event}),danfe:xml=>run("danfe",{xml})};
+}
+
+// Separate capability: cannot prepare XML, authorize, consult a note or cancel.
+export async function checkSefazStatus(db,ctx,{env=process.env,execute=runSdk,load=loadCredential}={}){
+  assertPreparation(ctx,env);
+  const credential=await load(db,ctx,env);
+  if(credential.uf!==ctx.uf)throw Error("NFCE_CONTEXTO_INVALIDO");
+  const result=await execute({operation:"status",credential,ctx:{uf:ctx.uf,ambiente:ctx.ambiente,cnpj:ctx.cnpj,organizacaoId:ctx.organizacaoId,empresaId:ctx.empresaId},params:{}});
+  if(result.ambiente!=="HOMOLOGACAO"||result.uf!=="BA"||!Number.isInteger(result.cStat))throw Error("NFCE_STATUS_INVALIDO");
+  return {ambiente:result.ambiente,uf:result.uf,cStat:result.cStat,disponivel:result.cStat===107,
+    mensagem:result.cStat===107?"Serviço de homologação em operação.":result.cStat===108?"Serviço temporariamente paralisado.":result.cStat===109?"Serviço paralisado sem previsão.":"Resposta recebida; confira o código SEFAZ.",
+    consultadoEm:new Date().toISOString()};
 }

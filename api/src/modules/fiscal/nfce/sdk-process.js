@@ -7,6 +7,7 @@ import { request } from "node:https";
 import { createHash } from "node:crypto";
 import { parseStringPromise, processors, Builder } from "xml2js";
 import { NFCEWizard, NFCEAutorizacaoService } from "@nfewizard/nfce";
+import {STATUS_XML,parseStatusResponse} from "./status-service.js";
 import { SignedXml } from "xml-crypto";
 import { renderContingencyDanfe } from "./contingency-danfe.js";
 import { NFCE_GerarDanfe } from "@nfewizard/danfe";
@@ -99,6 +100,14 @@ async function execute(input,dir){
     fail("NFCE_PDF_INDISPONIVEL");
   }
   const sdk=await wizard(input,dir);
+  if(operation==="status"||operation==="status-prepare"){
+    const req=await sdk.gerarConsulta.gerarConsulta(STATUS_XML,"NFEStatusServico",false,"4.00","NFCe");
+    const expected="https://nfce-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx";
+    if(req.webServiceUrl.toLowerCase()!==expected.toLowerCase())fail("NFCE_ENDPOINT_INSEGURO");
+    // Offline test operation returns only the pinned address, never credentials.
+    if(operation==="status-prepare")return {endpoint:req.webServiceUrl};
+    return parseStatusResponse(await post(req));
+  }
   if(operation==="prepare"){
     const service=new NFCEAutorizacaoService(sdk.environment,sdk.utility,sdk.xmlBuilder,sdk.axios,sdk.saveFiles,sdk.gerarConsulta);
     const xml=service.gerarXml(params.payload);

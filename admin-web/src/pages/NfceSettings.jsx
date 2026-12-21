@@ -1,6 +1,6 @@
 import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {AlertTriangle,CheckCircle2,KeyRound,LockKeyhole,ReceiptText,RefreshCw,Save,ShieldCheck,Store,Upload,Power,Settings2} from "lucide-react";
+import {AlertTriangle,CheckCircle2,KeyRound,LockKeyhole,ReceiptText,RefreshCw,Save,ShieldCheck,Store,Upload,Power,Settings2,Server} from "lucide-react";
 import api,{getApiErrorMessage} from "../lib/api.js";
 import FormField from "../components/FormField.jsx";
 import InlineNotice from "../components/InlineNotice.jsx";
@@ -20,7 +20,7 @@ export default function NfceSettings({companyId,onGeneralSettings}){
  const qc=useQueryClient();
  const query=useQuery({queryKey:["nfce-settings",companyId],enabled:!!companyId,queryFn:async()=>(await api.get("/fiscal/nfce/configuracao",{expectedCompanyId:companyId})).data});
  const data=query.data;
- const [busy,setBusy]=useState(false),[notice,setNotice]=useState(null);
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState(null),[sefazStatus,setSefazStatus]=useState(null);
  const [file,setFile]=useState(null),[senha,setSenha]=useState(""),[idCsc,setIdCsc]=useState(""),[token,setToken]=useState("");
  const fileInput=useRef(null);
  const [caixaId,setCaixaId]=useState(""),[serie,setSerie]=useState(""),[ultimo,setUltimo]=useState("0");
@@ -28,9 +28,10 @@ export default function NfceSettings({companyId,onGeneralSettings}){
  const activeMode=mode??(data?.crt===4&&data?.meiSobDemanda?"MANUAL":data?.emissaoAutomaticaVenda?"AUTO":"MANUAL");
  const readyRegime=[1,4].includes(data?.crt)&&data?.ambiente==="HOMOLOGACAO";
  const validCert=data?.credencial&&new Date(data.credencial.certificadoValidoAte)>new Date();
- const activeSeries=(data?.series||[]).filter(s=>s.ativo&&data.caixas.some(c=>c.id===s.caixaId));
- const availableCash=(data?.caixas||[]).filter(c=>!activeSeries.some(s=>s.caixaId===c.id));
+ const activeSeries=(data?.series||[]).filter(s=>s.ativo&&s.ultimoNumeroNfce<999999999&&data.caixas.some(c=>c.id===s.caixaId));
+ const availableCash=(data?.caixas||[]).filter(c=>!(data?.series||[]).some(s=>s.caixaId===c.id));
  const readOnly=!data?.disponivel||data?.habilitada||busy;
+ const readyInfra=data?.emitenteCompleto&&data?.armazenamentoConfigurado&&data?.criptografiaConfigurada;
  const headers={expectedCompanyId:companyId,timeout:65_000};
  async function action(fn,message){
   if(busy)return;
@@ -48,6 +49,7 @@ export default function NfceSettings({companyId,onGeneralSettings}){
   if(!file||file.size>maxBytes||!file.name.toLowerCase().endsWith(".pfx")||!/^\d{1,6}$/.test(idCsc)||!token.trim())return;
   // The secret is never persisted in local storage or React Query's mutation cache.
   await action(async()=>{
+   setSefazStatus(null);
    try{const pfxBase64=await encodeFile(file);await api.put("/fiscal/nfce/credencial",{uf:"BA",pfxBase64,senha,idCsc,tokenCsc:token.trim()},headers);}
    finally{setFile(null);setSenha("");setToken("");setIdCsc("");if(fileInput.current)fileInput.current.value="";}
   },"Certificado e CSC de homologação salvos com segurança.");
@@ -56,6 +58,13 @@ export default function NfceSettings({companyId,onGeneralSettings}){
   e.preventDefault();
   if(!caixaId||!/^\d{1,3}$/.test(serie)||Number(serie)>889||!/^\d{1,9}$/.test(ultimo))return;
   action(async()=>{await api.post("/fiscal/nfce/series",{caixaId,serieNfce:Number(serie),ultimoNumeroNfce:Number(ultimo)},headers);setCaixaId("");setSerie("");setUltimo("0");},"Série cadastrada para este caixa.");
+ }
+ async function testSefaz(){
+  if(busy||!data?.disponivel||!validCert)return;
+  setBusy(true);setSefazStatus(null);setNotice(null);
+  try{const r=await api.post("/fiscal/nfce/status-sefaz",{},headers);setSefazStatus(r.data.status);}
+  catch(e){setNotice({tone:"error",text:getApiErrorMessage(e)});}
+  finally{setBusy(false);}
  }
  function changeEnabled(habilitada){
   action(()=>api.put("/fiscal/nfce/configuracao",{habilitada,meiSobDemanda:activeMode==="MANUAL",emissaoAutomaticaVenda:activeMode==="AUTO"},headers),habilitada?"Piloto habilitado para NFC-e de homologação.":"Piloto desativado. Documentos já em processamento podem concluir.");
@@ -69,11 +78,15 @@ export default function NfceSettings({companyId,onGeneralSettings}){
    <div className="nfce-pilot-notice"><ShieldCheck size={19}/><div><strong>Ambiente de homologação</strong><p>Documentos sem valor fiscal. A emissão oficial em produção permanece bloqueada.</p></div></div>
    {data.crt===1&&<InlineNotice tone="warning">Configure IBS/CBS na aba Configuração e confirme a tributação de cada produto. O perfil de 2027 ainda depende de liberação específica em homologação. Consultas e cancelamentos anteriores permanecem disponíveis.</InlineNotice>}
    {!data.disponivel&&<InlineNotice tone="warning">O piloto ainda não foi autorizado para este CNPJ no servidor. Você pode consultar a configuração, mas cadastrar credenciais e habilitar a emissão está bloqueado.</InlineNotice>}
+   {data.disponivel&&!data.emissaoDisponivel&&<InlineNotice tone="info">Preparação liberada: cadastre credenciais, série e teste a conexão. A transmissão permanece bloqueada no servidor.</InlineNotice>}
    {notice&&<InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
    <div className="nfce-readiness">
     <Check label="Regime tributário" done={readyRegime} details={data.crt===4?"MEI · CRT 4":data.crt===1?"Simples Nacional · CRT 1":"Configure MEI ou Simples Nacional"}/>
     <Check label="Certificado A1 e CSC" done={validCert} details={validCert?"Credencial cadastrada e não vencida":"Aguardando credencial válida"}/>
-    <Check label="Série por caixa" done={activeSeries.length>0} details={activeSeries.length+" caixa(s) configurado(s)"}/>
+    <Check label="Série por caixa" done={activeSeries.length>0} details={activeSeries.length+" caixa(s) disponível(is)"}/>
+    <Check label="Dados do emitente" done={data.emitenteCompleto} details={data.emitenteCompleto?"CNPJ, inscrição estadual, endereço e município":"Complete os dados fiscais da empresa"}/>
+    <Check label="Criptografia" done={data.criptografiaConfigurada} details={data.criptografiaConfigurada?"Chave configurada":"Aguardando configuração segura no servidor"}/>
+    <Check label="Armazenamento fiscal" done={data.armazenamentoConfigurado} details={data.armazenamentoConfigurado?"Configuração presente":"Aguardando configuração do servidor"}/>
    </div>
    <button className="secondary-button" onClick={onGeneralSettings} type="button"><Settings2 size={15}/> Configuração geral do CNPJ</button>
   </section>
@@ -100,9 +113,14 @@ export default function NfceSettings({companyId,onGeneralSettings}){
    </form>
   </section>
   <section className="panel nfce-section">
+   <div className="nfce-section-title"><span className="settings-section__icon"><Server size={20}/></span><div><h2>Teste de conexão</h2><p>Consulta o serviço de homologação da SEFAZ-BA com o A1 cadastrado. Não emite nota nem movimenta o caixa.</p></div></div>
+   {sefazStatus&&<InlineNotice tone={sefazStatus.disponivel?"success":"warning"}>{sefazStatus.mensagem} Código {sefazStatus.cStat} · {formatDateTime(sefazStatus.consultadoEm)}. A autorização de uma nota e a validade do CSC ainda precisam ser testadas.</InlineNotice>}
+   <div className="nfce-actions"><small>{validCert?"Informe o resultado ao suporte antes da primeira emissão.":"Cadastre um A1 de homologação válido para consultar."}</small><button className="secondary-button" type="button" disabled={busy||!data.disponivel||!validCert} onClick={testSefaz}><RefreshCw size={16}/> {busy?"Aguarde...":"Testar conexão SEFAZ"}</button></div>
+  </section>
+  <section className="panel nfce-section">
    <div className="nfce-section-title"><span className="settings-section__icon"><Power size={20}/></span><div><h2>Preferência de emissão</h2><p>O pagamento e o fechamento do caixa permanecem independentes da transmissão fiscal.</p></div></div>
-   <div className="nfce-mode-grid">{[["MANUAL","Sob demanda","Adicionar à fila fiscal quando solicitado."],["AUTO","Automática","Enfileirar a emissão após a venda de mercadorias."]].map(([v,title,desc])=><label key={v} className={"nfce-mode "+(activeMode===v?"selected":"")}><input type="radio" name="nfce-mode" checked={activeMode===v} onChange={()=>setMode(v)} disabled={busy||data.habilitada||!data.disponivel}/><span><strong>{title}</strong><small>{desc}</small></span></label>)}</div>
-   <div className="nfce-actions"><small>{data.habilitada?"Desative antes de alterar as preferências. Documentos já em processamento podem concluir.":"A ativação requer os três itens do checklist."}</small><button className={data.habilitada?"secondary-button":"primary-button"} disabled={busy||(!data.habilitada&&(!data.disponivel||!readyRegime||!validCert||!activeSeries.length))} onClick={()=>changeEnabled(!data.habilitada)} type="button"><Power size={16}/>{data.habilitada?"Desativar piloto":"Habilitar homologação"}</button></div>
+   <div className="nfce-mode-grid">{[["MANUAL","Sob demanda","Adicionar à fila fiscal quando solicitado."],["AUTO","Automática","Enfileirar a emissão após a venda de mercadorias."]].map(([v,title,desc])=><label key={v} className={"nfce-mode "+(activeMode===v?"selected":"")}><input type="radio" name="nfce-mode" checked={activeMode===v} onChange={()=>setMode(v)} disabled={busy||data.habilitada||!data.emissaoDisponivel}/><span><strong>{title}</strong><small>{desc}</small></span></label>)}</div>
+   <div className="nfce-actions"><small>{data.habilitada?"Desative antes de alterar as preferências. Documentos já em processamento podem concluir.":"A ativação requer todos os itens do checklist e a liberação do servidor."}</small><button className={data.habilitada?"secondary-button":"primary-button"} disabled={busy||(!data.habilitada&&(!data.emissaoDisponivel||!readyRegime||!validCert||!activeSeries.length||!readyInfra))} onClick={()=>changeEnabled(!data.habilitada)} type="button"><Power size={16}/>{data.habilitada?"Desativar piloto":"Habilitar homologação"}</button></div>
   </section>
  </div>;
 }
