@@ -10,6 +10,7 @@ export function pilotEnabled(env=process.env){return env.POINTVET_NFCE_HOMOLOGAC
 export function assertPilot(ctx,env=process.env){
   if(!pilotEnabled(env)||ctx.ambiente!=="HOMOLOGACAO"||ctx.uf!=="BA"||!String(env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").includes(ctx.empresaId))throw new Error("NFCE_DESABILITADA");
 }
+export function contingencyEnabled(env=process.env){return pilotEnabled(env)&&env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED==="1";}
 const childPath=fileURLToPath(new URL("./sdk-process.js",import.meta.url));
 // No global SDK instance, logs, inherited database/storage credentials or secret command line arguments.
 export async function runSdk(input,timeout=55000){

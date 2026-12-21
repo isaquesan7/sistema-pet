@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
 import prisma from "../src/config/prisma.js";
-import {enqueueNative,processOne,requeueNative,reconcileNativeIntent,cancelNative} from "../src/modules/fiscal/nfce/fiscal.service.js";
+import {enqueueNative,processOne,requeueNative,reconcileNativeIntent,cancelNative,requestContingency} from "../src/modules/fiscal/nfce/fiscal.service.js";
 import {cancelarVenda} from "../src/modules/pdv/pdv.service.js";
 import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem,salvarConfiguracao,processarDocumento,cancelarDocumento,listarVendas} from "../src/modules/fiscal/fiscal.service.js";
 test("NFC-e native queue: durable claim, one number, commercial sale unaffected, uncertain response queries only",async()=>{
@@ -154,6 +154,46 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   assert.deepEqual(await prisma.pagamento.findMany({where:{vendaId:{in:[mixed.id,otherChild.id]}},orderBy:{id:"asc"}}),beforeTender);
   assert.equal((await prisma.venda.findUnique({where:{id:mixed.id}})).status,"FINALIZADA");
   assert.equal((await prisma.venda.findUnique({where:{id:otherChild.id}})).status,"FINALIZADA");
+  // Explicit contingency is independently gated; prepare locally, then
+  // consult and send identical bytes, never generate another identity.
+  const contSale=await newSale(),contArgs={...args,vendaId:contSale.id};
+  const reason="Falha de comunicação com SEFAZ em CI";
+  await assert.rejects(()=>enqueueNative({...contArgs,motivoContingencia:reason}),/NFCE_CONTINGENCIA_DESABILITADA/);
+  process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED="1";
+  await assert.rejects(()=>requestContingency(args,a.id,reason),/NFCE_CONTINGENCIA_IDENTIDADE_RESERVADA/);
+  await assert.rejects(()=>requestContingency(args,nextDoc.id,reason),/NFCE_CONTINGENCIA_IDENTIDADE_RESERVADA/);
+  const contDoc=await enqueueNative(contArgs);
+  await assert.rejects(()=>requestContingency({...contArgs,organizacaoId:otherOrg},contDoc.id,reason));
+  await assert.rejects(()=>requestContingency(contArgs,contDoc.id,"curto"),/NFCE_CONTINGENCIA_MOTIVO_INVALIDO/);
+  await requestContingency(contArgs,contDoc.id,reason);
+  const contKey="29"+"2612"+cnpj+"65"+"003"+"000000005"+"9"+"12345678"+"0";
+  const contXml='<enviNFe><NFe><infNFe Id="NFe'+contKey+'"/><Signature><DigestValue>'+digest+'</DigestValue></Signature></NFe></enviNFe>';
+  let contSigned=0,contSent=0,contConsulted=0,contRendered=0,received=false;
+  const contOpts={...opts,validateContingencyPrint:async(_ctx,xml,key)=>{assert.equal(xml,contXml);assert.equal(key,contKey);contRendered++},
+    clientFactory:async()=>({
+      prepare:async payload=>{contSigned++;assert.equal(payload.NFe[0].infNFe.ide.tpEmis,9);assert.equal(payload.NFe[0].infNFe.ide.xJust,reason);return {xml:contXml,key:contKey,sha256:createHash("sha256").update(contXml).digest("hex")}},
+      consult:async key=>{assert.equal(key,contKey);contConsulted++;return received?{key,cStat:100,protocol:"123456789012345",digest,protocolXml:"<protNFe/>",raw:"<retConsSitNFe/>"}:{key,cStat:217}},
+      authorize:async xml=>{assert.equal(xml,contXml);assert.ok([...objects.values()].includes(contXml));contSent++;received=true;throw Error("timeout")}
+    })};
+  await Promise.all([processOne(contOpts),processOne(contOpts)]);
+  let currentCont=await prisma.documentoFiscal.findUnique({where:{id:contDoc.id}});
+  assert.equal(currentCont.status,"CONTINGENCIA");assert.equal(currentCont.nfceTipoEmissao,9);assert.equal(currentCont.nfceNumero,5);assert.equal(currentCont.chave,contKey);
+  assert.ok(currentCont.nfceContingenciaPreparadaEm);assert.equal(currentCont.protocolo,null);assert.equal(contSent,0);assert.equal(contSigned,1);assert.equal(contRendered,1);
+  await assert.rejects(()=>prisma.documentoFiscal.update({where:{id:contDoc.id},data:{nfceTipoEmissao:1}}));
+  await assert.rejects(()=>cancelNative(contArgs,contDoc.id,reason),/DOCUMENTO_NAO_CANCELAVEL/);
+  await assert.rejects(()=>cancelarVenda({empresaId,usuarioId:actor,id:contSale.id,motivo:reason}),/VENDA_POSSUI_DOCUMENTO_FISCAL/);
+  await prisma.documentoFiscal.update({where:{id:contDoc.id},data:{nfceProximaTentativaEm:new Date(0)}});
+  delete process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED;
+  assert.equal(await processOne(contOpts),false);
+  process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED="1";
+  await processOne(contOpts);currentCont=await prisma.documentoFiscal.findUnique({where:{id:contDoc.id}});
+  assert.equal(currentCont.status,"CONTINGENCIA");assert.equal(contSent,1);assert.equal(contConsulted,1);
+  await prisma.documentoFiscal.update({where:{id:contDoc.id},data:{nfceProximaTentativaEm:new Date(0)}});
+  await processOne(contOpts);currentCont=await prisma.documentoFiscal.findUnique({where:{id:contDoc.id}});
+  assert.equal(currentCont.status,"AUTORIZADO");assert.equal(currentCont.chave,contKey);assert.equal(contSigned,1);assert.equal(contSent,1);assert.equal(contConsulted,2);
+  assert.equal((await prisma.serieNfceCaixa.findUnique({where:{id:serie.id}})).ultimoNumeroNfce,5);
+  assert.equal((await prisma.pagamento.findFirst({where:{vendaId:contSale.id}})).status,"APROVADO");
+  delete process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED;
   const before=await newSale();
   await prisma.configuracaoFiscalEmpresa.update({where:{empresaId},data:{nfceMeiSobDemanda:false,nfceAutoAtivacao:"ci-activation-one"}});
   const stale=await newSale();
@@ -185,5 +225,5 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   const saved=await salvarConfiguracao(configArgs);assert.equal(saved.crt,1);assert.deepEqual(saved.nfceRtcConfig,rtcConfig);
   const cleared=await salvarConfiguracao({...configArgs,dados:{...configArgs.dados,nfceRtcConfig:null}});assert.equal(cleared.nfceRtcConfig,null);
 
- }finally{delete process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS;await prisma.$disconnect();}
+ }finally{delete process.env.POINTVET_NFCE_CONTINGENCIA_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED;delete process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS;await prisma.$disconnect();}
 });

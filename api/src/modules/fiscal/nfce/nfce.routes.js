@@ -5,7 +5,7 @@ import prisma from "../../../config/prisma.js";
 import {storageConfigured} from "../../../config/storage.js";
 import {exigirPermissao} from "../../../middlewares/auth.middleware.js";
 import {saveCredential,publicCredentialSelect} from "./certificate.service.js";
-import {downloadNative,consultarNative} from "./fiscal.service.js";
+import {downloadNative,consultarNative,requestContingency} from "./fiscal.service.js";
 import {assertPilot,pilotEnabled} from "./fiscal-client.js";
 import {friendlyLocal} from "./sefaz-error-mapper.js";
 const router=Router();
@@ -73,10 +73,14 @@ router.put("/configuracao",exigirPermissao("fiscal.gerenciar"),wrapper(async(req
  res.json({success:true,configuracao:updated});
 }));
 router.post("/documentos/:id/consultar",exigirPermissao("fiscal.emitir"),wrapper(async(req,res)=>res.json({success:true,consulta:await consultarNative(ctx(req),req.params.id)})));
+router.post("/documentos/:id/contingencia",exigirPermissao("fiscal.emitir"),wrapper(async(req,res)=>{
+ const dados=parse(z.object({motivo:z.string().trim().min(15).max(255)}),req,res);if(!dados)return;
+ res.json({success:true,documento:await requestContingency(ctx(req),req.params.id,dados.motivo)});
+}));
 router.get("/documentos/:id/:format",exigirPermissao("fiscal.visualizar"),wrapper(async(req,res)=>{
- if(!["xml","pdf"].includes(req.params.format))return res.status(404).json({success:false});
+ if(!["xml","pdf","pdf-contingencia"].includes(req.params.format))return res.status(404).json({success:false});
  const data=await downloadNative(ctx(req),req.params.id,req.params.format);
  res.set("Cache-Control","private, no-store");res.type(req.params.format==="xml"?"application/xml":"application/pdf");
- res.attachment("nfce-homologacao."+req.params.format);res.send(data);
+ res.attachment(req.params.format==="pdf-contingencia"?"nfce-contingencia-homologacao.pdf":"nfce-homologacao."+req.params.format);res.send(data);
 }));
 export default router;

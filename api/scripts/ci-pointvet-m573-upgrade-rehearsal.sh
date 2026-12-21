@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "64" ]] || die "candidate is not 64 migrations"
+[[ "$(count_dirs "$FULL")" == "65" ]] || die "candidate is not 65 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -97,7 +97,8 @@ NFCE_MIGRATION=20261220193000_nfce_native_foundation
 NFCE_INTENT_MIGRATION=20261220223000_nfce_durable_intent
 NFCE_ST_MIGRATION=20261220234500_nfce_icms_st
 NFCE_RTC_MIGRATION=20261221010000_nfce_rtc_sn
-mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$FULL/$NFCE_INTENT_MIGRATION" "$FULL/$NFCE_ST_MIGRATION" "$FULL/$NFCE_RTC_MIGRATION" "$SCRATCH/"
+NFCE_CONT_MIGRATION=20261221120000_nfce_contingencia
+mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$FULL/$NFCE_INTENT_MIGRATION" "$FULL/$NFCE_ST_MIGRATION" "$FULL/$NFCE_RTC_MIGRATION" "$FULL/$NFCE_CONT_MIGRATION" "$SCRATCH/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
 psql_ci <<'SQL'
@@ -190,8 +191,11 @@ mv "$SCRATCH/$NFCE_RTC_MIGRATION" "$FULL/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public.configuracoes_fiscais_empresas WHERE id IN ('m573-fiscal-1','m573-fiscal-2') AND \"nfceRtcConfig\" IS NULL;")" == "2" ]] || die "RTC migration filled legacy company tax profile"
 [[ "$(psql_ci -c "SELECT count(*) FROM public.configuracoes_fiscais_itens WHERE id='m573-st-legacy' AND cfop='5405' AND \"cstCsosn\"='500' AND \"nfceIcmsSt\" IS NULL AND \"nfceRtcItem\" IS NULL;")" == "1" ]] || die "RTC migration changed legacy item tax profile"
+mv "$SCRATCH/$NFCE_CONT_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c 'SELECT count(*) FROM public.documentos_fiscais WHERE "nfceContingenciaMotivo" IS NOT NULL OR "nfceContingenciaPreparadaEm" IS NOT NULL;')" == "0" ]] || die "contingency migration filled legacy rows"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "64" ]] || die "42 candidate migrations did not complete"
+[[ "$after" == "65" ]] || die "43 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "

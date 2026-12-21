@@ -142,6 +142,12 @@ test("real NFeWizard SDK offline: validate synthetic A1, sign XSD-checked model 
   assert.match(rtc.xml,/<cAtivSN>01<\/cAtivSN>/);assert.match(rtc.xml,/<gTribSN>/);assert.match(rtc.xml,/<vIBSSN>0.03<\/vIBSSN>/);assert.match(rtc.xml,/<vCBSSN>0.33<\/vCBSSN>/);
   const mixed=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(mixedSale(),cfg,new Date("2026-12-21T16:00:00Z")),3,48,new Date("2026-12-21T16:00:00Z"),"12345678")}});
   assert.match(mixed.xml,/<vNF>28.47<\/vNF>/);assert.doesNotMatch(mixed.xml,/<xProd>Consulta<\/xProd>/);
+  const contingency=await runSdk({operation:"prepare",ctx,credential,params:{payload:makeNfcePayload(buildSnapshot(sale(),cfg),3,49,new Date(),"12345678","Indisponibilidade de comunicação no teste CI")}});
+  assert.equal(contingency.key[34],"9");assert.match(contingency.xml,/<tpEmis>9<\/tpEmis>/);assert.match(contingency.xml,/<dhCont>/);
+  const offlinePdf=await runSdk({operation:"danfe-contingencia",ctx,params:{xml:contingency.xml,key:contingency.key}});
+  assert.equal(Buffer.from(offlinePdf.pdf,"base64").subarray(0,4).toString(),"%PDF");
+  await assert.rejects(()=>runSdk({operation:"danfe-contingencia",ctx,params:{xml:result.xml,key:result.key}}));
+  await assert.rejects(()=>runSdk({operation:"danfe-contingencia",ctx,params:{xml:contingency.xml.replace("Indisponibilidade de comunicação","Alteracao de justificativa"),key:contingency.key}}));
   const signed=result.xml.match(/<NFe(?:\s[^>]*)?>[\s\S]*?<\/NFe>/)[0];
   const authorized='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">'+signed+'<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>CI</verAplic><chNFe>'+result.key+'</chNFe><dhRecbto>'+localIso(new Date(),"BA")+'</dhRecbto><nProt>123456789012345</nProt><digVal>'+result.digest+'</digVal><cStat>100</cStat><xMotivo>CI SIMULADO</xMotivo></infProt></protNFe></nfeProc>';
   const pdf=await runSdk({operation:"danfe",ctx,credential,params:{xml:authorized}});

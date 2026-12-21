@@ -62,6 +62,7 @@ export const criarDocumentoSchema = z.object({
   vendaId: z.string().min(1),
   tipo: z.enum(["NFCE", "NFE", "NFSE", "RECIBO"]),
   processarAgora: z.boolean().optional().default(false),
+  motivoContingencia: z.string().trim().min(15).max(255).optional(),
 });
 
 export const cancelarDocumentoSchema = z.object({

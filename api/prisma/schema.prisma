@@ -3138,6 +3138,8 @@ model DocumentoFiscal {
   nfceSerieId String?
   nfceNumero Int?
   nfceTipoEmissao Int? // 1 normal, 9 contingência offline
+  nfceContingenciaMotivo String?
+  nfceContingenciaPreparadaEm DateTime?
   nfceCStat Int?
   nfceXmlAssinadoRef String? // chave privada de objeto, nunca URL pública
   nfceXmlSha256 String? @db.Char(64) // hash do XML autorizado, referido em xmlUrl

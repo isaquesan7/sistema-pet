@@ -1,3 +1,4 @@
+import {contingencyEnabled} from "./nfce/fiscal-client.js";
 import { partitionFiscalSale, selectFiscalPartition, partitionSummary, partitionMessages } from "./fiscal-partition.js";
 import { Prisma } from "../../generated/prisma/client.ts";
 import prisma from "../../config/prisma.js";
@@ -375,9 +376,10 @@ async function buildDocumentSnapshot(empresaId,vendaId,tipo,db=prisma,organizaca
     pagamentos:snapshotPayments(group.payments),
   };
 }
-export async function criarDocumento({empresaId,organizacaoId,usuarioId,vendaId,tipo}){
+export async function criarDocumento({empresaId,organizacaoId,usuarioId,vendaId,tipo,motivoContingencia=null}){
   const nativeConfig=await prisma.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
-  if(tipo==="NFCE"&&nativeConfig?.nfceHabilitada)return enqueueNative({empresaId,organizacaoId,usuarioId,vendaId});
+  if(tipo==="NFCE"&&nativeConfig?.nfceHabilitada)return enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,motivoContingencia});
+  if(motivoContingencia!==null)throw Error("NFCE_CONTINGENCIA_DESABILITADA");
   const tiposConflitantes=["NFE","NFCE"].includes(tipo)?["NFE","NFCE"]:[tipo];
   return prisma.$transaction(async tx=>{
     await lockSale(tx,empresaId,vendaId);
@@ -516,7 +518,7 @@ export async function buscarDocumento({ empresaId, id }) {
     include: { venda: { include: { cliente: true, itens: true, pagamentos: true } }, empresa: true },
   });
   if (!document) throw new Error("DOCUMENTO_NAO_ENCONTRADO");
-  return document;
+  return {...document,contingenciaDisponivel:contingencyEnabled()&&document.empresa.estado==="BA"&&document.ambiente==="HOMOLOGACAO"&&String(process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").includes(empresaId)};
 }
 
 export async function listarVendas({ empresaId, vendaId, busca, limite = 100 }) {
@@ -571,7 +573,8 @@ export async function obterResumo({ empresaId }) {
     itens: { total: totalItems, configurados: configuredItems, pendentes: Math.max(0, totalItems - configuredItems) },
     documentos: {
       autorizados: countByStatus.AUTORIZADO || 0,
-      pendentes: countByStatus.PENDENTE || 0,
+      pendentes: (countByStatus.PENDENTE || 0)+(countByStatus.PROCESSANDO || 0)+(countByStatus.CONTINGENCIA || 0),
+      contingencia: countByStatus.CONTINGENCIA || 0,
       erros: (countByStatus.ERRO || 0) + (countByStatus.REJEITADO || 0),
       cancelados: countByStatus.CANCELADO || 0,
     },

@@ -106,7 +106,7 @@ export async function documento(req, res, next) {
 export async function criarDocumento(req, res, next) {
   try {
     const dados = parse(criarDocumentoSchema, req.body, res); if (!dados) return;
-    let documento = await service.criarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, vendaId: dados.vendaId, tipo: dados.tipo });
+    let documento = await service.criarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, vendaId: dados.vendaId, tipo: dados.tipo, motivoContingencia: dados.motivoContingencia });
     if (dados.processarAgora) documento = await service.processarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: documento.id });
     return res.status(201).json({ success: true, documento });
   } catch (error) { mapError(error, res, next); }

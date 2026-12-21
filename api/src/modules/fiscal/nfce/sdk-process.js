@@ -7,6 +7,8 @@ import { request } from "node:https";
 import { createHash } from "node:crypto";
 import { parseStringPromise, processors, Builder } from "xml2js";
 import { NFCEWizard, NFCEAutorizacaoService } from "@nfewizard/nfce";
+import { SignedXml } from "xml-crypto";
+import { renderContingencyDanfe } from "./contingency-danfe.js";
 import { NFCE_GerarDanfe } from "@nfewizard/danfe";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const fail=code=>{throw new Error(code)};
@@ -50,7 +52,20 @@ async function signedInfo(xml,ctx){
   if(!validKey(key,ctx.cnpj))fail("NFCE_XML_INVALIDO");
   const digest=node(nfe.Signature,"DigestValue");
   if(!digest)fail("NFCE_XML_INVALIDO");
-  return {key,digest};
+  if(String(nfe.infNFe.ide.tpEmis)==="9"){
+    if(key[34]!=="9"||!nfe.infNFe.ide.dhCont||String(nfe.infNFe.ide.xJust||"").length<15)fail("NFCE_XML_INVALIDO");
+    const qr=nfe.infNFeSupl.qrCode, params=new URL(qr).searchParams.get("p")?.split("|");
+    if(!params||params.length!==8||params[0]!==key||params[1]!=="2"||params[2]!=="2"||params[3]!==nfe.infNFe.ide.dhEmi.slice(8,10)||params[4]!==nfe.infNFe.total.ICMSTot.vNF||params[5].toLowerCase()!==Buffer.from(digest).toString("hex")||!/^\d{1,6}$/.test(params[6])||! /^[0-9A-F]{40}$/.test(params[7]))fail("NFCE_XML_INVALIDO");
+    // The SDK rewrites the supplemental QR after signing. Verify that the
+    // signed infNFe still passes XMLDSig verification after that rewrite.
+    const signature=xml.match(/<Signature(?:\s[^>]*)?>[\s\S]*?<\/Signature>/)?.[0];
+    const cert=node(nfe.Signature,"X509Certificate");
+    if(!signature||!cert)fail("NFCE_XML_INVALIDO");
+    const sig=new SignedXml({publicCert:"-----BEGIN CERTIFICATE-----\n"+cert+"\n-----END CERTIFICATE-----"});
+    sig.loadSignature(signature);
+    if(!sig.checkSignature(xml))fail("NFCE_XML_INVALIDO");
+  }
+  return {key,digest,nfe};
 }
 async function resultFromSoap(raw,root,key){
   const parsed=await parse(raw), result=first(node(parsed,root));
@@ -65,6 +80,12 @@ async function resultFromSoap(raw,root,key){
 }
 async function execute(input,dir){
   const {ctx,operation,params}=input;
+  if(operation==="danfe-contingencia"){
+    if(ctx.ambiente!=="HOMOLOGACAO"||ctx.uf!=="BA")fail("NFCE_DESABILITADA");
+    const {key,nfe}=await signedInfo(params.xml,ctx);
+    if(key!==params.key||nfe.infNFe.ide.tpEmis!=="9")fail("NFCE_XML_INVALIDO");
+    return {pdf:(await renderContingencyDanfe(nfe,key)).toString("base64")};
+  }
   if(operation==="danfe"){
     const xml=safeXml(params.xml);const doc=(await parse(xml)).nfeProc;
     if(!doc||String(doc.protNFe?.infProt?.cStat)!=="100"||String(doc.protNFe?.infProt?.tpAmb)!=="2"||!validKey(doc.protNFe.infProt.chNFe,ctx.cnpj))fail("NFCE_XML_INVALIDO");
@@ -81,10 +102,14 @@ async function execute(input,dir){
   if(operation==="prepare"){
     const service=new NFCEAutorizacaoService(sdk.environment,sdk.utility,sdk.xmlBuilder,sdk.axios,sdk.saveFiles,sdk.gerarConsulta);
     const xml=service.gerarXml(params.payload);
-    const info=await signedInfo(xml,ctx);
+    const {key,digest,nfe}=await signedInfo(xml,ctx);
+    if(nfe.infNFe.ide.tpEmis==="9"){
+      const params=new URL(nfe.infNFeSupl.qrCode).searchParams.get("p").split("|");
+      if(params[6]!==String(Number(input.credential.idCsc))||createHash("sha1").update(params.slice(0,-1).join("|")+input.credential.token).digest("hex").toUpperCase()!==params[7])fail("NFCE_XML_INVALIDO");
+    }
     // Validate against XSD before reserving a transmission attempt. No POST here.
     await sdk.gerarConsulta.gerarConsulta(xml,"NFEAutorizacao",false,"4.00","NFCe");
-    return {...info,xml,sha256:createHash("sha256").update(xml).digest("hex")};
+    return {key,digest,xml,sha256:createHash("sha256").update(xml).digest("hex")};
   }
   if(operation==="authorize"){
     const info=await signedInfo(params.xml,ctx);

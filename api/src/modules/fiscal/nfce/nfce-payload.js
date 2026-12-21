@@ -118,9 +118,10 @@ export function assertRtcPayloadTransport(payload,date,uf,env=process.env){
     if(env.POINTVET_NFCE_RTC_HOMOLOGACAO_ENABLED!=="1")fail("NFCE_RTC_HOMOLOGACAO_BLOQUEADA");
   }else if(n.total?.IBSCBSTot||n.det?.some(l=>l.imposto?.IBSCBS)||n.emit.tpRegimeIBSCBS!==undefined)fail("NFCE_RTC_COMPETENCIA_INVALIDA");
 }
-export function makeNfcePayload(s,serie,numero,date=new Date(),cnf=String(randomInt(10000000,100000000))){
+export function makeNfcePayload(s,serie,numero,date=new Date(),cnf=String(randomInt(10000000,100000000)),motivoContingencia=null){
   if(!Number.isInteger(numero)||numero<1||numero>999999999||!Number.isInteger(serie)||serie<0||serie>889)fail("NFCE_NUMERACAO_INVALIDA");
   const e=s.emit;
+  if(motivoContingencia!==null&&(typeof motivoContingencia!=="string"||motivoContingencia.trim().length<15||motivoContingencia.trim().length>255))fail("NFCE_CONTINGENCIA_MOTIVO_INVALIDO");
   const gross=s.items.reduce((sum,x)=>sum+x.gross,0),discount=s.items.reduce((sum,x)=>sum+x.discount,0);
   if(gross-discount!==s.total)fail("NFCE_VALORES_INVALIDOS");
   assertTaxProfileDate(s.crt,date,e.uf,s.rtc);
@@ -139,7 +140,7 @@ export function makeNfcePayload(s,serie,numero,date=new Date(),cnf=String(random
   };
   const zeros=keys=>Object.fromEntries(keys.map(k=>[k,"0.00"]));
   return {idLote:String(numero),indSinc:1,NFe:[{infNFe:{
-    ide:{cUF:UF_CODES[e.uf],cNF:cnf,natOp:"VENDA DE MERCADORIA",mod:65,serie,nNF:numero,dhEmi:localIso(date,e.uf),tpNF:1,idDest:1,cMunFG:e.ibge,tpImp:4,tpEmis:1,tpAmb:2,finNFe:1,indFinal:1,indPres:1,procEmi:0,verProc:"PointVet-1"},
+    ide:{cUF:UF_CODES[e.uf],cNF:cnf,natOp:"VENDA DE MERCADORIA",mod:65,serie,nNF:numero,dhEmi:localIso(date,e.uf),tpNF:1,idDest:1,cMunFG:e.ibge,tpImp:4,tpEmis:motivoContingencia?9:1,tpAmb:2,finNFe:1,indFinal:1,indPres:1,procEmi:0,verProc:"PointVet-1",...(motivoContingencia?{dhCont:localIso(date,e.uf),xJust:motivoContingencia.trim()}: {})},
     emit:{CNPJCPF:e.cnpj,xNome:e.nome,xFant:e.fantasia||e.nome,enderEmit:{xLgr:e.rua,nro:e.numero,...(e.complemento?{xCpl:e.complemento}:{}),xBairro:e.bairro,cMun:e.ibge,xMun:e.cidade,UF:e.uf,CEP:e.cep,cPais:1058,xPais:"BRASIL"},IE:e.ie,CRT:s.crt},
     ...(s.recipient?{dest:{CNPJCPF:s.recipient,indIEDest:9}}:{}),
     det:s.items.map((l,i)=>({prod:{cProd:l.code,cEAN:l.gtin,xProd:i===0?"NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL":l.name,NCM:l.ncm,...(l.cest?{CEST:l.cest}:{}),CFOP:l.cfop,uCom:l.u,qCom:l.q.toFixed(4),vUnCom:money(l.unit),vProd:money(l.gross),cEANTrib:l.gtin,uTrib:l.u,qTrib:l.q.toFixed(4),vUnTrib:money(l.unit),...(l.discount?{vDesc:money(l.discount)}:{}),indTot:1,...(l.rtc?{cAtivSN:l.rtc.cAtivSN}:{})},
