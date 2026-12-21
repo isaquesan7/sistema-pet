@@ -3111,6 +3111,7 @@ model ConfiguracaoFiscalItem {
 
   aliquotaIcms Decimal? @db.Decimal(7, 4)
   aliquotaIss  Decimal? @db.Decimal(7, 4)
+  nfceIcmsSt Json? // Explicit supplied ICMS-ST data per catalogue unit; native NFC-e only.
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

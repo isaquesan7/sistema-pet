@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { parseStringPromise } from "xml2js";
 import prisma from "../../../config/prisma.js";
 import { presignObject, storageConfigured } from "../../../config/storage.js";
-import { buildSnapshot, makeNfcePayload, localIso } from "./nfce-payload.js";
+import { buildSnapshot, makeNfcePayload, localIso, assertTaxProfileDate } from "./nfce-payload.js";
 import { createFiscalClient, runSdk, pilotEnabled, assertPilot, NATIVE_PROVIDER } from "./fiscal-client.js";
 import { mapSefaz, friendlyLocal } from "./sefaz-error-mapper.js";
 const now=()=>new Date();
@@ -28,6 +28,7 @@ export async function validateNative({empresaId,vendaId},db=prisma){
     const ctx=scope(sale.empresa,cfg.ambiente); assertPilot(ctx);
     if(!storageConfigured())fail("NFCE_STORAGE_INDISPONIVEL");
     snapshot=buildSnapshot(sale,cfg);
+    assertTaxProfileDate(snapshot.crt,now(),snapshot.emit.uf);
     const [series,credential]=await Promise.all([
       db.serieNfceCaixa.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,caixaId:snapshot.caixaId,ativo:true,caixa:{ativo:true}}}),
       db.credencialNfce.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,certificadoValidoAte:{gt:now()}},select:{id:true}})
@@ -101,6 +102,8 @@ async function claim(db){
         const sale=await tx.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},include:saleInclude});
         if(!sale)fail("VENDA_NAO_ENCONTRADA");
         const snapshot=buildSnapshot(sale,doc.empresa.configuracaoFiscal);
+        const fiscalDate=now();
+        assertTaxProfileDate(snapshot.crt,fiscalDate,snapshot.emit.uf);
         const series=await tx.serieNfceCaixa.findFirst({where:{organizacaoId:ctx.organizacaoId,empresaId:ctx.empresaId,caixaId:snapshot.caixaId,ambiente:ctx.ambiente,ativo:true,caixa:{ativo:true}}});
         if(!series)fail("NFCE_SERIE_NAO_CONFIGURADA");
         const rowsSerie=await tx.$queryRaw`SELECT "ultimoNumeroNfce","ativo" FROM "series_nfce_caixas" WHERE "id"=${series.id} FOR UPDATE`;
@@ -112,7 +115,7 @@ async function claim(db){
         if(!cred)fail("NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA");
         // Reserve while status is PENDENTE, exactly once, and freeze payload in the same transaction.
         const rows=await tx.$queryRaw`SELECT pointvet_nfce_reservar_numero(${ctx.organizacaoId},${ctx.empresaId},${snapshot.caixaId},${doc.id}) AS numero`;
-        const payload=makeNfcePayload(snapshot,series.serieNfce,rows[0].numero);
+        const payload=makeNfcePayload(snapshot,series.serieNfce,rows[0].numero,fiscalDate);
         await tx.documentoFiscal.update({where:{id:doc.id},data:{payloadEnvio:payload,itensSnapshot:snapshot.items,pagamentosSnapshot:snapshot.payments,valorTotal:snapshot.total/100}});
       }
     }catch(e){
@@ -160,6 +163,7 @@ export async function processOne({db=prisma,clientFactory=createFiscalClient,rea
     }else{
       const sale=await db.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},select:{status:true}});
       if(sale?.status!=="FINALIZADA")fail("VENDA_NAO_FINALIZADA");
+      assertTaxProfileDate(doc.payloadEnvio?.NFe?.[0]?.infNFe?.emit?.CRT,now(),ctx.uf);
       const prepared=await client.prepare(doc.payloadEnvio);
       envelope=prepared.xml;
       if(sha(envelope)!==prepared.sha256)fail("NFCE_XML_INVALIDO");
@@ -170,6 +174,7 @@ export async function processOne({db=prisma,clientFactory=createFiscalClient,rea
       // If the commercial sale was reversed during preparation, do not send.
       const current=await db.venda.findFirst({where:{id:doc.vendaId,empresaId:doc.empresaId},select:{status:true}});
       if(current?.status!=="FINALIZADA")fail("NFCE_CONSULTA_NECESSARIA");
+      assertTaxProfileDate(doc.payloadEnvio?.NFe?.[0]?.infNFe?.emit?.CRT,now(),ctx.uf);
       result=await client.authorize(envelope);
     }
     if(result.key!==doc.chave)fail("NFCE_CONSULTA_NECESSARIA");
@@ -234,8 +239,30 @@ export async function downloadNative(ctx,id,format,db=prisma){
   const pdf=await runSdk({operation:"danfe",ctx:fiscalCtx,params:{xml}});
   return Buffer.from(pdf.pdf,"base64");
 }
+// Local retirement is not a SEFAZ cancellation. Only a document provably never
+// transmitted may be retired; signed/uncertain/authorized records remain protected.
+export function canAbandonNative(d){
+  return isNative(d)&&Boolean(d.vendaId)&&["PENDENTE","ERRO"].includes(d.status)
+    && !d.nfceXmlAssinadoRef&&!d.chave&&!d.protocolo&&!d.xmlUrl&&!d.nfceXmlSha256
+    && d.nfceCStat==null&&!d.respostaProvedor&&!d.emitidoEm&&!d.cancelamentoProtocolo&&!d.motivoCancelamento;
+}
+async function abandonNative(ctx,id,motivo,db){
+  return db.$transaction(async tx=>{
+    const d=await getDoc(tx,ctx,id);
+    await lockSale(tx,ctx.empresaId,d.vendaId);
+    const current=await getDoc(tx,ctx,id);
+    if(!canAbandonNative(current))fail("DOCUMENTO_NAO_CANCELAVEL");
+    const meta={encerramento:"NAO_TRANSMITIDA",numeroReservado:current.nfceNumero??null};
+    const changed=await tx.documentoFiscal.updateMany({where:{id,empresaId:ctx.empresaId,status:current.status,nfceXmlAssinadoRef:null,chave:null,protocolo:null,xmlUrl:null,nfceXmlSha256:null,nfceCStat:null,emitidoEm:null,cancelamentoProtocolo:null,motivoCancelamento:null},data:{status:"CANCELADO",canceladoEm:now(),motivoCancelamento:motivo.trim(),nfceProximaTentativaEm:null,mensagemErro:null,respostaProvedor:meta}});
+    if(changed.count!==1)fail("DOCUMENTO_NAO_CANCELAVEL");
+    await tx.auditoria.create({data:{empresaId:ctx.empresaId,organizacaoId:ctx.organizacaoId,usuarioId:ctx.usuarioId,acao:"CANCELAR",entidade:"NFC_E_NATIVA",entidadeId:id,dadosNovos:{...meta,motivo:motivo.trim(),serie:current.serie}}});
+    return tx.documentoFiscal.findUnique({where:{id}});
+  });
+}
 export async function cancelNative(ctx,id,motivo,db=prisma){
   const d=await getDoc(db,ctx,id);
+  if(motivo.trim().length<15||motivo.trim().length>255)fail("DOCUMENTO_NAO_CANCELAVEL");
+  if(canAbandonNative(d))return abandonNative(ctx,id,motivo,db);
   if(d.status!=="AUTORIZADO"||!d.chave||!d.protocolo||motivo.trim().length<15||motivo.trim().length>255)fail("DOCUMENTO_NAO_CANCELAVEL");
   // Permanent uncertainty lock on ambiguous outcome; no repeated cancellation or local false success.
   if(d.nfceProximaTentativaEm||d.motivoCancelamento)fail("DOCUMENTO_NAO_CANCELAVEL");

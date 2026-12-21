@@ -20,6 +20,18 @@ export const configuracaoEmpresaSchema = z.object({
   certificadoValidoAte: z.string().optional().nullable().or(z.literal("")),
 });
 
+// Explicit retention amounts per catalogue unit, supplied by the fiscal accountant.
+const stValue = z.string().trim().regex(/^\d{1,9}(?:\.\d{1,4})?$/, "Informe um valor decimal com até 4 casas.");
+const stRate = stValue.refine(v => Number(v) <= 100, "Alíquota inválida.");
+export const nfceStSchema = z.object({
+  referencia: z.string().trim().min(3).max(180),
+  baseUnit: stValue,
+  aliquota: stRate,
+  substitutoUnit: stValue,
+  retidoUnit: stValue,
+  fcp: z.object({ baseUnit: stValue, aliquota: stRate, retidoUnit: stValue }).strict().nullable(),
+}).strict();
+
 export const configuracaoItemSchema = z.object({
   ncm: z.string().trim().regex(/^\d{8}$/, "NCM deve possuir 8 dígitos.").optional().nullable().or(z.literal("")),
   cest: z.string().trim().regex(/^\d{7}$/, "CEST deve possuir 7 dígitos.").optional().nullable().or(z.literal("")),
@@ -29,6 +41,7 @@ export const configuracaoItemSchema = z.object({
   codigoServicoMunicipal: optionalCode(40),
   aliquotaIcms: optionalPercent,
   aliquotaIss: optionalPercent,
+  nfceIcmsSt: nfceStSchema.optional().nullable(),
 });
 
 export const criarDocumentoSchema = z.object({
@@ -40,3 +53,4 @@ export const criarDocumentoSchema = z.object({
 export const cancelarDocumentoSchema = z.object({
   motivo: z.string().trim().min(5).max(500),
 });
+

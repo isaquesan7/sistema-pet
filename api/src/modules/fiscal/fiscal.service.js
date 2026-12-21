@@ -1,6 +1,8 @@
+import { Prisma } from "../../generated/prisma/client.ts";
 import prisma from "../../config/prisma.js";
 import { enqueueNative, requeueNative, cancelNative, isNative, lockSale, validateNative } from "./nfce/fiscal.service.js";
 import { pilotEnabled } from "./nfce/fiscal-client.js";
+import { nfceStSchema } from "./fiscal.schema.js";
 
 function n(value) {
   const parsed = Number(value ?? 0);
@@ -311,13 +313,17 @@ export async function salvarConfiguracaoItem({ empresaId, organizacaoId, usuario
     aliquotaIcms: dados.aliquotaIcms === undefined || dados.aliquotaIcms === null ? null : n(dados.aliquotaIcms),
     aliquotaIss: dados.aliquotaIss === undefined || dados.aliquotaIss === null ? null : n(dados.aliquotaIss),
   };
+  if (dados.nfceIcmsSt !== undefined) {
+    if (dados.nfceIcmsSt && (!nfceStSchema.safeParse(dados.nfceIcmsSt).success || item.tipo !== "PRODUTO" || payload.cfop !== "5405" || payload.cstCsosn !== "500" || !/^\d{7}$/.test(payload.cest || ""))) throw new Error("NFCE_ST_CONFIG_INVALIDA");
+    payload.nfceIcmsSt = dados.nfceIcmsSt === null ? Prisma.DbNull : dados.nfceIcmsSt;
+  }
   return prisma.$transaction(async (tx) => {
     await tx.configuracaoFiscalItem.upsert({
       where: { itemCatalogoId: itemId },
       update: payload,
       create: { itemCatalogoId: itemId, ...payload },
     });
-    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL_ITEM", entidadeId: itemId, dadosNovos: payload });
+    await auditar(tx, { organizacaoId, empresaId, usuarioId, acao: "CONFIGURAR", entidade: "CONFIGURACAO_FISCAL_ITEM", entidadeId: itemId, dadosNovos: { ...payload, ...(dados.nfceIcmsSt === null ? { nfceIcmsSt: null } : {}) } });
     return tx.itemCatalogo.findUnique({ where: { id: itemId }, include: { fiscalConfig: true, produto: true, servico: true, categoria: true } });
   });
 }

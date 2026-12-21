@@ -67,6 +67,7 @@ export default function NfceSettings({companyId,onGeneralSettings}){
   <section className="panel nfce-intro">
    <div className="nfce-section-title"><span className="settings-section__icon"><ReceiptText size={22}/></span><div><h2>NFC-e nativa</h2><p>Modelo 65 · SEFAZ-BA · Configuração exclusiva do CNPJ selecionado</p></div><span className={"admin-status "+(data.habilitada?"success":"warning")}>{data.habilitada?"Piloto habilitado":"Desativada"}</span></div>
    <div className="nfce-pilot-notice"><ShieldCheck size={19}/><div><strong>Ambiente de homologação</strong><p>Documentos sem valor fiscal. A emissão oficial em produção permanece bloqueada.</p></div></div>
+   {data.crt===1&&<InlineNotice tone="warning">A versão fiscal de 2027 do Simples Nacional requer validação de IBS/CBS antes de novas emissões a partir de 01/01/2027. Consultas e cancelamentos anteriores permanecem disponíveis.</InlineNotice>}
    {!data.disponivel&&<InlineNotice tone="warning">O piloto ainda não foi autorizado para este CNPJ no servidor. Você pode consultar a configuração, mas cadastrar credenciais e habilitar a emissão está bloqueado.</InlineNotice>}
    {notice&&<InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
    <div className="nfce-readiness">

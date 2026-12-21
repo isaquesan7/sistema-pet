@@ -19,7 +19,7 @@ FULL="$GITHUB_WORKSPACE/api/prisma/migrations"
 [[ "$(pwd)" == "$GITHUB_WORKSPACE/api" ]] || die "run only from CI api checkout"
 count_dirs(){ find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 [[ "$(count_dirs "$BASE")" == "22" ]] || die "main baseline is not 22 migrations"
-[[ "$(count_dirs "$FULL")" == "62" ]] || die "candidate is not 62 migrations"
+[[ "$(count_dirs "$FULL")" == "63" ]] || die "candidate is not 63 migrations"
 SCRATCH="$(mktemp -d "$RUNNER_TEMP/m573-upgrade.XXXXXXXX")"
 [[ -d "$SCRATCH" ]] || die "scratch unavailable"
 cp -a "$FULL" "$SCRATCH/full"
@@ -95,7 +95,8 @@ SUPPLY_MIGRATION=20261220120000_internal_supply_cost_only
 SUPPORT_MIGRATION=20261220160000_platform_support_attachments
 NFCE_MIGRATION=20261220193000_nfce_native_foundation
 NFCE_INTENT_MIGRATION=20261220223000_nfce_durable_intent
-mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$FULL/$NFCE_INTENT_MIGRATION" "$SCRATCH/"
+NFCE_ST_MIGRATION=20261220234500_nfce_icms_st
+mv "$FULL/$SUPPLY_MIGRATION" "$FULL/$SUPPORT_MIGRATION" "$FULL/$NFCE_MIGRATION" "$FULL/$NFCE_INTENT_MIGRATION" "$FULL/$NFCE_ST_MIGRATION" "$SCRATCH/"
 npm run db:deploy
 [[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "58" ]] || die "pre-supply correction migration count mismatch"
 psql_ci <<'SQL'
@@ -175,8 +176,16 @@ SELECT CASE WHEN
  AND (SELECT count(*) FROM public.configuracoes_fiscais_empresas WHERE \"nfceAutoAtivacao\" IS NOT NULL)=0
  AND (SELECT count(*) FROM public.documentos_fiscais WHERE id='m573-doc' AND simulado AND status='AUTORIZADO')=1
  THEN 'CONSISTENT' ELSE 'BLOCKED' END;")" == "CONSISTENT" ]] || die "durable intent changed legacy fiscal behavior"
+[[ "$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")" == "62" ]] || die "pre-ST migration count mismatch"
+psql_ci <<'SQL'
+INSERT INTO public.configuracoes_fiscais_itens(id,"itemCatalogoId",ncm,cfop,"origemMercadoria","cstCsosn","updatedAt")
+ VALUES ('m573-st-legacy','m573-cat2','23091000','5405','0','500',now());
+SQL
+mv "$SCRATCH/$NFCE_ST_MIGRATION" "$FULL/"
+npm run db:deploy
+[[ "$(psql_ci -c "SELECT count(*) FROM public.configuracoes_fiscais_itens WHERE id='m573-st-legacy' AND cfop='5405' AND \"cstCsosn\"='500' AND \"nfceIcmsSt\" IS NULL;")" == "1" ]] || die "ST migration changed legacy tax classification"
 after="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;")"
-[[ "$after" == "62" ]] || die "40 candidate migrations did not complete"
+[[ "$after" == "63" ]] || die "41 candidate migrations did not complete"
 failures="$(psql_ci -c "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;")"
 [[ "$failures" == "0" ]] || die "unfinished migrations"
 read -r fingerprint_after < <(psql_ci -c "

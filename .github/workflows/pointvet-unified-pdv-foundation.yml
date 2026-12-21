@@ -28,6 +28,8 @@ on:
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
       - "api/prisma/migrations/20261220223000_nfce_durable_intent/**"
+      - "api/prisma/migrations/20261220234500_nfce_icms_st/**"
+      - "POINTVET_NFCE_ETAPA2C.md"
       - "admin-web/src/pages/NfceSettings.jsx"
       - "api/tests/nfce-foundation.integration.test.mjs"
       - "api/tests/nfce-engine.*.test.mjs"

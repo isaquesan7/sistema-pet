@@ -23,7 +23,7 @@ export function friendlyLocal(code){
     NFCE_DESABILITADA:"Integração NFC-e não habilitada em homologação.",
     NFCE_EMITENTE_INCOMPLETO:"Complete o CNPJ, inscrição estadual, endereço e código IBGE do emitente.",
     NFCE_VENDA_MISTA_OU_INSUMO:"Esta versão só emite vendas de mercadorias de revenda; separe os serviços e insumos.",
-    NFCE_TRIBUTACAO_NAO_SUPORTADA:"Revise NCM, origem, CFOP 5102 e CSOSN 102. Outros enquadramentos precisam de validação.",
+    NFCE_TRIBUTACAO_NAO_SUPORTADA:"Revise NCM e origem. Piloto: 102/5102 para MEI e Simples; 500/5405 apenas para Simples.",
     NFCE_PAGAMENTO_NAO_SUPORTADO:"Confira os pagamentos aprovados e o caixa desta venda.",
     NFCE_CAIXA_INDEFINIDO:"Não foi possível identificar um único caixa para a venda.",
     NFCE_ACRESCIMO_NAO_SUPORTADO:"Acréscimos ainda requerem um fluxo fiscal validado.",
@@ -37,6 +37,8 @@ export function friendlyLocal(code){
     NFCE_CHAVE_INDISPONIVEL:"A chave de proteção fiscal não está disponível.",
     NFCE_CSC_INVALIDO:"Identificador ou token CSC inválido.",
     NFCE_XML_INVALIDO:"O XML fiscal não passou nas verificações locais.",
+    NFCE_ST_CONFIG_INVALIDA:"Para 500/5405, informe CEST e os valores de ICMS-ST/FCP por unidade, conferidos com a contabilidade.",
+    NFCE_RTC_PENDENTE:"A versão fiscal de 2027 para o Simples ainda precisa da configuração e validação de IBS/CBS. Nenhuma nota nova foi enviada.",
     NFCE_GTIN_INVALIDO:"Código de barras incompatível com GTIN.",
     NFCE_CONSULTA_NECESSARIA:"Resultado da transmissão ainda incerto. Consulte a SEFAZ antes de qualquer reenvio."
   };

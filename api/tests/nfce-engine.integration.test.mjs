@@ -3,9 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
 import prisma from "../src/config/prisma.js";
-import {enqueueNative,processOne,requeueNative,reconcileNativeIntent} from "../src/modules/fiscal/nfce/fiscal.service.js";
+import {enqueueNative,processOne,requeueNative,reconcileNativeIntent,cancelNative} from "../src/modules/fiscal/nfce/fiscal.service.js";
 import {cancelarVenda} from "../src/modules/pdv/pdv.service.js";
-import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento} from "../src/modules/fiscal/fiscal.service.js";
+import {criarDocumentoAutomaticoVenda,criarDocumento,validarVendaParaDocumento,salvarConfiguracaoItem} from "../src/modules/fiscal/fiscal.service.js";
 test("NFC-e native queue: durable claim, one number, commercial sale unaffected, uncertain response queries only",async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,"true");assert.equal(process.env.NODE_ENV,"test");
  assert.equal(process.env.DATABASE_URL,"postgresql://pointvet_ci:pointvet_ci_only@localhost:5432/pointvet_unified_ci");
@@ -28,6 +28,15 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
  process.env.POINTVET_NFCE_HOMOLOGACAO_ENABLED="1";process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS=empresaId;
  for(const k of ["STORAGE_ENDPOINT","STORAGE_BUCKET","STORAGE_ACCESS_KEY_ID","STORAGE_SECRET_ACCESS_KEY"])process.env[k]="synthetic-injected-only";
  try{
+  const itemArgs={empresaId,organizacaoId:org,usuarioId:actor,itemId:item.id};
+  const ordinary={ncm:"23091000",cfop:"5102",cstCsosn:"102",origemMercadoria:"0"};
+  const st={...ordinary,cfop:"5405",cstCsosn:"500",cest:"2200100",nfceIcmsSt:{referencia:"CI entrada",baseUnit:"10.1250",aliquota:"18",substitutoUnit:"0.7",retidoUnit:"1.25",fcp:null}};
+  await assert.rejects(()=>salvarConfiguracaoItem({...itemArgs,organizacaoId:otherOrg,empresaId:"other",dados:st}),/ITEM_NAO_ENCONTRADO/);
+  await assert.rejects(()=>salvarConfiguracaoItem({...itemArgs,dados:{...st,cfop:"5102"}}),/NFCE_ST_CONFIG_INVALIDA/);
+  const stored=await salvarConfiguracaoItem({...itemArgs,dados:st});
+  assert.deepEqual(stored.fiscalConfig.nfceIcmsSt,st.nfceIcmsSt);
+  const reset=await salvarConfiguracaoItem({...itemArgs,dados:{...ordinary,cest:null,nfceIcmsSt:null}});
+  assert.equal(reset.fiscalConfig.nfceIcmsSt,null);
   assert.equal(venda.nfceAutoPendente,false,"MEI sob demanda does not create automatic intent");
   assert.equal(await criarDocumentoAutomaticoVenda(args),null,"MEI sob demanda");
   const validation=await validarVendaParaDocumento({empresaId,vendaId:venda.id,tipo:"NFCE"});
@@ -51,6 +60,7 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   let doc=await prisma.documentoFiscal.findUnique({where:{id:a.id}});
   assert.equal(prepared,1);assert.equal(sent,1);assert.equal(doc.nfceNumero,1);assert.equal(doc.status,"PENDENTE");
   assert.equal(doc.chave,key);assert.equal(consulted,0);
+  await assert.rejects(()=>cancelNative(args,a.id,"CI: retorno indefinido da autorização"),/DOCUMENTO_NAO_CANCELAVEL/);
   await assert.rejects(()=>cancelarVenda({empresaId,usuarioId:actor,id:venda.id,motivo:"CI fiscal"}),/VENDA_POSSUI_DOCUMENTO_FISCAL/);
   assert.equal((await prisma.venda.findUnique({where:{id:venda.id}})).status,"FINALIZADA");
   await prisma.documentoFiscal.update({where:{id:a.id},data:{nfceProximaTentativaEm:new Date(0)}});
@@ -62,6 +72,25 @@ test("NFC-e native queue: durable claim, one number, commercial sale unaffected,
   await assert.rejects(()=>requeueNative({empresaId,organizacaoId:otherOrg},a.id));
   // Durable automatic intent: no backfill, no dependence on postcommit callback.
   const newSale=()=>prisma.venda.create({data:{empresaId,usuarioId:actor,status:"FINALIZADA",subtotal:10,valorTotal:10,finalizadaEm:new Date(),itens:{create:{itemCatalogoId:item.id,descricao:"Produto CI",quantidade:1,valorUnitario:10,valorTotal:10}},pagamentos:{create:{sessaoCaixaId:sessao.id,forma:"DINHEIRO",status:"APROVADO",valor:10}}}});
+  // Failed before signing: retain the reserved number and cancel locally, never call SEFAZ.
+  const abandonedSale=await newSale();
+  const abandonArgs={...args,vendaId:abandonedSale.id};
+  const abandonedDoc=await enqueueNative(abandonArgs);
+  await processOne({...opts,clientFactory:async()=>({prepare:async()=>{throw Error("NFCE_XML_INVALIDO")}})});
+  let stopped=await prisma.documentoFiscal.findUnique({where:{id:abandonedDoc.id}});
+  assert.equal(stopped.status,"ERRO");assert.equal(stopped.nfceNumero,2);assert.equal(stopped.chave,null);
+  await assert.rejects(()=>cancelNative({...abandonArgs,organizacaoId:otherOrg},stopped.id,"CI: falha antes da assinatura"));
+  stopped=await cancelNative(abandonArgs,stopped.id,"CI: falha antes da assinatura");
+  assert.equal(stopped.status,"CANCELADO");assert.equal(stopped.cancelamentoProtocolo,null);
+  assert.equal(stopped.respostaProvedor.encerramento,"NAO_TRANSMITIDA");assert.equal(stopped.nfceNumero,2);
+  assert.equal((await prisma.venda.findUnique({where:{id:abandonedSale.id}})).status,"FINALIZADA");
+  assert.equal((await prisma.serieNfceCaixa.findUnique({where:{id:serie.id}})).ultimoNumeroNfce,2);
+  await assert.rejects(()=>requeueNative(abandonArgs,stopped.id));
+  await assert.rejects(()=>enqueueNative(abandonArgs),/DOCUMENTO_DUPLICADO/);
+  const nextSale=await newSale();
+  const nextDoc=await enqueueNative({...args,vendaId:nextSale.id});
+  await processOne({...opts,clientFactory:async()=>({prepare:async()=>{throw Error("NFCE_XML_INVALIDO")}})});
+  assert.equal((await prisma.documentoFiscal.findUnique({where:{id:nextDoc.id}})).nfceNumero,3);
   const before=await newSale();
   await prisma.configuracaoFiscalEmpresa.update({where:{empresaId},data:{nfceMeiSobDemanda:false,nfceAutoAtivacao:"ci-activation-one"}});
   const stale=await newSale();
