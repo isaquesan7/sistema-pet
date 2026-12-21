@@ -102,7 +102,7 @@ async function run(){
  await until(()=>field("Referência fiscal / documento de origem"),"ST reference");
  assert(byText("Salvar",modal).disabled,"incomplete ST blocks save");
  for(const [label,value] of [["Referência fiscal / documento de origem","CI origem"],["Base ST por unidade (R$)","9.1250"],["Alíquota ST (%)","18"],["ICMS do substituto por unidade (R$)","0.70"],["ICMS-ST retido por unidade (R$)","0.9225"]])input(field(label),value);
- (await until(()=>modal.querySelector('[role="combobox"][aria-label="FCP-ST retido"]'),"FCP chooser")).click();
+ const fcpTrigger=await until(()=>modal.querySelector('[role="combobox"][aria-label="FCP-ST retido"]'),"FCP chooser");fcpTrigger.scrollIntoView({block:"center"});fcpTrigger.click();
  (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Não se aplica")),"FCP explicit absence")).click();
  await until(()=>!byText("Salvar",modal).disabled,"ST ready");
  await click("Salvar",modal);await until(()=>!document.querySelector('[role="dialog"]'),"ST saved");
