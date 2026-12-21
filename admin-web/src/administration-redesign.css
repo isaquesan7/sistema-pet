@@ -145,3 +145,29 @@
 .pv-administration .admin-settings-brand .form-control[aria-invalid=true]:focus{outline:2px solid #f5b6b6;outline-offset:1px}
 .pv-administration .admin-settings-brand .form-field__error{color:#b42318;font-size:12px}
 .pv-administration .admin-settings-brand .form-field__hint{font-size:12px}
+
+
+/* Native NFC-e configuration — same surfaces, buttons and spacing as the fiscal workspace. */
+.nfce-settings{display:grid;gap:16px}
+.nfce-intro,.nfce-section{padding:22px;display:grid;gap:18px}
+.nfce-section-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.nfce-section-title>div{flex:1;min-width:180px}
+.nfce-section-title h2{font-size:1.03rem;margin:0 0 3px}
+.nfce-section-title p,.nfce-pilot-notice p{color:var(--muted,#64748b);margin:0;font-size:.82rem}
+.nfce-pilot-notice{display:flex;gap:12px;align-items:center;border:1px solid #eadfb8;border-radius:12px;padding:12px 16px;background:#fffbec;color:#855c13}
+.nfce-pilot-notice p{color:inherit;margin-top:4px}
+.nfce-readiness{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.nfce-check,.nfce-cert-meta{display:flex;gap:12px;align-items:center;padding:13px;border:1px solid #e4e7ee;border-radius:12px;background:#f9fafc}
+.nfce-check>span{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:11px}
+.nfce-check .ok{color:#047857;background:#ddf6ea}.nfce-check .pending{color:#a16207;background:#fef3c7}
+.nfce-check strong,.nfce-cert-meta strong{font-size:.85rem;display:block}.nfce-check small,.nfce-cert-meta small,.nfce-mode small{display:block;color:#64748b;font-size:.78rem;margin-top:4px}
+.nfce-cert-meta>div{flex:1;min-width:0}.nfce-cert-meta>svg{color:#5145cd}
+.nfce-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.nfce-form .fiscal-wide{grid-column:1/-1}.nfce-upload{display:flex;align-items:center;gap:12px;position:relative;padding:20px;border:1px dashed #b8b4e4;background:#f9f8ff;border-radius:12px;cursor:pointer;color:#5145cd;overflow:hidden}
+.nfce-upload span{min-width:0;overflow-wrap:anywhere}.nfce-upload small{display:block;font-size:.78rem;color:#64748b;margin-top:4px}.nfce-upload input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}.nfce-upload:focus-within{outline:2px solid #6355dc;outline-offset:2px}
+.nfce-upload:has(input:disabled){opacity:.6;cursor:not-allowed}.nfce-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.nfce-actions small,.nfce-form>small{font-size:.78rem;color:#64748b}.nfce-actions small{display:flex;align-items:center;gap:5px}
+.nfce-series-form{grid-template-columns:minmax(180px,2fr) minmax(100px,1fr) minmax(130px,1fr) auto;align-items:end}
+.nfce-mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.nfce-mode{display:flex;align-items:flex-start;gap:10px;border:1px solid #e4e7ee;border-radius:12px;padding:16px;cursor:pointer}.nfce-mode.selected{border-color:#b6adef;background:#f7f5ff}.nfce-mode input{accent-color:#5f50d0;margin-top:3px}.nfce-mode strong{font-size:.88rem}
+.nfce-doc-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+@media(max-width:850px){.nfce-readiness,.nfce-series-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.nfce-intro,.nfce-section{padding:16px}.nfce-readiness,.nfce-series-form,.nfce-form,.nfce-mode-grid{grid-template-columns:1fr}}

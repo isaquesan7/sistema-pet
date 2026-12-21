@@ -14,6 +14,7 @@ const org={id:"org-a",nome:"Clínica Alfa",configuracao:{nomeExibicao:"Clínica 
 setStoredSession({accessToken:"ci",usuario:{id:"user",empresas:[a,b],organizacoes:[org,{id:"org-b",nome:"Clínica Beta"}]}},false);setSelectedCompanyId(a.id);
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4GQAAAAASUVORK5CYII=";
 const calls=[];let failUpload=true,config={regime:"SIMPLES_NACIONAL",ambiente:"HOMOLOGACAO",empresa:a,provedorFiscal:"development",serieNfe:"1"};
+let nfce={disponivel:true,habilitada:false,crt:4,ambiente:"HOMOLOGACAO",meiSobDemanda:true,emissaoAutomaticaVenda:false,credencial:null,series:[],caixas:[{id:"caixa-a",nome:"Caixa principal"}]};
 let items=[{id:"item-a",nome:"Vacina V10",tipo:"PRODUTO",fiscalPronto:false,fiscalConfig:{ncm:"12345678"}},{id:"item-b",nome:"Consulta",tipo:"SERVICO",fiscalPronto:true,fiscalConfig:{codigoServicoMunicipal:"123",aliquotaIss:3}}];
 let species=[{id:"s1",nome:"Cão"},{id:"s2",nome:"Gato"}],categories=[{id:"c1",nome:"Vacina",tipo:"PRODUTO",_count:{itens:1}},{id:"c2",nome:"Consulta",tipo:"SERVICO"}];
 let mods=[{modulo:"PDV",habilitado:true,contratado:true},{modulo:"FISCAL",habilitado:false,contratado:false}];
@@ -31,6 +32,10 @@ api.defaults.adapter=async c=>{
  if(path==="/organizacao/modulos/PDV"){mods[0].habilitado=body.habilitado;return ok({success:true});}
  if(path==="/fiscal/resumo")return ok({resumo:{configurado:true,provedor:"development",ambiente:"HOMOLOGACAO",documentos:{autorizados:1,pendentes:1,erros:0},itens:{total:2,configurados:1,pendentes:1}}});
  if(path==="/fiscal/configuracao") {if(method==="PUT"){config={...config,...body};return ok({success:true});}return ok({configuracao:config});}
+ if(path.startsWith("/fiscal/nfce/")&&company!==a.id)throw Error("Wrong CNPJ");
+ if(path==="/fiscal/nfce/configuracao"){if(method==="PUT"){nfce={...nfce,...body};config={...config,nfceHabilitada:body.habilitada,emissaoAutomaticaVenda:body.emissaoAutomaticaVenda};}return ok({...nfce});}
+ if(path==="/fiscal/nfce/credencial"){nfce.credencial={idCsc:body.idCsc,certificadoValidoAte:"2035-01-01T00:00:00Z"};return ok({credencial:nfce.credencial});}
+ if(path==="/fiscal/nfce/series"){nfce.series=[{id:"s-a",ativo:true,...body}];return ok({serie:nfce.series[0]});}
  if(path==="/fiscal/itens")return ok({dados:items.filter(i=>(!c.params?.pendente||!i.fiscalPronto)&&(!c.params?.busca||i.nome.toLowerCase().includes(c.params.busca.toLowerCase())))});
  if(path==="/fiscal/itens/item-a"){items[0].fiscalConfig={...body};items[0].fiscalPronto=true;return ok({success:true});}
  if(path==="/fiscal/vendas")return ok({dados:[{id:"sale",numero:17,valorTotal:80,cliente:{nome:"Cliente Teste"},tiposPossiveis:["RECIBO","NFCE"],documentosFiscais:[]}]});
@@ -92,8 +97,30 @@ async function run(){
  await click("Documentos");await until(()=>document.body.textContent.includes("Nenhum documento encontrado"),"documents empty");overflow();
  await click("Configuração");await until(()=>field("Série NF-e")?.value==="1","fiscal config");input(field("Série NF-e"),"9");await click("Salvar configuração");await until(()=>document.body.textContent.includes("Configuração fiscal salva"),"config saved");overflow();
  assert(calls.some(c=>c.method==="PUT"&&c.path==="/fiscal/configuracao"&&c.body.serieNfe==="9"),"config payload");
+ await click("NFC-e nativa");await until(()=>byText("Habilitar homologação"),"native configuration");overflow();
+ assert(byText("Habilitar homologação").disabled,"activation before certificate and series");
+ pick(new File(["bad"],"invalid.txt"));await until(()=>document.body.textContent.includes("Selecione um arquivo .pfx"),"bad pfx");
+ pick(new File(["synthetic test"],"test.pfx"));
+ input(field("Senha do certificado"),"synthetic-password");input(field("Identificador CSC"),"1");input(field("Token CSC de homologação"),"synthetic-token");
+ await click("Salvar credenciais");await until(()=>document.body.textContent.includes("Certificado cadastrado"),"saved certificate");
+ assert(field("Senha do certificado").value===""&&field("Token CSC de homologação").value==="","secret fields must clear");
+ const cscCall=calls.find(c=>c.path==="/fiscal/nfce/credencial");assert(cscCall.company===a.id&&cscCall.body.idCsc==="1"&&cscCall.body.pfxBase64===btoa("synthetic test"),"scoped pfx");
+ const terminal=document.querySelector('[role="combobox"][aria-label="Terminal"]');terminal.scrollIntoView({block:"center"});terminal.click();
+ (await until(()=>[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.includes("Caixa principal")),"cash option")).click();
+ input(field("Série (0–889)"),"3");await click("Cadastrar série");await until(()=>!byText("Habilitar homologação").disabled,"series saved");
+ assert(calls.find(c=>c.path==="/fiscal/nfce/series").body.serieNfce===3,"series payload");
+ await click("Habilitar homologação");await until(()=>byText("Desativar piloto"),"pilot enabled");
+ assert(document.querySelector('.nfce-upload input').disabled,"credentials locked while active");
+ assert(calls.find(c=>c.path==="/fiscal/nfce/configuracao"&&c.method==="PUT").body.meiSobDemanda===true,"MEI manual");
+ await click("Desativar piloto");await until(()=>byText("Habilitar homologação"),"pilot disabled");overflow();
+ // No request may cross the selected CNPJ when a file read or refresh completes late.
+ setSelectedCompanyId(b.id);let rejected=false;
+ try{await api.put("/fiscal/nfce/credencial",{synthetic:true},{expectedCompanyId:a.id});}catch{rejected=true;}
+ assert(rejected&&!calls.some(c=>c.path==="/fiscal/nfce/credencial"&&c.company===b.id),"wrong CNPJ blocked");
+ setSelectedCompanyId(a.id);
  await click("Alternar área CI");await until(()=>field("Nome de exibição"),"settings return");await click("Trocar organização CI");await until(()=>field("Nome de exibição")?.value==="Clínica Beta","organization reset");assert(byText("Salvar identidade").disabled,"permission");overflow();
  document.documentElement.dataset.adminTest="pass";
 }
 run().catch(e=>{document.documentElement.dataset.adminTest="fail";document.documentElement.dataset.adminError=e.stack||e.message;});
+
 

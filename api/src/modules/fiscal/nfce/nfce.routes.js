@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {Router} from "express";
 import {z} from "zod";
 import prisma from "../../../config/prisma.js";
@@ -25,35 +26,48 @@ router.get("/configuracao",exigirPermissao("fiscal.gerenciar"),wrapper(async(req
  res.json({success:true,disponivel:pilotEnabled()&&e.estado==="BA"&&String(process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").includes(c.empresaId),habilitada:cfg?.nfceHabilitada||false,crt:cfg?.crt||null,ambiente:cfg?.ambiente||null,meiSobDemanda:cfg?.nfceMeiSobDemanda??true,emissaoAutomaticaVenda:cfg?.emissaoAutomaticaVenda||false,credencial:credential,series,caixas});
 }));
 router.put("/credencial",exigirPermissao("fiscal.gerenciar"),wrapper(async(req,res)=>{
- const dados=parse(credentialSchema,req,res);if(!dados)return;const c=ctx(req),e=await company(c);assertPilot({...c,uf:e.estado});
- // No changes to active credentials while an integration is in use.
- if(e.configuracaoFiscal?.nfceHabilitada)throw Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
- const credencial=await saveCredential(prisma,c,dados);
- await prisma.auditoria.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,usuarioId:c.usuarioId,acao:"CONFIGURAR",entidade:"CREDENCIAL_NFCE",entidadeId:credencial.id,dadosNovos:{ambiente:c.ambiente,certificadoValidoAte:credencial.certificadoValidoAte.toISOString()}}});
+ const dados=parse(credentialSchema,req,res);if(!dados)return;const c=ctx(req);
+ const credencial=await prisma.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${c.empresaId} AND "organizacaoId"=${c.organizacaoId} FOR UPDATE`;
+  const e=await company(c,tx);assertPilot({...c,uf:e.estado});
+  if(e.configuracaoFiscal?.nfceHabilitada)throw Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
+  const result=await saveCredential(tx,c,dados);
+  await tx.auditoria.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,usuarioId:c.usuarioId,acao:"CONFIGURAR",entidade:"CREDENCIAL_NFCE",entidadeId:result.id,dadosNovos:{ambiente:c.ambiente,certificadoValidoAte:result.certificadoValidoAte.toISOString()}}});
+  return result;
+ },{timeout:60000});
  res.json({success:true,credencial});
 }));
 router.post("/series",exigirPermissao("fiscal.gerenciar"),wrapper(async(req,res)=>{
- const dados=parse(seriesSchema,req,res);if(!dados)return;const c=ctx(req),e=await company(c);assertPilot({...c,uf:e.estado});
- if(e.configuracaoFiscal?.nfceHabilitada)throw Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
- const caixa=await prisma.caixa.findFirst({where:{id:dados.caixaId,empresaId:c.empresaId,ativo:true}});
- if(!caixa)throw Error("NFCE_CAIXA_INDEFINIDO");
- const serie=await prisma.serieNfceCaixa.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,ambiente:c.ambiente,...dados}});
+ const dados=parse(seriesSchema,req,res);if(!dados)return;const c=ctx(req);
+ const serie=await prisma.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${c.empresaId} AND "organizacaoId"=${c.organizacaoId} FOR UPDATE`;
+  const e=await company(c,tx);assertPilot({...c,uf:e.estado});
+  if(e.configuracaoFiscal?.nfceHabilitada)throw Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
+  const caixa=await tx.caixa.findFirst({where:{id:dados.caixaId,empresaId:c.empresaId,ativo:true}});
+  if(!caixa)throw Error("NFCE_CAIXA_INDEFINIDO");
+  const result=await tx.serieNfceCaixa.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,ambiente:c.ambiente,...dados}});
+  await tx.auditoria.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,usuarioId:c.usuarioId,acao:"CONFIGURAR",entidade:"SERIE_NFCE",entidadeId:result.id,dadosNovos:{caixaId:dados.caixaId,serieNfce:dados.serieNfce,ultimoNumeroNfce:dados.ultimoNumeroNfce,ambiente:c.ambiente}}});
+  return result;
+ });
  res.status(201).json({success:true,serie});
 }));
 router.put("/configuracao",exigirPermissao("fiscal.gerenciar"),wrapper(async(req,res)=>{
  const dados=parse(configSchema,req,res);if(!dados)return;const c=ctx(req);
  const updated=await prisma.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${c.empresaId} AND "organizacaoId"=${c.organizacaoId} FOR UPDATE`;
   const e=await company(c,tx),cfg=e.configuracaoFiscal;
   if(!cfg||cfg.ambiente!=="HOMOLOGACAO"||![1,4].includes(cfg.crt))throw Error("NFCE_EMITENTE_INCOMPLETO");
   if(dados.habilitada){
+   if(dados.emissaoAutomaticaVenda&&cfg.crt===4&&dados.meiSobDemanda)throw Error("NFCE_PREF_INVALIDA");
    assertPilot({...c,uf:e.estado});
    if(!storageConfigured())throw Error("NFCE_STORAGE_INDISPONIVEL");
    const cred=await tx.credencialNfce.findFirst({where:{empresaId:c.empresaId,organizacaoId:c.organizacaoId,ambiente:c.ambiente,certificadoValidoAte:{gt:new Date()}},select:{id:true}});
    const series=await tx.serieNfceCaixa.count({where:{empresaId:c.empresaId,organizacaoId:c.organizacaoId,ambiente:c.ambiente,ativo:true,caixa:{ativo:true}}});
    if(!cred||!series)throw Error("NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA");
   }
-  const result=await tx.configuracaoFiscalEmpresa.update({where:{empresaId:c.empresaId},data:{nfceHabilitada:dados.habilitada,nfceMeiSobDemanda:dados.meiSobDemanda,emissaoAutomaticaVenda:dados.emissaoAutomaticaVenda,...(dados.habilitada?{tipoDocumentoPadrao:"NFCE"}:{})}});
-  await tx.auditoria.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,usuarioId:c.usuarioId,acao:"CONFIGURAR",entidade:"CONFIGURACAO_NFCE",entidadeId:result.id,dadosNovos:{habilitada:dados.habilitada,meiSobDemanda:dados.meiSobDemanda,emissaoAutomaticaVenda:dados.emissaoAutomaticaVenda,ambiente:c.ambiente}}});
+  const result=await tx.configuracaoFiscalEmpresa.update({where:{empresaId:c.empresaId},data:{nfceHabilitada:dados.habilitada,nfceAutoAtivacao:dados.habilitada&&dados.emissaoAutomaticaVenda&&!(cfg.crt===4&&dados.meiSobDemanda)?(cfg.nfceHabilitada&&cfg.emissaoAutomaticaVenda&&!(cfg.crt===4&&cfg.nfceMeiSobDemanda)&&cfg.nfceAutoAtivacao||randomUUID()):null,nfceMeiSobDemanda:dados.meiSobDemanda,emissaoAutomaticaVenda:dados.habilitada&&dados.emissaoAutomaticaVenda,...(dados.habilitada?{tipoDocumentoPadrao:"NFCE"}:{tipoDocumentoPadrao:null})}});
+  // Old intents remain auditable; a new activation never replays a previous activation.
+  await tx.auditoria.create({data:{organizacaoId:c.organizacaoId,empresaId:c.empresaId,usuarioId:c.usuarioId,acao:"CONFIGURAR",entidade:"CONFIGURACAO_NFCE",entidadeId:result.id,dadosNovos:{habilitada:result.nfceHabilitada,meiSobDemanda:result.nfceMeiSobDemanda,emissaoAutomaticaVenda:result.emissaoAutomaticaVenda,ambiente:c.ambiente}}});
   return {habilitada:result.nfceHabilitada,meiSobDemanda:result.nfceMeiSobDemanda,emissaoAutomaticaVenda:result.emissaoAutomaticaVenda};
  });
  res.json({success:true,configuracao:updated});

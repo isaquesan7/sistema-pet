@@ -1299,12 +1299,12 @@ export default function PdvPage() {
 
       {(closedUnifiedOrder||saleDetailId&&unifiedOrderForSelectedSale)&&<PdvUnifiedClosedSaleModal
        key={unifiedOrderForSelectedSale.id} order={unifiedOrderForSelectedSale} companyId={selectedCompany?.id} organizationId={selectedOrganization?.id}
-       permissions={unifiedReversalPermissions} reversalEnabled={unifiedStatus.data?.estornoUnificadoDisponivel===true} canCancel={canCancel}
+       canViewFiscal={hasPermission("fiscal.visualizar")} permissions={unifiedReversalPermissions} reversalEnabled={unifiedStatus.data?.estornoUnificadoDisponivel===true} canCancel={canCancel}
        pets={clients.find(c=>c.id===unifiedOrderForSelectedSale.cliente?.id)?.pets||[]} selectedSale={saleDetailQuery.data}
        onClose={()=>{setClosedUnifiedOrder(null);setSaleDetailId(null);invalidatePdv();}}
        onReversed={()=>{queryClient.invalidateQueries({queryKey:["unified-completed"]});queryClient.invalidateQueries({queryKey:["unified-reversals"]});}}/>}
       {(saleDetailId||closedCommandId)&&!unifiedOrderForSelectedSale&&<PdvClosedSaleModal
-       sale={saleDetailQuery.data} order={closedCommandId?ordinaryClosedQuery.data:null} companyId={selectedCompany?.id}
+       canViewFiscal={hasPermission("fiscal.visualizar")} sale={saleDetailQuery.data} order={closedCommandId?ordinaryClosedQuery.data:null} companyId={selectedCompany?.id}
        loading={Boolean(saleDetailId&&(saleDetailQuery.isFetching||unifiedCompletedQuery.isFetching)||closedCommandId&&ordinaryClosedQuery.isFetching)}
        error={saleDetailQuery.isError?getApiErrorMessage(saleDetailQuery.error):closedCommandId&&ordinaryClosedQuery.isError?getApiErrorMessage(ordinaryClosedQuery.error):""}
        canCancel={canCancel&&(closedCommandId?Boolean(ordinaryClosedQuery.data&&!ordinaryClosedQuery.isFetching&&!ordinaryClosedQuery.isError):ordinarySaleConfirmed)}
@@ -1317,5 +1317,6 @@ export default function PdvPage() {
     </div>
   );
 }
+
 
 

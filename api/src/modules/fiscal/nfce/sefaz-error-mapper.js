@@ -15,6 +15,11 @@ export function mapSefaz(code){
 }
 export function friendlyLocal(code){
   const errors={
+    NFCE_PREF_INVALIDA:"Escolha emissão sob demanda ou automática, sem combinar as duas opções.",
+    NFCE_STORAGE_INDISPONIVEL:"O armazenamento fiscal privado ainda não está disponível.",
+    NFCE_SERIE_ESGOTADA:"A numeração desta série está esgotada.",
+    NFCE_DESABILITE_ANTES_DE_CONFIGURAR:"Desative a NFC-e nativa antes de alterar a configuração fiscal.",
+    NFCE_VENDA_INCOMPATIVEL:"A venda ou o regime não é compatível com o piloto fiscal.",
     NFCE_DESABILITADA:"Integração NFC-e não habilitada em homologação.",
     NFCE_EMITENTE_INCOMPLETO:"Complete o CNPJ, inscrição estadual, endereço e código IBGE do emitente.",
     NFCE_VENDA_MISTA_OU_INSUMO:"Esta versão só emite vendas de mercadorias de revenda; separe os serviços e insumos.",

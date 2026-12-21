@@ -1,3 +1,5 @@
+import NfceSettings from "./NfceSettings.jsx";
+import {Download, SearchCheck, Printer} from "lucide-react";
 import StyledSelect from "../components/StyledSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +28,9 @@ import InlineNotice from "../components/InlineNotice.jsx";
 import "../operations-redesign.css";
 import "../administration-redesign.css";
 
+const isNativeDoc=d=>d?.tipo==="NFCE"&&d.provedorReferencia==="POINTVET-NFCE"&&!d.simulado;
+const canRequeue=d=>isNativeDoc(d)?(d.status==="ERRO"&&!d.nfceSerieId||d.status==="PENDENTE"&&!d.nfceProximaTentativaEm):["PENDENTE","ERRO","REJEITADO"].includes(d.status);
+const canCancelDoc=d=>isNativeDoc(d)?d.status==="AUTORIZADO"&&!d.motivoCancelamento:["PENDENTE","ERRO","REJEITADO","AUTORIZADO"].includes(d.status);
 const docLabels = { NFCE: "NFC-e", NFE: "NF-e", NFSE: "NFS-e", RECIBO: "Recibo interno" };
 const statusLabels = { PENDENTE: "Pendente", PROCESSANDO: "Processando", AUTORIZADO: "Autorizado", REJEITADO: "Rejeitado", CANCELADO: "Cancelado", ERRO: "Erro" };
 const statusTones = { PENDENTE: "warning", PROCESSANDO: "info", AUTORIZADO: "success", REJEITADO: "danger", CANCELADO: "muted", ERRO: "danger" };
@@ -35,7 +40,7 @@ function str(value) { return value === null || value === undefined ? "" : String
 function toNumberOrNull(value) { if (value === "" || value === null || value === undefined) return null; const n = Number(value); return Number.isFinite(n) ? n : null; }
 function inputDate(value) { return value ? String(value).slice(0, 10) : ""; }
 function availableTypes(sale) {
-  const active = (sale?.documentosFiscais || []).filter((doc) => doc.status !== "CANCELADO");
+  const active = (sale?.documentosFiscais || []).filter((doc) => doc.status !== "CANCELADO" || isNativeDoc(doc));
   const used = new Set(active.map((doc) => doc.tipo));
   const merchandiseDocumentExists = active.some((doc) => ["NFE", "NFCE"].includes(doc.tipo));
   return (sale?.tiposPossiveis || ["RECIBO"]).filter((type) => {
@@ -87,7 +92,8 @@ function FiscalWorkspace() {
   const canManage = hasPermission("fiscal.gerenciar");
   const canIssue = hasPermission("fiscal.emitir");
   const canCancel = hasPermission("fiscal.cancelar");
-  const [tab, setTab] = useState("RESUMO");
+  const [linkedSaleId,setLinkedSaleId]=useState(()=>new URLSearchParams(window.location.search).get("venda"));
+  const [tab, setTab] = useState(linkedSaleId?"VENDAS":"RESUMO");
   const [search, setSearch] = useState("");
   const [itemPendingOnly, setItemPendingOnly] = useState(false);
   const [itemModal, setItemModal] = useState(null);
@@ -96,19 +102,20 @@ function FiscalWorkspace() {
   const [issueType, setIssueType] = useState("RECIBO");
   const [processNow, setProcessNow] = useState(false);
   const [detailId, setDetailId] = useState(null);
+  const [downloadBusy,setDownloadBusy]=useState(false);
   const [cancelDoc, setCancelDoc] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
   const [configForm, setConfigForm] = useState(blankConfig);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const summaryQuery = useQuery({ queryKey: ["fiscal-summary", selectedCompany?.id], queryFn: async () => (await api.get("/fiscal/resumo")).data.resumo });
-  const configQuery = useQuery({ queryKey: ["fiscal-config", selectedCompany?.id], queryFn: async () => (await api.get("/fiscal/configuracao")).data.configuracao });
-  const itemsQuery = useQuery({ queryKey: ["fiscal-items", selectedCompany?.id, search, itemPendingOnly], enabled: tab === "ITENS", queryFn: async () => (await api.get("/fiscal/itens", { params: { busca: search || undefined, pendente: itemPendingOnly || undefined } })).data.dados || [] });
-  const salesQuery = useQuery({ queryKey: ["fiscal-sales", selectedCompany?.id, search], enabled: tab === "VENDAS", queryFn: async () => (await api.get("/fiscal/vendas", { params: { busca: search || undefined } })).data.dados || [] });
-  const docsQuery = useQuery({ queryKey: ["fiscal-documents", selectedCompany?.id, search], enabled: tab === "DOCUMENTOS", queryFn: async () => (await api.get("/fiscal/documentos", { params: { busca: search || undefined } })).data.dados || [] });
-  const detailQuery = useQuery({ queryKey: ["fiscal-document",selectedCompany?.id, detailId], enabled: Boolean(detailId), queryFn: async () => (await api.get(`/fiscal/documentos/${detailId}`)).data.documento });
-  const validationQuery = useQuery({ queryKey: ["fiscal-validation", selectedCompany?.id,issueSale?.id, issueType], enabled: Boolean(issueSale?.id && issueType), queryFn: async () => (await api.get(`/fiscal/vendas/${issueSale.id}/validacao`, { params: { tipo: issueType } })).data.validacao });
+  const summaryQuery = useQuery({ queryKey: ["fiscal-summary", selectedCompany?.id], queryFn: async () => (await api.get("/fiscal/resumo",{expectedCompanyId:selectedCompany?.id})).data.resumo });
+  const configQuery = useQuery({ queryKey: ["fiscal-config", selectedCompany?.id], queryFn: async () => (await api.get("/fiscal/configuracao",{expectedCompanyId:selectedCompany?.id})).data.configuracao });
+  const itemsQuery = useQuery({ queryKey: ["fiscal-items", selectedCompany?.id, search, itemPendingOnly], enabled: tab === "ITENS", queryFn: async () => (await api.get("/fiscal/itens", { expectedCompanyId:selectedCompany?.id,params: { busca: search || undefined, pendente: itemPendingOnly || undefined } })).data.dados || [] });
+  const salesQuery = useQuery({ queryKey: ["fiscal-sales", selectedCompany?.id, search, linkedSaleId], enabled: tab === "VENDAS", queryFn: async () => (await api.get("/fiscal/vendas", { expectedCompanyId:selectedCompany?.id,params: { busca: search || undefined, vendaId: linkedSaleId || undefined } })).data.dados || [] });
+  const docsQuery = useQuery({ queryKey: ["fiscal-documents", selectedCompany?.id, search], enabled: tab === "DOCUMENTOS", refetchInterval: query=>query.state.data?.some(d=>isNativeDoc(d)&&["PENDENTE","PROCESSANDO"].includes(d.status))?5000:false, queryFn: async () => (await api.get("/fiscal/documentos", { expectedCompanyId:selectedCompany?.id,params: { busca: search || undefined } })).data.dados || [] });
+  const detailQuery = useQuery({ queryKey: ["fiscal-document",selectedCompany?.id, detailId], enabled: Boolean(detailId), refetchInterval: query=>isNativeDoc(query.state.data)&&["PENDENTE","PROCESSANDO"].includes(query.state.data?.status)?5000:false, queryFn: async () => (await api.get(`/fiscal/documentos/${detailId}`,{expectedCompanyId:selectedCompany?.id})).data.documento });
+  const validationQuery = useQuery({ queryKey: ["fiscal-validation", selectedCompany?.id,issueSale?.id, issueType], enabled: Boolean(issueSale?.id && issueType), queryFn: async () => (await api.get(`/fiscal/vendas/${issueSale.id}/validacao`, { expectedCompanyId:selectedCompany?.id,params: { tipo: issueType } })).data.validacao });
 
   useEffect(() => {
     if (configQuery.isSuccess) setConfigForm(configFromApi(configQuery.data));
@@ -119,44 +126,58 @@ function FiscalWorkspace() {
   }
 
   const configMutation = useMutation({
-    mutationFn: async () => (await api.put("/fiscal/configuracao", { ...configForm, tipoDocumentoPadrao: configForm.tipoDocumentoPadrao || null, codigoMunicipioIbge: configForm.codigoMunicipioIbge || null, certificadoValidoAte: configForm.certificadoValidoAte || null })).data,
+    mutationFn: async () => (await api.put("/fiscal/configuracao", { ...configForm, tipoDocumentoPadrao: configForm.tipoDocumentoPadrao || null, codigoMunicipioIbge: configForm.codigoMunicipioIbge || null, certificadoValidoAte: configForm.certificadoValidoAte || null },{expectedCompanyId:selectedCompany?.id})).data,
     onSuccess: () => { setError(""); setSuccess("Configuração fiscal salva."); invalidate(); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
 
   const itemMutation = useMutation({
-    mutationFn: async () => (await api.put(`/fiscal/itens/${itemModal.id}`, { ...itemForm, aliquotaIcms: toNumberOrNull(itemForm.aliquotaIcms), aliquotaIss: toNumberOrNull(itemForm.aliquotaIss) })).data,
+    mutationFn: async () => (await api.put(`/fiscal/itens/${itemModal.id}`, { ...itemForm, aliquotaIcms: toNumberOrNull(itemForm.aliquotaIcms), aliquotaIss: toNumberOrNull(itemForm.aliquotaIss) },{expectedCompanyId:selectedCompany?.id})).data,
     onSuccess: () => { setItemModal(null); setError(""); setSuccess("Tributação do item atualizada."); invalidate(); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
 
   const issueMutation = useMutation({
     mutationFn: async () => {
-      const created = (await api.post("/fiscal/documentos", { vendaId: issueSale.id, tipo: issueType, processarAgora: false })).data;
-      if (!processNow) return created;
+      const created = (await api.post("/fiscal/documentos", { vendaId: issueSale.id, tipo: issueType, processarAgora: false },{expectedCompanyId:selectedCompany?.id})).data;
+      if (!processNow || isNativeDoc(created.documento)) return created;
       try {
-        return (await api.post(`/fiscal/documentos/${created.documento.id}/processar`)).data;
+        return (await api.post(`/fiscal/documentos/${created.documento.id}/processar`,{},{expectedCompanyId:selectedCompany?.id})).data;
       } catch (error) {
         error.petriseDocumentId = created.documento.id;
         throw error;
       }
     },
-    onSuccess: (data) => { setIssueSale(null); setError(""); setSuccess(processNow ? "Documento processado." : "Documento adicionado à fila fiscal."); invalidate(); if (data?.documento?.id) setDetailId(data.documento.id); },
+    onSuccess: (data) => { setIssueSale(null); setError(""); setSuccess(isNativeDoc(data?.documento)?"NFC-e adicionada à fila de homologação. Aguarde o retorno da SEFAZ.":processNow ? "Documento processado." : "Documento adicionado à fila fiscal."); invalidate(); if (data?.documento?.id) setDetailId(data.documento.id); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); invalidate(); if (e.petriseDocumentId) { setIssueSale(null); setDetailId(e.petriseDocumentId); } },
   });
 
   const processMutation = useMutation({
-    mutationFn: async (id) => (await api.post(`/fiscal/documentos/${id}/processar`)).data,
-    onSuccess: () => { setError(""); setSuccess("Processamento concluído."); invalidate(); if (detailId) qc.invalidateQueries({ queryKey: ["fiscal-document",selectedCompany?.id, detailId] }); },
+    mutationFn: async (id) => (await api.post(`/fiscal/documentos/${id}/processar`,{},{expectedCompanyId:selectedCompany?.id})).data,
+    onSuccess: (data) => { setError(""); setSuccess(isNativeDoc(data?.documento)?"NFC-e encaminhada à fila. Aguarde a confirmação.":"Processamento concluído."); invalidate(); if (detailId) qc.invalidateQueries({ queryKey: ["fiscal-document",selectedCompany?.id, detailId] }); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
 
   const cancelMutation = useMutation({
-    mutationFn: async () => (await api.post(`/fiscal/documentos/${cancelDoc.id}/cancelar`, { motivo: cancelReason })).data,
-    onSuccess: () => { setCancelDoc(null); setCancelReason(""); setError(""); setSuccess("Documento cancelado."); invalidate(); if (detailId) qc.invalidateQueries({ queryKey: ["fiscal-document",selectedCompany?.id, detailId] }); },
+    mutationFn: async () => (await api.post(`/fiscal/documentos/${cancelDoc.id}/cancelar`, { motivo: cancelReason },{expectedCompanyId:selectedCompany?.id,timeout:65000})).data,
+    onSuccess: (data) => { setCancelDoc(null); setCancelReason(""); setError(""); setSuccess(data?.documento?.status==="CANCELADO"?"Documento cancelado.":"Cancelamento não confirmado. Consulte o retorno no histórico."); invalidate(); if (detailId) qc.invalidateQueries({ queryKey: ["fiscal-document",selectedCompany?.id, detailId] }); },
     onError: (e) => { setSuccess(""); setError(getApiErrorMessage(e)); },
   });
 
+  const consultMutation=useMutation({
+    mutationFn:async(id)=>(await api.post(`/fiscal/nfce/documentos/${id}/consultar`,{}, {expectedCompanyId:selectedCompany?.id,timeout:65000})).data.consulta,
+    onSuccess:data=>{setError("");setSuccess(data.message||"Consulta concluída.");invalidate();qc.invalidateQueries({queryKey:["fiscal-document",selectedCompany?.id,detailId]});},
+    onError:e=>{setSuccess("");setError(getApiErrorMessage(e));},
+  });
+  async function download(doc,format){
+    setDownloadBusy(true);setError("");
+    try{
+      const response=await api.get(`/fiscal/nfce/documentos/${doc.id}/${format}`,{expectedCompanyId:selectedCompany?.id,responseType:"blob",timeout:65000});
+      const url=URL.createObjectURL(response.data),a=document.createElement("a");
+      a.href=url;a.download="nfce-homologacao-"+(doc.numero||doc.id)+"."+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+    }catch{setError("Não foi possível baixar o documento fiscal. Confira seu status e tente novamente.");}
+    finally{setDownloadBusy(false);}
+  }
   const summary = summaryQuery.data || {};
   const config = configQuery.data || {};
   const docs = docsQuery.data || [];
@@ -169,9 +190,9 @@ function FiscalWorkspace() {
     const points = [];
     if (!summary.configurado) points.push("Configuração fiscal do CNPJ ainda não foi salva.");
     if (summary.itens?.pendentes) points.push(`${summary.itens.pendentes} item(ns) ainda precisam de tributação.`);
-    if (!summary.provedor) points.push("Provedor fiscal não configurado para documentos oficiais.");
+    if (!summary.provedor && !config.nfceHabilitada) points.push("Provedor fiscal não configurado para documentos oficiais.");
     return points;
-  }, [summary]);
+  }, [summary,config.nfceHabilitada]);
 
   function openItem(item) { setItemModal(item); setItemForm(fiscalForm(item)); setError(""); setSuccess(""); }
   function openIssue(sale) { const options = availableTypes(sale); const first = options.find((t) => t !== "RECIBO") || options[0] || "RECIBO"; setIssueSale(sale); setIssueType(first); setProcessNow(false); setError(""); setSuccess(""); }
@@ -183,11 +204,11 @@ function FiscalWorkspace() {
         <div className="admin-context"><Building2 size={21}/><div><strong>{selectedCompany?.nomeFantasia || "CNPJ atual"}</strong><span>{selectedCompany?.cnpj||"CNPJ selecionado"}</span></div><span className={"admin-status "+(summary.ambiente==="PRODUCAO"?"danger":"warning")}>{summaryQuery.isSuccess?(summary.ambiente==="PRODUCAO"?"Produção":"Homologação"):"Ambiente —"}</span></div>
       </section>
 
-      <div className="admin-fiscal-notice"><ShieldCheck size={21}/><div><strong>Emissão fiscal e homologação</strong><p>NF-e, NFC-e e NFS-e só possuem validade quando transmitidas e autorizadas por um provedor fiscal homologado. O provedor <b>development</b> é exclusivamente para simulação.</p></div></div>
+      <div className="admin-fiscal-notice"><ShieldCheck size={21}/><div><strong>Emissão fiscal e homologação</strong><p>Os documentos fiscais dependem de autorização do órgão fiscal competente. NFC-e nativa está restrita à homologação. O provedor <b>development</b> é exclusivamente para simulação.</p></div></div>
       {error && <InlineNotice tone="error">{error}</InlineNotice>}
       {success && <InlineNotice tone="success">{success}</InlineNotice>}
       <nav className="panel grooming-tabs admin-tabs" aria-label="Seções fiscais">
-        {[["RESUMO","Visão geral",LayoutDashboard],["VENDAS","Vendas",ShoppingCart],["ITENS","Tributação",Calculator],["DOCUMENTOS","Documentos",FileText],["CONFIG","Configuração",Settings2]].map(([id,label,Icon])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>{setTab(id);setSearch("");setError("");setSuccess("");}}><Icon size={17}/>{label}</button>)}
+        {[["RESUMO","Visão geral",LayoutDashboard],["VENDAS","Vendas",ShoppingCart],["ITENS","Tributação",Calculator],["DOCUMENTOS","Documentos",FileText],["CONFIG","Configuração",Settings2],...(canManage?[["NFCE","NFC-e nativa",ReceiptText]]:[])].map(([id,label,Icon])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>{setTab(id);setSearch("");setError("");setSuccess("");}}><Icon size={17}/>{label}</button>)}
       </nav>
 
       {tab === "RESUMO" && summaryQuery.isLoading && <div className="panel admin-empty"><RefreshCw size={24}/>Carregando indicadores fiscais...</div>}
@@ -210,7 +231,7 @@ function FiscalWorkspace() {
             <FiscalTitle icon={Settings2} title="Configuração atual" description="Parâmetros do CNPJ selecionado."/>
             <div className="fiscal-config-summary">
               <div><span>Regime</span><strong>{regimeLabels[config.regime] || config.regime || "Não definido"}</strong></div>
-              <div><span>Provedor</span><strong>{config.provedorFiscal || "Não configurado"}</strong></div>
+              <div><span>Provedor</span><strong>{config.nfceHabilitada?"PointVet · NFC-e nativa":config.provedorFiscal || "Não configurado"}</strong></div>
               <div><span>Documento padrão</span><strong>{docLabels[config.tipoDocumentoPadrao] || "Manual"}</strong></div>
               <div><span>Emissão automática</span><strong>{config.emissaoAutomaticaVenda ? "Fila automática" : "Desativada"}</strong></div>
             </div>
@@ -220,7 +241,7 @@ function FiscalWorkspace() {
       </>}
 
       {tab === "VENDAS" && <section className="panel fiscal-list-panel">
-        <FiscalTitle icon={ShoppingCart} title="Vendas finalizadas" description="Escolha o documento compatível com os itens da venda."/><FiscalToolbar query={salesQuery} search={search} onSearch={setSearch} placeholder="Buscar cliente ou item..."/>
+        <FiscalTitle icon={ShoppingCart} title="Vendas finalizadas" description="Escolha o documento compatível com os itens da venda."/>{linkedSaleId&&<div className="nfce-doc-actions"><span className="badge badge--info">Venda selecionada pelo PDV</span><button className="secondary-button" onClick={()=>setLinkedSaleId(null)}>Mostrar todas as vendas</button></div>}<FiscalToolbar query={salesQuery} search={search} onSearch={setSearch} placeholder="Buscar cliente ou item..."/>
         <div className="table-scroll"><table className="data-table fiscal-table"><thead><tr><th>Venda</th><th>Data</th><th>Cliente</th><th>Total</th><th>Documentos</th><th></th></tr></thead><tbody>
           {sales.map((sale)=><tr key={sale.id}><td><b>#{sale.numero}</b></td><td>{formatDateTime(sale.finalizadaEm)}</td><td>{sale.cliente?.nome || "Consumidor não identificado"}</td><td><b>{formatCurrency(sale.valorTotal)}</b></td><td><div className="fiscal-doc-chips">{sale.documentosFiscais?.length ? sale.documentosFiscais.map((doc)=><span key={doc.id} className={`badge badge--${statusTones[doc.status]||'muted'}`}>{docLabels[doc.tipo]||doc.tipo}: {statusLabels[doc.status]||doc.status}</span>) : <span className="muted-text">Sem documento</span>}</div></td><td>{canIssue && <button className="primary-button fiscal-mini" disabled={!availableTypes(sale).length} onClick={()=>openIssue(sale)}><Plus size={13}/> Documento</button>}</td></tr>)}
           {!sales.length && <FiscalEmpty query={salesQuery} cols={6} icon={ShoppingCart} text="Nenhuma venda encontrada."/>}
@@ -237,33 +258,34 @@ function FiscalWorkspace() {
       {tab === "DOCUMENTOS" && <section className="panel fiscal-list-panel">
         <FiscalTitle icon={FileText} title="Fila e histórico" description="Rastreabilidade por documento, venda e CNPJ."/><FiscalToolbar query={docsQuery} search={search} onSearch={setSearch} placeholder="Buscar número, chave ou cliente..."/>
         <div className="table-scroll"><table className="data-table fiscal-table"><thead><tr><th>Documento</th><th>Venda</th><th>Cliente</th><th>Valor</th><th>Ambiente</th><th>Status</th><th></th></tr></thead><tbody>
-          {docs.map((doc)=><tr key={doc.id}><td><b>{docLabels[doc.tipo] || doc.tipo}</b><small className="table-subline">{doc.numero || "Aguardando número"}{doc.simulado ? " · SIMULADO" : ""}</small></td><td>#{doc.venda?.numero || "—"}</td><td>{doc.venda?.cliente?.nome || "Consumidor"}</td><td>{formatCurrency(doc.valorTotal)}</td><td>{doc.ambiente === "PRODUCAO" ? "Produção" : "Homologação"}</td><td><span className={`badge badge--${statusTones[doc.status]||'muted'}`}>{statusLabels[doc.status]||doc.status}</span></td><td><div className="table-actions"><button className="icon-button table-action" onClick={()=>setDetailId(doc.id)} title="Detalhes" aria-label="Detalhes do documento"><Eye size={15}/></button>{canIssue && ["PENDENTE","ERRO","REJEITADO"].includes(doc.status) && <button className="icon-button table-action" onClick={()=>processMutation.mutate(doc.id)} title="Processar" aria-label="Processar documento" disabled={processMutation.isPending}><Send size={15}/></button>}{canCancel && ["PENDENTE","ERRO","REJEITADO","AUTORIZADO"].includes(doc.status) && <button className="icon-button table-action fiscal-cancel" onClick={()=>{setCancelDoc(doc);setCancelReason("");}} title="Cancelar" aria-label="Cancelar documento"><Ban size={15}/></button>}</div></td></tr>)}
+          {docs.map((doc)=><tr key={doc.id}><td><b>{docLabels[doc.tipo] || doc.tipo}</b><small className="table-subline">{doc.numero || "Aguardando número"}{doc.simulado ? " · SIMULADO" : ""}</small></td><td>#{doc.venda?.numero || "—"}</td><td>{doc.venda?.cliente?.nome || "Consumidor"}</td><td>{formatCurrency(doc.valorTotal)}</td><td>{doc.ambiente === "PRODUCAO" ? "Produção" : "Homologação"}</td><td><span className={`badge badge--${statusTones[doc.status]||'muted'}`}>{statusLabels[doc.status]||doc.status}</span></td><td><div className="table-actions"><button className="icon-button table-action" onClick={()=>setDetailId(doc.id)} title="Detalhes" aria-label="Detalhes do documento"><Eye size={15}/></button>{canIssue && canRequeue(doc) && <button className="icon-button table-action" onClick={()=>processMutation.mutate(doc.id)} title="Processar" aria-label="Processar documento" disabled={processMutation.isPending}><Send size={15}/></button>}{canCancel && canCancelDoc(doc) && <button className="icon-button table-action fiscal-cancel" onClick={()=>{setCancelDoc(doc);setCancelReason("");}} title="Cancelar" aria-label="Cancelar documento"><Ban size={15}/></button>}</div></td></tr>)}
           {!docs.length && <FiscalEmpty query={docsQuery} cols={7} icon={FileText} text="Nenhum documento encontrado."/>}
         </tbody></table></div>
       </section>}
 
+      {tab === "NFCE" && canManage && <NfceSettings companyId={selectedCompany?.id} onGeneralSettings={()=>setTab("CONFIG")}/>}
       {tab === "CONFIG" && <section className="panel fiscal-config-panel">
         <FiscalTitle icon={Building2} title={config.empresa?.nomeFantasia||selectedCompany?.nomeFantasia||"Configuração do CNPJ"} description={(config.empresa?.razaoSocial||"")+" · "+(config.empresa?.cnpj||selectedCompany?.cnpj||"CNPJ não informado")}/>
         {configQuery.isLoading&&<div className="admin-empty"><RefreshCw size={22}/>Carregando configuração...</div>}
         {configQuery.isError&&<InlineNotice tone="error">{getApiErrorMessage(configQuery.error)}</InlineNotice>}
         {configQuery.isSuccess&&<div className="fiscal-config-form">
           <FiscalGroup icon={Server} title="Regime e provedor" description="Ambiente de operação e identificação da conta fiscal."/>
-          <FormField label="Regime tributário"><StyledSelect className="form-control" value={configForm.regime} onChange={(e)=>setConfigForm({...configForm,regime:e.target.value})} disabled={!canManage}>{Object.entries(regimeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
-          <FormField label="Ambiente"><StyledSelect className="form-control" value={configForm.ambiente} onChange={(e)=>setConfigForm({...configForm,ambiente:e.target.value})} disabled={!canManage}><option value="HOMOLOGACAO">Homologação</option><option value="PRODUCAO">Produção</option></StyledSelect></FormField>
+          <FormField label="Regime tributário"><StyledSelect className="form-control" value={configForm.regime} onChange={(e)=>setConfigForm({...configForm,regime:e.target.value})} disabled={!canManage||config.nfceHabilitada}>{Object.entries(regimeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
+          <FormField label="Ambiente"><StyledSelect className="form-control" value={configForm.ambiente} onChange={(e)=>setConfigForm({...configForm,ambiente:e.target.value})} disabled={!canManage||config.nfceHabilitada}><option value="HOMOLOGACAO">Homologação</option><option value="PRODUCAO">Produção</option></StyledSelect></FormField>
           <FormField label="Provedor fiscal"><input className="form-control" placeholder="Ex.: development" value={configForm.provedorFiscal} onChange={(e)=>setConfigForm({...configForm,provedorFiscal:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Referência da conta no provedor"><input className="form-control" value={configForm.provedorContaReferencia} onChange={(e)=>setConfigForm({...configForm,provedorContaReferencia:e.target.value})} disabled={!canManage}/></FormField>
           <FiscalGroup icon={FileCheck2} title="Documentos e município"/>
           <FormField label="Série NF-e"><input className="form-control" value={configForm.serieNfe} onChange={(e)=>setConfigForm({...configForm,serieNfe:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Série NFC-e"><input className="form-control" value={configForm.serieNfce} onChange={(e)=>setConfigForm({...configForm,serieNfce:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Série NFS-e"><input className="form-control" value={configForm.serieNfse} onChange={(e)=>setConfigForm({...configForm,serieNfse:e.target.value})} disabled={!canManage}/></FormField>
-          <FormField label="Código IBGE do município"><input className="form-control" maxLength="7" value={configForm.codigoMunicipioIbge} onChange={(e)=>setConfigForm({...configForm,codigoMunicipioIbge:e.target.value.replace(/\D/g,'')})} disabled={!canManage}/></FormField>
+          <FormField label="Código IBGE do município"><input className="form-control" maxLength="7" value={configForm.codigoMunicipioIbge} onChange={(e)=>setConfigForm({...configForm,codigoMunicipioIbge:e.target.value.replace(/\D/g,'')})} disabled={!canManage||config.nfceHabilitada}/></FormField>
           <FormField label="Natureza da operação" className="fiscal-wide"><input className="form-control" placeholder="Ex.: Venda de mercadorias" value={configForm.naturezaOperacaoPadrao} onChange={(e)=>setConfigForm({...configForm,naturezaOperacaoPadrao:e.target.value})} disabled={!canManage}/></FormField>
           <FiscalGroup icon={KeyRound} title="Certificado digital"/>
           <FormField label="Referência do certificado"><input className="form-control" placeholder="Alias / ID no provedor" value={configForm.certificadoReferencia} onChange={(e)=>setConfigForm({...configForm,certificadoReferencia:e.target.value})} disabled={!canManage}/></FormField>
           <FormField label="Validade do certificado"><input className="form-control" type="date" value={configForm.certificadoValidoAte} onChange={(e)=>setConfigForm({...configForm,certificadoValidoAte:e.target.value})} disabled={!canManage}/></FormField>
           <FiscalGroup icon={ListChecks} title="Preferências de emissão"/>
-          <FormField label="Documento padrão"><StyledSelect className="form-control" value={configForm.tipoDocumentoPadrao} onChange={(e)=>setConfigForm({...configForm,tipoDocumentoPadrao:e.target.value})} disabled={!canManage}><option value="">Manual</option>{Object.entries(docLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
-          <label className="fiscal-auto"><input type="checkbox" checked={configForm.emissaoAutomaticaVenda} onChange={(e)=>setConfigForm({...configForm,emissaoAutomaticaVenda:e.target.checked})} disabled={!canManage}/><span><strong>Adicionar documento automaticamente à fila após a venda</strong><small>O PointVet prepara o rascunho. A transmissão oficial continua dependendo do provedor.</small></span></label>
+          <FormField label="Documento padrão"><StyledSelect className="form-control" value={configForm.tipoDocumentoPadrao} onChange={(e)=>setConfigForm({...configForm,tipoDocumentoPadrao:e.target.value})} disabled={!canManage||config.nfceHabilitada}><option value="">Manual</option>{Object.entries(docLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</StyledSelect></FormField>
+          <label className="fiscal-auto"><input type="checkbox" checked={configForm.emissaoAutomaticaVenda} onChange={(e)=>setConfigForm({...configForm,emissaoAutomaticaVenda:e.target.checked})} disabled={!canManage||config.nfceHabilitada}/><span><strong>Adicionar documento automaticamente à fila após a venda</strong><small>O PointVet prepara o rascunho. A transmissão oficial continua dependendo do provedor.</small></span></label>
         </div>}
         {configForm.ambiente === "PRODUCAO" && <InlineNotice tone="warning">Antes de usar Produção, conecte e homologue o provedor fiscal escolhido. O simulador <b>development</b> é bloqueado em Produção.</InlineNotice>}
         {canManage && <div className="fiscal-config-actions"><button className="primary-button" onClick={()=>configMutation.mutate()} disabled={configMutation.isPending||!configQuery.isSuccess}><Save size={17}/>{configMutation.isPending?"Salvando...":"Salvar configuração"}</button></div>}
@@ -277,20 +299,20 @@ function FiscalWorkspace() {
 
       <Modal icon={FileText} open={Boolean(issueSale)} onClose={()=>setIssueSale(null)} title={issueSale ? `Venda #${issueSale.numero}` : "Novo documento"} subtitle="Selecione o documento e revise a validação antes de enviar." footer={<><button className="secondary-button" onClick={()=>setIssueSale(null)}>Cancelar</button><button className="primary-button" onClick={()=>issueMutation.mutate()} disabled={issueMutation.isPending || !validationQuery.isSuccess || validationQuery.isFetching || !validation?.ok}>{processNow ? "Criar e processar" : "Adicionar à fila"}</button></>}>
         <div className="modal-body form-stack admin-fiscal-modal"><InlineNotice tone="error">{error}</InlineNotice>
-          <FormField label="Tipo de documento"><StyledSelect className="form-control" value={issueType} onChange={(e)=>setIssueType(e.target.value)}>{availableTypes(issueSale).map((type)=><option key={type} value={type}>{docLabels[type]}</option>)}</StyledSelect></FormField>
+          <FormField label="Tipo de documento"><StyledSelect className="form-control" value={issueType} onChange={(e)=>{setIssueType(e.target.value);setProcessNow(false);}}>{availableTypes(issueSale).map((type)=><option key={type} value={type}>{docLabels[type]}</option>)}</StyledSelect></FormField>
           {validationQuery.isLoading ? <InlineNotice tone="info">Validando venda...</InlineNotice> : validationQuery.isError ? <InlineNotice tone="error">{getApiErrorMessage(validationQuery.error)}</InlineNotice> : validation ? <><InlineNotice tone={validation.ok ? "success" : "error"}>{validation.ok ? `Venda pronta para ${docLabels[issueType]}. Valor estimado: ${formatCurrency(validation.valorDocumento)}.` : "Há pendências antes de processar este documento."}</InlineNotice>{validation.issues?.map((x)=><div className="fiscal-validation fiscal-validation--error" key={x}><AlertTriangle size={14}/>{x}</div>)}{validation.warnings?.map((x)=><div className="fiscal-validation" key={x}><AlertTriangle size={14}/>{x}</div>)}</> : null}
-          <label className="fiscal-auto"><input type="checkbox" checked={processNow} onChange={(e)=>setProcessNow(e.target.checked)}/><span><strong>Processar agora</strong><small>Em homologação com provedor development, gera apenas uma autorização simulada sem validade fiscal.</small></span></label>
+          {issueType==="NFCE"&&config.nfceHabilitada?<InlineNotice tone="info">A NFC-e será enviada pela fila, sem bloquear o caixa. Aguarde o retorno da SEFAZ.</InlineNotice>:<label className="fiscal-auto"><input type="checkbox" checked={processNow} onChange={(e)=>setProcessNow(e.target.checked)}/><span><strong>Processar agora</strong><small>Em homologação com provedor development, gera apenas uma autorização simulada sem validade fiscal.</small></span></label>}
         </div>
       </Modal>
 
-      <Modal icon={ReceiptText} size="lg" open={Boolean(detailId)} onClose={()=>setDetailId(null)} title={detail ? `${docLabels[detail.tipo] || detail.tipo} ${detail.numero || ''}` : "Documento fiscal"} subtitle={detail ? `Venda #${detail.venda?.numero || '—'} · ${statusLabels[detail.status] || detail.status}` : "Carregando..."} footer={<><button className="secondary-button" onClick={()=>setDetailId(null)}>Fechar</button>{detail && canIssue && ["PENDENTE","ERRO","REJEITADO"].includes(detail.status) && <button className="primary-button" onClick={()=>processMutation.mutate(detail.id)} disabled={processMutation.isPending}><Send size={14}/> Processar</button>}</>}>
+      <Modal icon={ReceiptText} size="lg" open={Boolean(detailId)} onClose={()=>setDetailId(null)} title={detail ? `${docLabels[detail.tipo] || detail.tipo} ${detail.numero || ''}` : "Documento fiscal"} subtitle={detail ? `Venda #${detail.venda?.numero || '—'} · ${statusLabels[detail.status] || detail.status}` : "Carregando..."} footer={<><button className="secondary-button" onClick={()=>setDetailId(null)}>Fechar</button>{detail && canIssue && canRequeue(detail) && <button className="primary-button" onClick={()=>processMutation.mutate(detail.id)} disabled={processMutation.isPending}><Send size={14}/> {isNativeDoc(detail)?"Enfileirar":"Processar"}</button>}</>}>
         <div className="modal-body fiscal-detail admin-fiscal-modal"><InlineNotice tone="error">{error}</InlineNotice>{detailQuery.isError&&<InlineNotice tone="error">{getApiErrorMessage(detailQuery.error)}</InlineNotice>}
-          {detail && <><div className="fiscal-detail-grid"><div><span>Status</span><strong>{statusLabels[detail.status] || detail.status}</strong></div><div><span>Ambiente</span><strong>{detail.ambiente}</strong></div><div><span>Valor</span><strong>{formatCurrency(detail.valorTotal)}</strong></div><div><span>Emissão</span><strong>{detail.emitidoEm ? formatDateTime(detail.emitidoEm) : "—"}</strong></div><div><span>Protocolo</span><strong>{detail.protocolo || "—"}</strong></div><div><span>Chave</span><strong className="fiscal-break">{detail.chave || (detail.simulado ? "Simulação sem chave oficial" : "—")}</strong></div></div>{detail.simulado && <InlineNotice tone="warning">Documento simulado em homologação. Não possui validade fiscal.</InlineNotice>}{detail.tipo === "RECIBO" && <InlineNotice tone="info">Recibo interno do PointVet. Não substitui NF-e, NFC-e ou NFS-e quando a legislação exigir documento fiscal.</InlineNotice>}{detail.mensagemErro && <InlineNotice tone="error">{detail.mensagemErro}</InlineNotice>}<section><h3>Itens</h3><div className="fiscal-detail-items">{Array.isArray(detail.itensSnapshot) ? detail.itensSnapshot.map((item,index)=><div key={item.vendaItemId||index}><span>{item.descricao} × {item.quantidade}</span><strong>{formatCurrency(item.valorTotal)}</strong></div>) : <span className="muted-text">Snapshot não disponível.</span>}</div></section>{detail.canceladoEm && <section><h3>Cancelamento</h3><p>{detail.motivoCancelamento || "Sem motivo informado."} · {formatDateTime(detail.canceladoEm)}</p></section>}</>}
+          {detail && <><div className="fiscal-detail-grid"><div><span>Status</span><strong>{statusLabels[detail.status] || detail.status}</strong></div><div><span>Ambiente</span><strong>{detail.ambiente}</strong></div><div><span>Valor</span><strong>{formatCurrency(detail.valorTotal)}</strong></div><div><span>Emissão</span><strong>{detail.emitidoEm ? formatDateTime(detail.emitidoEm) : "—"}</strong></div><div><span>Protocolo</span><strong>{detail.protocolo || "—"}</strong></div><div><span>Chave</span><strong className="fiscal-break">{detail.chave || (detail.simulado ? "Simulação sem chave oficial" : "—")}</strong></div></div>{isNativeDoc(detail)&&<><InlineNotice tone="warning">NFC-e nativa de homologação, sem valor fiscal. {detail.nfceCStat?"SEFAZ: "+detail.nfceCStat:"Aguardando retorno da SEFAZ."}</InlineNotice><div className="nfce-doc-actions">{canIssue&&detail.chave&&detail.status!=="PROCESSANDO"&&<button className="secondary-button" disabled={consultMutation.isPending} onClick={()=>consultMutation.mutate(detail.id)}><SearchCheck size={16}/>Consultar SEFAZ</button>}{["AUTORIZADO","CANCELADO"].includes(detail.status)&&detail.nfceXmlSha256&&<button className="secondary-button" disabled={downloadBusy} onClick={()=>download(detail,"xml")}><Download size={16}/>Baixar XML</button>}{detail.status==="AUTORIZADO"&&detail.nfceXmlSha256&&<button className="primary-button" disabled={downloadBusy} onClick={()=>download(detail,"pdf")}><Printer size={16}/>DANFE 80 mm (PDF)</button>}{canCancel&&canCancelDoc(detail)&&<button className="secondary-button" onClick={()=>{setDetailId(null);setCancelDoc(detail);setCancelReason("");}}><Ban size={16}/>Cancelar NFC-e</button>}</div></>}{detail.simulado && <InlineNotice tone="warning">Documento simulado em homologação. Não possui validade fiscal.</InlineNotice>}{detail.tipo === "RECIBO" && <InlineNotice tone="info">Recibo interno do PointVet. Não substitui NF-e, NFC-e ou NFS-e quando a legislação exigir documento fiscal.</InlineNotice>}{detail.mensagemErro && <InlineNotice tone="error">{detail.mensagemErro}</InlineNotice>}<section><h3>Itens</h3><div className="fiscal-detail-items">{Array.isArray(detail.itensSnapshot) ? detail.itensSnapshot.map((item,index)=><div key={item.vendaItemId||index}><span>{item.descricao||item.name} × {item.quantidade??item.q}</span><strong>{formatCurrency(item.valorTotal??(item.gross-item.discount)/100)}</strong></div>) : <span className="muted-text">Snapshot não disponível.</span>}</div></section>{detail.canceladoEm && <section><h3>Cancelamento</h3><p>{detail.motivoCancelamento || "Sem motivo informado."} · {formatDateTime(detail.canceladoEm)}</p></section>}</>}
         </div>
       </Modal>
 
-      <Modal icon={Ban} open={Boolean(cancelDoc)} onClose={()=>setCancelDoc(null)} title="Cancelar documento" subtitle={cancelDoc ? `${docLabels[cancelDoc.tipo]} · Venda #${cancelDoc.venda?.numero || '—'}` : ""} footer={<><button className="secondary-button" onClick={()=>setCancelDoc(null)}>Voltar</button><button className="primary-button fiscal-danger" onClick={()=>cancelMutation.mutate()} disabled={cancelMutation.isPending || cancelReason.trim().length < 5}><Ban size={14}/> Confirmar cancelamento</button></>}>
-        <div className="modal-body form-stack admin-fiscal-modal"><InlineNotice tone="error">{error}</InlineNotice><InlineNotice tone="warning">Documentos oficiais autorizados só podem ser cancelados depois que o provedor fiscal confirmar o cancelamento. Nesta fase, o cancelamento local automático é permitido apenas para recibos e simulações de homologação.</InlineNotice><FormField label="Motivo"><textarea className="form-control form-control--textarea" rows="4" value={cancelReason} onChange={(e)=>setCancelReason(e.target.value)} placeholder="Informe o motivo do cancelamento..."/></FormField></div>
+      <Modal icon={Ban} open={Boolean(cancelDoc)} onClose={()=>setCancelDoc(null)} title="Cancelar documento" subtitle={cancelDoc ? `${docLabels[cancelDoc.tipo]} · Venda #${cancelDoc.venda?.numero || '—'}` : ""} footer={<><button className="secondary-button" onClick={()=>setCancelDoc(null)}>Voltar</button><button className="primary-button fiscal-danger" onClick={()=>cancelMutation.mutate()} disabled={cancelMutation.isPending || cancelReason.trim().length < (isNativeDoc(cancelDoc)?15:5) || (isNativeDoc(cancelDoc)&&cancelReason.trim().length>255)}><Ban size={14}/> Confirmar cancelamento</button></>}>
+        <div className="modal-body form-stack admin-fiscal-modal"><InlineNotice tone="error">{error}</InlineNotice><InlineNotice tone="warning">{isNativeDoc(cancelDoc)?"Envie uma justificativa de 15 a 255 caracteres. O cancelamento depende da confirmação da SEFAZ e não estorna o pagamento nem restaura o estoque.":"Documentos oficiais só podem ser cancelados após confirmação do órgão fiscal. Recibos e simulações podem ser cancelados localmente."}</InlineNotice><FormField label="Motivo"><textarea className="form-control form-control--textarea" rows="4" value={cancelReason} onChange={(e)=>setCancelReason(e.target.value)} placeholder="Informe o motivo do cancelamento..."/></FormField></div>
       </Modal>
     </div>
   );
@@ -310,3 +332,4 @@ function FiscalToolbar({query,search,onSearch,placeholder,children}){
 function FiscalEmpty({query,cols,icon:Icon,text}){
  return <tr><td colSpan={cols} className="empty-cell"><div className="admin-empty"><Icon size={28}/><strong>{query.isError?getApiErrorMessage(query.error):query.isLoading?"Carregando...":text}</strong></div></td></tr>;
 }
+

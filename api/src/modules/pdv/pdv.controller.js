@@ -62,7 +62,7 @@ function mapError(error, res, next) {
     VENDA_NAO_CANCELAVEL: [409, "Esta venda não pode mais ser cancelada."],
     VENDA_UNIFICADA_EXIGE_ESTORNO_INTEGRAL: [409, "Venda de comanda multiempresa: o cancelamento individual está bloqueado. Solicite o estorno integral e auditado do fechamento unificado."],
     VENDA_POSSUI_RECEBIMENTO_FIADO: [409, "Esta venda possui recebimento de fiado já registrado. Regularize o recebimento no Financeiro antes de cancelar."],
-    VENDA_POSSUI_DOCUMENTO_FISCAL: [409, "Esta venda possui documento fiscal autorizado. Cancele o documento no módulo Fiscal antes de cancelar a venda."],
+    VENDA_POSSUI_DOCUMENTO_FISCAL: [409, "Esta venda possui documento fiscal autorizado, reservado ou em processamento. Confira a situação no módulo Fiscal antes de estornar a venda."],
     COMANDA_NAO_ENCONTRADA: [404, "Comanda não encontrada."],
     COMANDA_FECHADA: [409, "Esta comanda está fechada ou cancelada."],
     RASCUNHO_NAO_ENCONTRADO:[404,"Comanda não encontrada."],
@@ -409,4 +409,5 @@ export async function listarComandasParaServico(req,res,next){try{
  const dados=await listarComandasVinculaveis(prisma,{organizacaoId:req.organizacao.id,usuarioId:req.usuario.id,empresaId:req.empresa.id,clienteId});
  return res.set("Cache-Control","no-store").json({success:true,dados});
 }catch(error){mapError(error,res,next);}}
+
 

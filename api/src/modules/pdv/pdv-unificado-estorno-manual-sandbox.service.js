@@ -152,6 +152,8 @@ export async function estornarFechamentoManualEmTransacao(tx,{
     fail("M3C_EMPRESA_DIVERGENTE");
   }
   const saleIds=sales.map(s=>s.id),payIds=pays.map(p=>p.id);
+  // Same sale-row lock as the native fiscal queue: no enqueue can race the reversal.
+  for(const saleId of [...saleIds].sort())await tx.$queryRaw`SELECT "id" FROM "vendas" WHERE "id"=${saleId} FOR UPDATE`;
   const slices=await tx.parcelaRecebivelManualUnificado.findMany({
    where:{linhaId:{in:lines.map(l=>l.id)}}
   });
@@ -301,3 +303,4 @@ export async function estornarFechamentoManualEmTransacao(tx,{
   },data:{status:"INVALIDADA",invalidadaEm:now}});
   return result(audit,false,contextoExecucao);
 }
+

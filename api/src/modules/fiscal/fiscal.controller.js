@@ -79,7 +79,7 @@ export async function salvarItem(req, res, next) {
 
 export async function vendas(req, res, next) {
   try {
-    return res.json({ success: true, dados: await service.listarVendas({ empresaId: req.empresa.id, busca: req.query.busca?.trim(), limite: req.query.limite }) });
+    return res.json({ success: true, dados: await service.listarVendas({ empresaId: req.empresa.id, vendaId: typeof req.query.vendaId==="string"?req.query.vendaId:undefined, busca: req.query.busca?.trim(), limite: req.query.limite }) });
   } catch (error) { next(error); }
 }
 
@@ -122,4 +122,5 @@ export async function cancelarDocumento(req, res, next) {
     return res.json({ success: true, documento: await service.cancelarDocumento({ empresaId: req.empresa.id, organizacaoId: req.organizacao.id, usuarioId: req.usuario.id, id: req.params.id, motivo: dados.motivo }) });
   } catch (error) { mapError(error, res, next); }
 }
+
 

@@ -27,6 +27,8 @@ on:
       - "api/prisma/migrations/20261218213000_service_supply_execution/**"
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
+      - "api/prisma/migrations/20261220223000_nfce_durable_intent/**"
+      - "admin-web/src/pages/NfceSettings.jsx"
       - "api/tests/nfce-foundation.integration.test.mjs"
       - "api/tests/nfce-engine.*.test.mjs"
       - "api/src/modules/fiscal/nfce/**"

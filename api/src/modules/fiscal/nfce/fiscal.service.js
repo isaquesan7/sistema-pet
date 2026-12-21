@@ -17,6 +17,28 @@ export async function lockSale(tx,empresaId,vendaId){
   const rows=await tx.$queryRaw`SELECT "id" FROM "vendas" WHERE "id"=${vendaId} AND "empresaId"=${empresaId} FOR UPDATE`;
   if(!rows.length)fail("VENDA_NAO_ENCONTRADA");
 }
+export async function validateNative({empresaId,vendaId},db=prisma){
+  const sale=await db.venda.findFirst({where:{id:vendaId,empresaId},include:saleInclude});
+  if(!sale)fail("VENDA_NAO_ENCONTRADA");
+  const cfg=sale.empresa.configuracaoFiscal;
+  const issues=[];
+  let snapshot;
+  try{
+    if(!cfg?.nfceHabilitada||cfg.ambiente!=="HOMOLOGACAO")fail("NFCE_DESABILITADA");
+    const ctx=scope(sale.empresa,cfg.ambiente); assertPilot(ctx);
+    if(!storageConfigured())fail("NFCE_STORAGE_INDISPONIVEL");
+    snapshot=buildSnapshot(sale,cfg);
+    const [series,credential]=await Promise.all([
+      db.serieNfceCaixa.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,caixaId:snapshot.caixaId,ativo:true,caixa:{ativo:true}}}),
+      db.credencialNfce.findFirst({where:{empresaId,organizacaoId:ctx.organizacaoId,ambiente:ctx.ambiente,certificadoValidoAte:{gt:now()}},select:{id:true}})
+    ]);
+    if(!series)issues.push(friendlyLocal("NFCE_SERIE_NAO_CONFIGURADA"));
+    else if(series.ultimoNumeroNfce>=999999999)issues.push(friendlyLocal("NFCE_SERIE_ESGOTADA"));
+    if(!credential)issues.push(friendlyLocal("NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA"));
+  }catch(e){issues.push(friendlyLocal(e.message));}
+  return {ok:!issues.length,tipo:"NFCE",issues,warnings:["NFC-e de homologação, sem valor fiscal. A autorização depende da SEFAZ."],
+    itensCompativeis:snapshot?.items.length||0,itensIgnorados:0,valorDocumento:snapshot?snapshot.total/100:Number(sale.valorTotal),ambiente:"HOMOLOGACAO",provedor:NATIVE_PROVIDER};
+}
 export async function enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,automatico=false},db=prisma){
   return db.$transaction(async tx=>{
     await lockSale(tx,empresaId,vendaId);
@@ -24,11 +46,23 @@ export async function enqueueNative({empresaId,organizacaoId,usuarioId,vendaId,a
     if(!venda||venda.status!=="FINALIZADA")fail("VENDA_NAO_FINALIZADA");
     const cfg=venda.empresa.configuracaoFiscal;
     if(!cfg?.nfceHabilitada||cfg.ambiente!=="HOMOLOGACAO")fail("NFCE_DESABILITADA");
-    if(automatico&&(!cfg.emissaoAutomaticaVenda||(cfg.crt===4&&cfg.nfceMeiSobDemanda)||!venda.itens.some(i=>i.itemCatalogo?.tipo==="PRODUTO")))return null;
+    if(automatico&&(!venda.nfceAutoPendente||!cfg.nfceAutoAtivacao||venda.nfceAutoAtivacao!==cfg.nfceAutoAtivacao))return null;
+    if(automatico&&(!cfg.emissaoAutomaticaVenda||(cfg.crt===4&&cfg.nfceMeiSobDemanda)||!venda.itens.some(i=>i.itemCatalogo?.tipo==="PRODUTO"))){
+      await tx.venda.update({where:{id:vendaId},data:{nfceAutoPendente:false}});return null;
+    }
     const ctx=scope(venda.empresa,cfg.ambiente);assertPilot(ctx);
-    const existing=await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:["NFE","NFCE"]},status:{not:"CANCELADO"}}});
-    if(existing){if(isNative(existing))return existing;fail("DOCUMENTO_DUPLICADO");}
+    const existing=await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:["NFE","NFCE"]},OR:[{status:{not:"CANCELADO"}},{provedorReferencia:NATIVE_PROVIDER}]}});
+    if(existing){
+      if(automatico){
+        await tx.venda.update({where:{id:vendaId},data:{nfceAutoPendente:false}});
+        if(!isNative(existing))await tx.auditoria.create({data:{empresaId,organizacaoId,usuarioId,acao:"CONFERIR",entidade:"NFC_E_NATIVA",entidadeId:existing.id,dadosNovos:{vendaId,automatico,conflitoDocumento:true}}});
+        return isNative(existing)?existing:null;
+      }
+      if(isNative(existing)&&existing.status!=="CANCELADO")return existing;
+      fail("DOCUMENTO_DUPLICADO");
+    }
     const doc=await tx.documentoFiscal.create({data:{empresaId,vendaId,usuarioId,tipo:"NFCE",ambiente:cfg.ambiente,provedorReferencia:NATIVE_PROVIDER,valorTotal:venda.valorTotal,status:"PENDENTE",nfceProximaTentativaEm:now()}});
+    await tx.venda.update({where:{id:vendaId},data:{nfceAutoPendente:false}});
     await tx.auditoria.create({data:{empresaId,organizacaoId,usuarioId,acao:"CRIAR",entidade:"NFC_E_NATIVA",entidadeId:doc.id,dadosNovos:{ambiente:cfg.ambiente,vendaId,automatico}}});
     return doc;
   });
@@ -53,11 +87,12 @@ async function claim(db){
     const rows=await tx.$queryRaw`SELECT d."id" FROM "documentos_fiscais" d
       JOIN "configuracoes_fiscais_empresas" f ON f."empresaId"=d."empresaId"
       JOIN "empresas" e ON e."id"=d."empresaId"
+      JOIN "vendas" v ON v."id"=d."vendaId" AND v."empresaId"=d."empresaId"
       WHERE d."provedorReferencia"=${NATIVE_PROVIDER} AND d."tipo"='NFCE' AND NOT d."simulado"
         AND d."ambiente"='HOMOLOGACAO' AND f."nfceHabilitada" AND f."ambiente"='HOMOLOGACAO' AND e."estado"='BA' AND e."ativo"
         AND e."id"=ANY(string_to_array(${process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||""},','))
-        AND d."status" IN ('PENDENTE','PROCESSANDO') AND d."nfceProximaTentativaEm" <= CURRENT_TIMESTAMP
-      ORDER BY d."nfceProximaTentativaEm",d."createdAt" LIMIT 1 FOR UPDATE OF d SKIP LOCKED`;
+        AND v."status"='FINALIZADA' AND d."status" IN ('PENDENTE','PROCESSANDO') AND d."nfceProximaTentativaEm" <= CURRENT_TIMESTAMP
+      ORDER BY d."nfceProximaTentativaEm",d."createdAt" LIMIT 1 FOR UPDATE OF v,d SKIP LOCKED`;
     if(!rows.length)return null;
     let doc=await tx.documentoFiscal.findUnique({where:{id:rows[0].id},include:{empresa:{include:{configuracaoFiscal:true}}}});
     const ctx=scope(doc.empresa,doc.ambiente);
@@ -171,6 +206,10 @@ export async function consultarNative(ctx,id,db=prisma){
   if(!d.chave)fail("DOCUMENTO_NAO_PROCESSAVEL");
   const fiscalCtx=scope(d.empresa,d.ambiente);
   const client=await createFiscalClient(db,fiscalCtx);
+  if(["PENDENTE","ERRO"].includes(d.status)&&d.nfceXmlAssinadoRef){
+    const result=await requeueNative(ctx,id,db);
+    return {statusLocal:result.status,message:"Consulta agendada. O histórico será atualizado após o retorno da SEFAZ.",cStat:null};
+  }
   const result=await client.consult(d.chave);
   if(result.key!==d.chave)fail("NFCE_CONSULTA_NECESSARIA");
   if(result.cStat===101&&result.cancellation&&d.status==="AUTORIZADO"&&d.motivoCancelamento){
@@ -223,9 +262,24 @@ export async function cancelNative(ctx,id,motivo,db=prisma){
   }
   return db.documentoFiscal.findUnique({where:{id}});
 }
+export async function reconcileNativeIntent(db=prisma){
+  if(!pilotEnabled()||!storageConfigured())return false;
+  const ids=String(process.env.POINTVET_NFCE_HOMOLOGACAO_EMPRESAS||"").split(",").filter(Boolean);
+  if(!ids.length)return false;
+  const rows=await db.$queryRaw`SELECT v."id",v."empresaId",v."usuarioId",e."organizacaoId" FROM "vendas" v JOIN "empresas" e ON e."id"=v."empresaId"
+    JOIN "configuracoes_fiscais_empresas" f ON f."empresaId"=v."empresaId"
+    WHERE v."nfceAutoPendente" AND v."status"='FINALIZADA' AND v."nfceAutoAtivacao"=f."nfceAutoAtivacao"
+      AND e."ativo" AND e."estado"='BA' AND e."id"=ANY(string_to_array(${ids.join(",")},','))
+      AND f."nfceHabilitada" AND f."ambiente"='HOMOLOGACAO' AND f."emissaoAutomaticaVenda" AND f."tipoDocumentoPadrao"='NFCE'
+    ORDER BY v."finalizadaEm",v."id" LIMIT 1`;
+  const sale=rows[0];
+  if(!sale)return false;
+  await enqueueNative({empresaId:sale.empresaId,organizacaoId:sale.organizacaoId,usuarioId:sale.usuarioId,vendaId:sale.id,automatico:true},db);
+  return true;
+}
 export function startFiscalWorker(){
   if(!pilotEnabled())return ()=>{};
   let busy=false;
-  const tick=async()=>{if(busy)return;busy=true;try{await processOne();}catch{console.warn("NFC-e: fila requer conferência.");}finally{busy=false;}};
+  const tick=async()=>{if(busy)return;busy=true;try{await reconcileNativeIntent().catch(()=>console.warn("NFC-e: intenção automática requer conferência."));await processOne();}catch{console.warn("NFC-e: fila requer conferência.");}finally{busy=false;}};
   const timer=setInterval(tick,15000);timer.unref();return ()=>clearInterval(timer);
 }

@@ -2018,6 +2018,9 @@ model Venda {
   updatedAt    DateTime  @updatedAt
   finalizadaEm DateTime?
   canceladaEm  DateTime?
+  // Intent captured atomically by the database on transition to FINALIZADA.
+  nfceAutoPendente Boolean @default(false)
+  nfceAutoAtivacao String?
 
   empresa Empresa  @relation(fields: [empresaId], references: [id])
   comanda Comanda? @relation(fields: [comandaId], references: [id])
@@ -2994,6 +2997,7 @@ model ConfiguracaoFiscalEmpresa {
   // A integração real permanece desabilitada até homologação explícita.
   nfceHabilitada Boolean @default(false)
   nfceMeiSobDemanda Boolean @default(true)
+  nfceAutoAtivacao String?
 
   provedorFiscal String?
   provedorContaReferencia String?

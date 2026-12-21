@@ -1,5 +1,5 @@
 import prisma from "../../config/prisma.js";
-import { enqueueNative, requeueNative, cancelNative, isNative, lockSale } from "./nfce/fiscal.service.js";
+import { enqueueNative, requeueNative, cancelNative, isNative, lockSale, validateNative } from "./nfce/fiscal.service.js";
 import { pilotEnabled } from "./nfce/fiscal-client.js";
 
 function n(value) {
@@ -259,8 +259,9 @@ export async function salvarConfiguracao({ empresaId, organizacaoId, usuarioId, 
     certificadoValidoAte: isoDate(dados.certificadoValidoAte),
   };
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id"=${empresaId} AND "organizacaoId"=${organizacaoId} FOR UPDATE`;
     const current = await tx.configuracaoFiscalEmpresa.findUnique({where:{empresaId}});
-    if(current?.nfceHabilitada && (current.regime!==dados.regime || current.ambiente!==dados.ambiente || dados.tipoDocumentoPadrao!=="NFCE"))
+    if(current?.nfceHabilitada && (current.regime!==dados.regime || current.ambiente!==dados.ambiente || current.emissaoAutomaticaVenda!==Boolean(dados.emissaoAutomaticaVenda) || current.codigoMunicipioIbge!==payload.codigoMunicipioIbge || dados.tipoDocumentoPadrao!=="NFCE"))
       throw new Error("NFCE_DESABILITE_ANTES_DE_CONFIGURAR");
     const config = await tx.configuracaoFiscalEmpresa.upsert({
       where: { empresaId },
@@ -325,6 +326,7 @@ export async function validarVendaParaDocumento({ empresaId, vendaId, tipo }) {
   const venda = await fetchSale(empresaId, vendaId);
   if (venda.status !== "FINALIZADA") throw new Error("VENDA_NAO_FINALIZADA");
   const config = await prisma.configuracaoFiscalEmpresa.findUnique({ where: { empresaId } });
+  if(tipo==="NFCE"&&config?.nfceHabilitada)return validateNative({empresaId,vendaId});
   const items = saleCompatibleItems(venda, tipo);
   const issues = [];
   const warnings = [];
@@ -379,7 +381,7 @@ export async function criarDocumento({ empresaId, organizacaoId, usuarioId, vend
   const snapshot = await buildDocumentSnapshot(empresaId, vendaId, tipo);
   return prisma.$transaction(async (tx) => {
     await lockSale(tx, empresaId, vendaId);
-    const duplicate = await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:tiposConflitantes},status:{not:"CANCELADO"}}});
+    const duplicate = await tx.documentoFiscal.findFirst({where:{empresaId,vendaId,tipo:{in:tiposConflitantes},OR:[{status:{not:"CANCELADO"}},{provedorReferencia:"POINTVET-NFCE"}]}});
     if(duplicate) throw new Error("DOCUMENTO_DUPLICADO");
     const documento = await tx.documentoFiscal.create({
       data: {
@@ -583,11 +585,12 @@ export async function buscarDocumento({ empresaId, id }) {
   return document;
 }
 
-export async function listarVendas({ empresaId, busca, limite = 100 }) {
+export async function listarVendas({ empresaId, vendaId, busca, limite = 100 }) {
   const vendas = await prisma.venda.findMany({
     where: {
       empresaId,
       status: "FINALIZADA",
+      ...(vendaId?{id:vendaId}:{}),
       ...(busca ? { OR: [
         { cliente: { nome: { contains: busca, mode: "insensitive" } } },
         { itens: { some: { descricao: { contains: busca, mode: "insensitive" } } } },

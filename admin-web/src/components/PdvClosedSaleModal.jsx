@@ -1,3 +1,4 @@
+import {Link} from "react-router-dom";
 import {useRef,useState} from "react";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import {ArrowLeft,Banknote,CalendarClock,CheckCircle2,ClipboardList,CreditCard,Package,PawPrint,ReceiptText,RotateCcw,Scissors,ShieldCheck,Stethoscope,Store,UserRound,WalletCards} from "lucide-react";
@@ -30,11 +31,11 @@ function SaleHero({title,client,date,total,status}){
   <div className="pdv-modal-total"><span>Valor da operação</span><strong>{formatCurrency(total)}</strong></div>
  </section>;
 }
-export function PdvClosedSaleModal({sale,order,loading,error,companyId,onClose,onCancel,canCancel}){
+export function PdvClosedSaleModal({sale,order,loading,error,companyId,onClose,onCancel,canCancel,canViewFiscal=false}){
  const items=order?.itens||sale?.itens||[];
  const sales=order?.vendas||(sale?[sale]:[]);
  const total=order?items.reduce((s,i)=>s+Number(i.valorTotal),0):Number(sale?.valorTotal||0);
- const reversed=sale?.status==="ESTORNADA"||order?.status==="CANCELADA";
+ const reversed=["ESTORNADA","CANCELADA"].includes(sale?.status)||order?.status==="CANCELADA";
  const title=order?`Comanda #${order.numero}`:sale?`Venda #${sale.numero}`:"Detalhes da venda";
  const single=sales.length===1?sales[0]:null;
  return <Modal open title={title} size="lg" onClose={onClose}
@@ -42,13 +43,13 @@ export function PdvClosedSaleModal({sale,order,loading,error,companyId,onClose,o
   {loading?<div className="loading-state">Consultando venda...</div>:error?<p className="alert alert--error">{error}</p>:sale||order?<div className="pdv-review-polish">
    <SaleHero title={title} client={order?.cliente?.nome||sale?.cliente?.nome} date={order?.fechadaEm||sale?.createdAt||order?.createdAt} total={total} status={reversed?"Estornada":"Concluída"}/>
    <div className="pdv-review-section-heading"><ClipboardList size={18}/><h3>Itens registrados</h3></div><ItemRows items={items} company={sale?.empresa}/>
-   <section className="pdv-success-breakdown"><h3><WalletCards size={19}/> Recebimentos registrados</h3>{sales.map(v=><article key={v.id} className="pdv-success-company"><header><span className="pdv-success-company-icon"><Store size={20}/></span><div><strong>{v.empresa?.nomeFantasia||"Empresa selecionada"}</strong><small>Venda #{v.numero}</small></div><b>{formatCurrency(v.valorTotal)}</b></header><PaymentTags payments={v.pagamentos||[]}/></article>)}</section>
+   <section className="pdv-success-breakdown"><h3><WalletCards size={19}/> Recebimentos registrados</h3>{sales.map(v=><article key={v.id} className="pdv-success-company"><header><span className="pdv-success-company-icon"><Store size={20}/></span><div><strong>{v.empresa?.nomeFantasia||"Empresa selecionada"}</strong><small>Venda #{v.numero}</small></div><b>{formatCurrency(v.valorTotal)}</b></header><PaymentTags payments={v.pagamentos||[]}/>{canViewFiscal&&v.empresaId===companyId&&v.status==="FINALIZADA"&&<Link className="secondary-button" to={"/fiscal?venda="+encodeURIComponent(v.id)}><ReceiptText size={16}/>Documentos fiscais</Link>}</article>)}</section>
    {!canCancel&&!reversed&&<p className="pdv-review-note"><ShieldCheck size={17}/> Estorno indisponível neste contexto. Consulte as permissões e a comanda original.</p>}
   </div>:<p>Venda indisponível.</p>}
  </Modal>;
 }
 
-export default function PdvUnifiedClosedSaleModal({order,companyId,organizationId,permissions,reversalEnabled,canCancel,pets=[],selectedSale,onClose,onReversed}){
+export default function PdvUnifiedClosedSaleModal({order,companyId,organizationId,permissions,reversalEnabled,canCancel,pets=[],selectedSale,onClose,onReversed,canViewFiscal=false}){
  const [confirming,setConfirming]=useState(false);
  const [reason,setReason]=useState("");
  const [reference,setReference]=useState("");
@@ -93,7 +94,7 @@ export default function PdvUnifiedClosedSaleModal({order,companyId,organizationI
     <SaleHero title={`Comanda #${order.numero}`} client={order.cliente?.nome} date={selectedSale?.createdAt||order.createdAt} total={total} status="Concluída"/>
     {details.isFetching?<div className="loading-state">Conferindo dados financeiros...</div>:details.isError?<p className="alert alert--error">{getApiErrorMessage(details.error)} Nenhum estorno pode ser iniciado.</p>:data&&<>
      {!confirming&&<><div className="pdv-review-section-heading"><ClipboardList size={18}/><h3>Itens de todas as empresas</h3></div><ItemRows items={order.itens} pets={pets}/>
-     <section className="pdv-success-breakdown"><h3><WalletCards size={19}/> Recebimentos por empresa</h3>{data.reservation.operacoes.map(op=>{const prep=data.preparation.operacoes.find(a=>a.empresaId===op.empresaId);return <article className="pdv-success-company" key={op.empresaId}><header><span className="pdv-success-company-icon"><Store size={20}/></span><div><strong>{op.nome}</strong><small>CNPJ {op.cnpj}</small></div><b>{formatCurrency(op.valor)}</b></header><PaymentTags payments={selectedSale?.id===op.vendaId?selectedSale.pagamentos||[]:prep.pagamentos}/></article>;})}</section>
+     <section className="pdv-success-breakdown"><h3><WalletCards size={19}/> Recebimentos por empresa</h3>{data.reservation.operacoes.map(op=>{const prep=data.preparation.operacoes.find(a=>a.empresaId===op.empresaId);return <article className="pdv-success-company" key={op.empresaId}><header><span className="pdv-success-company-icon"><Store size={20}/></span><div><strong>{op.nome}</strong><small>CNPJ {op.cnpj}</small></div><b>{formatCurrency(op.valor)}</b></header><PaymentTags payments={selectedSale?.id===op.vendaId?selectedSale.pagamentos||[]:prep.pagamentos}/>{canViewFiscal&&op.empresaId===companyId&&op.vendaId&&op.status==="CONCLUIDA"&&<Link className="secondary-button" to={"/fiscal?venda="+encodeURIComponent(op.vendaId)}><ReceiptText size={16}/>Documentos fiscais</Link>}</article>;})}</section>
      {!eligible&&<p className="pdv-review-note"><ShieldCheck size={17}/> Estorno integral indisponível. Confira as permissões, autorizações e situação dos CNPJs.</p>}
      <p className="pdv-review-note"><ShieldCheck size={17}/> Operação conjunta. Não é permitido estornar vendas individuais desta comanda.</p></>}
      {confirming&&<section className="pdv-reversal-form">
@@ -109,3 +110,4 @@ export default function PdvUnifiedClosedSaleModal({order,companyId,organizationI
    </div>}
  </Modal>;
 }
+

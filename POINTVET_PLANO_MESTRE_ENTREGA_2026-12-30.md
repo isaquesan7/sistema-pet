@@ -313,3 +313,5 @@ Após homologação PR57 cancelamento de agenda, proprietário solicitou redesig
 
 ### NFC-e nativa — etapa 2A (20/12/2026)
 Etapa 1 publicada no Railway (PR #95, SHA 258b57ce8c72c84a87a291ceb99e3d748d212a47). Etapa 2A: motor fiscal próprio em branch isolada, ver POINTVET_NFCE_ETAPA2.md. Acesso fiscal real permanece bloqueado; não publicar antes de CI e autorização. Próxima etapa 2B: interface, outbox/reconciliação, revisão fiscal/cancelamento/contingência/inutilização, tributação 500/5405 e gates de segurança. Etapa 3: credenciamento e testes SEFAZ-BA em homologação, produção somente após aprovação específica.
+
+Etapa 2B — incremento de interface e integridade em PR #96: `POINTVET_NFCE_ETAPA2B.md`. Configuração A1/CSC, série/caixa, modos, atalhos PDV, validação e ações de documento, intenção durável por ativação e proteção contra estorno durante transmissão. Migração aditiva, sem voltar a emitir vendas históricas. Segurança: crítico resolvido no audit, ainda há alertas transitivos; não implantar até finalizar gates. A etapa tributária/contingência/inutilização e homologação real continuam pendentes.
