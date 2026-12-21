@@ -37,6 +37,14 @@ test("MEI and Simples internal retail payload with exact monetary totals and no 
  for(const mutate of [s=>s.itens[0].itemCatalogo.produto.somenteInsumo=true,s=>s.itens[0].itemCatalogo.tipo="SERVICO",s=>s.itens[0].itemCatalogo.fiscalConfig.cstCsosn="500",s=>s.itens[0].itemCatalogo.empresaId="other",s=>s.pagamentos[0].valor=20,s=>s.pagamentos[0].forma="CREDITO_CLIENTE",s=>s.status="ESTORNADA",s=>s.cliente={cpfCnpj:"11222333000181"}]){const s=sale();mutate(s);assert.throws(()=>buildSnapshot(s,cfg));}
  assert.equal(mapSefaz(204).uncertain,true);assert.equal(mapSefaz(217).uncertain,true);assert.equal(mapSefaz(656).uncertain,true);assert.equal(mapSefaz(782).uncertain,false);
 });
+test("BA: consumer identification boundary and CPF checksum",()=>{
+ const s=sale();s.itens=[{...s.itens[0],quantidade:1,valorUnitario:500,desconto:0,valorTotal:500}];s.subtotal=500;s.desconto=0;s.valorTotal=500;s.pagamentos[0].valor=500;
+ assert.throws(()=>buildSnapshot(s,cfg),/NFCE_DESTINATARIO_OBRIGATORIO_BA/);
+ s.cliente={cpfCnpj:"11111111111"};assert.throws(()=>buildSnapshot(s,cfg),/NFCE_DESTINATARIO_NAO_SUPORTADO/);
+ s.cliente={cpfCnpj:"529.982.247-25"};assert.equal(buildSnapshot(s,cfg).recipient,"52998224725");
+ s.itens[0].valorUnitario=499.99;s.itens[0].valorTotal=499.99;s.subtotal=499.99;s.valorTotal=499.99;s.pagamentos[0].valor=499.99;s.cliente=null;
+ assert.equal(buildSnapshot(s,cfg).recipient,null);
+});
 const stSale=()=>{
  const s=sale();
  const item={...s.itens[0].itemCatalogo};

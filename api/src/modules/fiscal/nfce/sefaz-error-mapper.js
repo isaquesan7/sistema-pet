@@ -4,7 +4,7 @@ const messages={
   108:"SEFAZ temporariamente indisponível.",109:"SEFAZ sem previsão de retorno.",656:"SEFAZ limitou consultas. Aguarde antes de repetir.",
   215:"XML fora do leiaute fiscal. Revise a configuração.",225:"XML do lote não atende ao leiaute.",242:"Mensagem SOAP inválida.",213:"Certificado não corresponde ao emitente.",
   280:"Certificado inválido.",281:"Certificado vencido.",301:"Irregularidade fiscal do emitente.",302:"Irregularidade fiscal do destinatário.",303:"Destinatário não habilitado.",
-  337:"CFOP incompatível com MEI.",382:"CFOP incompatível com CSOSN.",462:"Código de segurança CSC não cadastrado.",463:"CSC revogado.",464:"CSC não corresponde à UF.",
+  337:"CFOP incompatível com MEI.",382:"CFOP incompatível com CSOSN.",386:"CFOP incompatível com CSOSN.",462:"Código de segurança CSC não cadastrado.",463:"CSC revogado.",464:"CSC não corresponde à UF.",
   590:"Regime tributário incompatível com tributação.",600:"CSOSN incompatível com NFC-e.",778:"NCM inválido ou inexistente.",782:"CSOSN inválido para MEI.",865:"Valores de pagamentos menores que o total da nota.",
   501:"Prazo de cancelamento ultrapassado.",573:"Evento duplicado. Consulte o protocolo."
 };
@@ -28,7 +28,8 @@ export function friendlyLocal(code){
     NFCE_CAIXA_INDEFINIDO:"Não foi possível identificar um único caixa para a venda.",
     NFCE_ACRESCIMO_NAO_SUPORTADO:"Acréscimos ainda requerem um fluxo fiscal validado.",
     NFCE_VALORES_INVALIDOS:"Os valores dos itens, descontos e pagamentos não conferem.",
-    NFCE_DESTINATARIO_NAO_SUPORTADO:"O destinatário não é compatível com a NFC-e inicial.",
+    NFCE_DESTINATARIO_NAO_SUPORTADO:"Informe um CPF válido de consumidor final. CNPJ e outros destinatários ainda não fazem parte do piloto.",
+    NFCE_DESTINATARIO_OBRIGATORIO_BA:"Na Bahia, identifique o consumidor nas vendas a partir de R$ 500,00. O piloto aceita CPF válido.",
     NFCE_CREDENCIAL_AUSENTE_OU_VENCIDA:"Cadastre um certificado A1 válido e CSC de homologação.",
     NFCE_SERIE_NAO_CONFIGURADA:"Configure a série NFC-e do caixa neste ambiente.",
     NFCE_CERTIFICADO_INVALIDO:"Certificado inválido ou senha incorreta.",

@@ -8,6 +8,15 @@ const cents=value=>{const n=Number(value);if(!Number.isFinite(n)||n<0||!Number.i
 const money=n=>(n/100).toFixed(2);
 const text=(v,max)=>String(v??"").trim().slice(0,max);
 const digits=v=>String(v??"").replace(/\D/g,"");
+function validCpf(cpf){
+  if(!/^\d{11}$/.test(cpf)||/^(\d)\1{10}$/.test(cpf))return false;
+  for(const length of [9,10]){
+    const sum=Array.from(cpf.slice(0,length)).reduce((n,d,i)=>n+Number(d)*(length+1-i),0);
+    const digit=(sum*10)%11;
+    if(Number(cpf[length])!==(digit===10?0:digit))return false;
+  }
+  return true;
+}
 // Retention values are apportioned by sold units with integer rounding to cents.
 const units4=v=>BigInt(String(v).split(".")[0])*10000n+BigInt((String(v).split(".")[1]||"").padEnd(4,"0"));
 function retainedCents(value,q){
@@ -54,7 +63,8 @@ export function buildSnapshot(venda,config){
   const terminals=new Set(payments.map(p=>p.sessaoCaixa.caixaId));if(terminals.size!==1)fail("NFCE_CAIXA_INDEFINIDO");
   // Only identified CPF consumers in the initial NFC-e flow; do not issue B2B by assumption.
   const recipient=digits(venda.cliente?.cpfCnpj);
-  if(recipient && recipient.length!==11)fail("NFCE_DESTINATARIO_NAO_SUPORTADO");
+  if(recipient && !validCpf(recipient))fail("NFCE_DESTINATARIO_NAO_SUPORTADO");
+  if(e.estado==="BA"&&total>=50000&&!recipient)fail("NFCE_DESTINATARIO_OBRIGATORIO_BA");
   return {caixaId:[...terminals][0],crt:config.crt,emit:{cnpj:digits(e.cnpj),ie:digits(e.inscricaoEstadual),nome:text(e.razaoSocial,60),fantasia:text(e.nomeFantasia,60),cep:digits(e.cep),rua:text(e.logradouro,60),numero:text(e.numero,60),bairro:text(e.bairro,60),cidade:text(e.cidade,60),uf:e.estado,ibge:config.codigoMunicipioIbge,complemento:text(e.complemento,60)},recipient:recipient||null,items,total,payments:payments.map(p=>({id:p.id,code:PAY[p.forma],value:cents(p.valor)}))};
 }
 export function localIso(date,uf){
