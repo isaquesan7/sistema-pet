@@ -9,8 +9,12 @@ import InlineNotice from "./InlineNotice.jsx";
 import Modal from "./Modal.jsx";
 import ClinicalRichEditor,{emptyClinicalRecord,recordHtml} from "./ClinicalRichEditor.jsx";
 import "../clinical-issuance.css";
+import "../clinical-prescription-paper.css";
+import prescriptionPaperCss from "../clinical-prescription-paper.css?inline";
+import {prescriptionMarkup} from "../lib/clinical-prescription-paper.js";
+import {CUSTOM,QUANTITY_UNITS,ROUTES,CONCENTRATION_UNITS,DOSE_UNITS,DURATION_UNITS,DURATION_MODES,FREQUENCIES,blankStructuredMedication,numericDraft,serializeMedication} from "../lib/clinical-prescription.js";
 const blankIdentity=()=>({crmv:"",registroEstabelecimento:"",cpfTutor:"",enderecoTutor:"",idadePet:"",telefoneProfissional:"",enderecoProfissional:"",confirmaResponsabilidade:false});
-const blankItem=()=>({key:crypto.randomUUID(),itemCatalogoId:null,medicamento:"",formula:"FARMACIA",concentracao:"",dose:"",via:"",frequencia:"",duracao:"",quantidade:"",orientacao:""});
+const blankItem=()=>({key:crypto.randomUUID(),itemCatalogoId:null,medicamento:"",formula:"FARMACIA",orientacao:"",...blankStructuredMedication()});
 const dateFmt=v=>v?new Date(v).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"}):"—";
 const dateOnly=v=>v?.split("-").reverse().join("/")||"—";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -19,6 +23,7 @@ const textOf=doc=>(doc?.children||[]).map(function walk(x){return x.t==="text"?x
 function identityPreview(d,f){return {empresa:{...d.empresa,registroCrmv:f.registroEstabelecimento},tutor:{...d.tutor,cpf:String(d.tutor.cpf||"").replace(/\D/g,"").length===11?d.tutor.cpf:f.cpfTutor,endereco:d.tutor.enderecoCompleto?d.tutor.endereco:f.enderecoTutor},pet:{...d.pet,idadeInformada:d.pet.nascimento?null:f.idadePet},profissional:{...d.profissional,crmv:f.crmv.trim().toUpperCase(),telefone:d.profissional.telefone||f.telefoneProfissional,endereco:d.empresa.enderecoCompleto?d.empresa.endereco:f.enderecoProfissional}};}
 const sex=v=>({MACHO:"Macho",FEMEA:"Fêmea",NAO_INFORMADO:"Não informado"}[v]||"Não informado");
 function documentMarkup(snapshot,{draft=false,copy=""}={}){
+ if(snapshot.tipo==="RECEITA"&&snapshot.identificacao.empresa.marca)return prescriptionMarkup(snapshot,{draft,copy,recordHtml,textOf,dateFmt,dateOnly,sex});
  const {empresa:e,tutor:t,pet:p,profissional:v}=snapshot.identificacao;
  const header=`<header class="paper-header"><div><h2>${val(e.nome)}</h2><p>${val(e.razaoSocial)} · CNPJ ${val(e.cnpj)}<br>Registro do estabelecimento: ${val(e.registroCrmv)}<br>${val(e.endereco||v.endereco)}<br>${[e.telefone,e.email].filter(Boolean).map(esc).join(" · ")}</p></div><div class="paper-date">${esc(copy)}<br>${esc(draft?"Data prevista":"Emissão")}: ${esc(dateFmt(snapshot.emitidoEm))}</div></header>
  <h1>${esc(snapshot.titulo)}</h1>
@@ -35,7 +40,7 @@ const paperCss=`*{box-sizing:border-box}body{margin:0;background:white;color:#17
 function printSnapshot(s){
  const win=window.open("","_blank");if(!win)throw Error("Permita a abertura de novas abas para imprimir.");
  win.opener=null;
- try{win.document.open();win.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(s.titulo)+'</title><style>'+paperCss+'</style></head><body>'+documentMarkup(s,{copy:"1ª via · responsável"})+documentMarkup(s,{copy:"2ª via · arquivo clínico"})+'</body></html>');win.document.close();win.focus();win.print();}catch(err){win.close();throw err;}
+ try{win.document.open();win.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+esc(s.titulo)+'</title><style>'+paperCss+prescriptionPaperCss+'</style></head><body>'+documentMarkup(s,{copy:"1ª via · responsável"})+documentMarkup(s,{copy:"2ª via · arquivo clínico"})+'</body></html>');win.document.close();const pending=Array.from(win.document.images||[]).filter(img=>!img.complete);const print=()=>{if(!win.closed){win.focus();win.print();}};if(pending.length){let timer;Promise.race([Promise.all(pending.map(img=>new Promise(resolve=>{img.addEventListener("load",resolve,{once:true});img.addEventListener("error",resolve,{once:true});if(img.complete)resolve();}))),new Promise(resolve=>{timer=setTimeout(resolve,4000);})]).then(()=>{clearTimeout(timer);print();});}else print();}catch(err){win.close();throw err;}
 }
 const input=(label,value,change,other={})=><FormField label={label}><input className="form-control" value={value} onChange={e=>change(e.target.value)} {...other}/></FormField>;
 function Identification({data,fields,setFields}){
@@ -50,12 +55,29 @@ function Identification({data,fields,setFields}){
  {!data.empresa.enderecoCompleto&&input("Endereço profissional completo *",fields.enderecoProfissional,v=>set("enderecoProfissional",v))}
  </div><label className="check-card check-card--compact"><input type="checkbox" checked={fields.confirmaResponsabilidade} onChange={e=>set("confirmaResponsabilidade",e.target.checked)}/><span><strong>Confirmo que sou o médico-veterinário responsável por esta emissão.</strong><small>Os complementos ficam somente nesta emissão. O documento requer assinatura manual.</small></span></label></section>;
 }
+const options=(list,custom=true)=><><option value="">Selecionar</option>{list.map(v=><option key={v} value={v}>{v}</option>)}{custom&&<option value={CUSTOM}>Outro (especificar)</option>}</>;
+function NumericField({label,value,onChange,disabled=false}){
+ return <FormField label={label}><input className="form-control" type="text" inputMode="decimal" aria-label={label} placeholder="0" value={value} disabled={disabled} onChange={e=>{if(numericDraft(e.target.value))onChange(e.target.value);}}/></FormField>;
+}
+function SelectField({label,value,onChange,list,custom=true}){
+ return <FormField label={label}><StyledSelect aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options(list,custom)}</StyledSelect></FormField>;
+}
+function PairField({item,change,field,label,units,required=false,standalone=[],customLabel="Detalhar",maxLength=75}){
+ const unit=item[field+"Unidade"],custom=unit===CUSTOM,quantity=field==="quantidade";
+ return <div className="pv-rx-pair"><NumericField label={label+(required?" *":"")} value={custom&&!quantity||standalone.includes(unit)?"":item[field+"Valor"]} disabled={custom&&!quantity||standalone.includes(unit)} onChange={v=>change(field+"Valor",v)}/><SelectField label={field==="duracao"?"Período":"Unidade de "+label.toLowerCase()} value={unit} list={[...units,...standalone]} onChange={v=>change(field+"Unidade",v)}/>{custom&&<div className="pv-rx-custom">{input(customLabel,item[field+"Outra"],v=>change(field+"Outra",v),{maxLength})}</div>}</div>;
+}
 function Medication({item,index,products,update,remove,count}){
  const change=(k,v)=>update(item.key,{[k]:v});
- return <article className="pv-issuance-med"><header><span className="pv-clinical-section-icon" data-tone="blue"><Pill size={19}/></span><strong>Medicamento {index+1}</strong><button type="button" className="table-action pv-clinical-danger" disabled={count===1} aria-label={"Remover medicamento "+(index+1)} onClick={()=>remove(item.key)}><Trash2 size={17}/></button></header>
- <div className="form-grid form-grid--2"><FormField label="Tipo de fórmula"><StyledSelect aria-label={"Tipo de fórmula "+(index+1)} value={item.formula} onChange={e=>change("formula",e.target.value)}><option value="FARMACIA">Farmácia</option><option value="MANIPULADA">Fórmula manipulada</option></StyledSelect></FormField><FormField label="Buscar no catálogo (opcional)"><StyledSelect aria-label={"Catálogo medicamento "+(index+1)} value={item.itemCatalogoId||""} onChange={e=>{const selected=products.find(p=>p.id===e.target.value);update(item.key,{itemCatalogoId:selected?.id||null,medicamento:selected?.nome||item.medicamento});}}><option value="">Informar manualmente</option>{products.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></FormField>
- {input("Medicamento / fórmula *",item.medicamento,v=>change("medicamento",v),{maxLength:240})}{input("Quantidade e unidade *",item.quantidade,v=>change("quantidade",v),{maxLength:100})}{input("Via de uso / administração *",item.via,v=>change("via",v),{maxLength:100,placeholder:"Informe a via"})}{input("Concentração",item.concentracao,v=>change("concentracao",v))}{input("Dose",item.dose,v=>change("dose",v))}{input("Frequência",item.frequencia,v=>change("frequencia",v))}{input("Duração",item.duracao,v=>change("duracao",v))}
- <FormField label="Posologia e instruções de uso *" className="form-field--span-2"><textarea className="form-control" rows="3" maxLength={4000} value={item.orientacao} onChange={e=>change("orientacao",e.target.value)}/></FormField></div></article>;
+ const complexFrequency=["A cada","Vezes por período"].includes(item.frequencia);
+ return <article className="pv-issuance-med pv-rx-med"><header><span className="pv-clinical-section-icon" data-tone="blue"><Pill size={19}/></span><strong>{item.medicamento.trim()||"Medicamento "+(index+1)}</strong><button type="button" className="table-action pv-clinical-danger" disabled={count===1} aria-label={"Remover medicamento "+(index+1)} onClick={()=>remove(item.key)}><Trash2 size={17}/></button></header>
+ <div className="pv-rx-group"><h3><Pill size={16}/> Medicamento e apresentação</h3><div className="form-grid form-grid--2"><FormField label="Tipo de fórmula"><StyledSelect aria-label={"Tipo de fórmula "+(index+1)} value={item.formula} onChange={e=>change("formula",e.target.value)}><option value="FARMACIA">Farmácia</option><option value="MANIPULADA">Fórmula manipulada</option></StyledSelect></FormField><FormField label="Buscar no catálogo (opcional)"><StyledSelect aria-label={"Catálogo medicamento "+(index+1)} value={item.itemCatalogoId||""} onChange={e=>{const selected=products.find(p=>p.id===e.target.value);update(item.key,{itemCatalogoId:selected?.id||null,medicamento:selected?.nome||item.medicamento});}}><option value="">Informar manualmente</option>{products.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</StyledSelect></FormField>
+ {input("Medicamento / fórmula *",item.medicamento,v=>change("medicamento",v),{maxLength:240})}<PairField item={item} change={change} field="quantidade" label="Quantidade" units={QUANTITY_UNITS} required customLabel="Unidade personalizada" maxLength={70}/>
+ <PairField item={item} change={change} field="concentracao" label="Concentração" units={CONCENTRATION_UNITS} customLabel="Concentração personalizada"/>
+ <div><SelectField label="Via de uso / administração *" value={item.via} onChange={v=>change("via",v)} list={ROUTES}/>{item.via===CUSTOM&&input("Via personalizada",item.viaOutra,v=>change("viaOutra",v),{maxLength:100})}</div></div></div>
+ <div className="pv-rx-group"><h3><PenLine size={16}/> Posologia</h3><div className="form-grid form-grid--2"><PairField item={item} change={change} field="dose" label="Dose" units={DOSE_UNITS} customLabel="Dose personalizada"/>
+ <div><SelectField label="Frequência" value={item.frequencia} onChange={v=>update(item.key,{frequencia:v,frequenciaPeriodo:"",frequenciaValor:""})} list={FREQUENCIES}/>{complexFrequency&&<div className="pv-rx-pair pv-rx-frequency"><NumericField label={item.frequencia==="A cada"?"Intervalo":"Número de vezes"} value={item.frequenciaValor} onChange={v=>change("frequenciaValor",v)}/><SelectField label="Unidade de frequência" value={item.frequenciaPeriodo} onChange={v=>change("frequenciaPeriodo",v)} list={item.frequencia==="A cada"?["hora(s)","dia(s)","semana(s)"]:["dia","semana","mês"]} custom={false}/></div>}{item.frequencia===CUSTOM&&input("Frequência personalizada",item.frequenciaOutra,v=>change("frequenciaOutra",v),{maxLength:120})}</div>
+ <PairField item={item} change={change} field="duracao" label="Duração" units={DURATION_UNITS} standalone={DURATION_MODES} customLabel="Duração personalizada"/>
+ <FormField label="Posologia e instruções de uso *" className="form-field--span-2"><textarea className="form-control" rows="3" maxLength={4000} placeholder="Descreva as orientações específicas para o responsável." value={item.orientacao} onChange={e=>change("orientacao",e.target.value)}/></FormField></div></div></article>;
 }
 export default function ClinicalIssuance({kind,detail,products=[],companyId,orgId,canEdit,refresh,onDraft,onBusy}){
  const rx=kind==="RECEITA",path=`/consultorio/atendimentos/${detail.id}/${rx?"prescricoes":"documentos"}`,queryKey=["clinical-issuance-context",orgId,companyId,detail.id,kind],qc=useQueryClient();
@@ -72,8 +94,8 @@ export default function ClinicalIssuance({kind,detail,products=[],companyId,orgI
  function makePreview(){
   if(!data)return;setError("");
   const content=richRef.current;
-  const identificacao=identityPreview(data,fields),itens=items.map(({key:_key,...i})=>({...i,medicamento:i.medicamento.trim(),quantidade:i.quantidade.trim(),via:i.via.trim(),orientacao:i.orientacao.trim()}));
-  if(rx&&itens.some(i=>!i.medicamento||!i.quantidade||!i.via||!i.orientacao)){setError("Preencha medicamento, quantidade, via e instruções de uso de todos os itens.");return;}
+  const identificacao=identityPreview(data,fields);let itens=[];
+  if(rx){for(const [index,item] of items.entries()){try{itens.push(serializeMedication(item));}catch(e){setError("Medicamento "+(index+1)+": "+e.message);return;}}}
   const titulo=rx?"Receituário simples":typeId==="OUTRO"?title.trim():label;
   if(!rx&&(!titulo||!textOf(content))){setError("Preencha o título e o conteúdo do documento.");return;}
   setPreview({version:1,tipo:kind,titulo,identificacao,emitidoEm:query.data.dataPrevia,...(rx?{itens,orientacoes:content}:{tipoId:typeId,conteudo:content})});
