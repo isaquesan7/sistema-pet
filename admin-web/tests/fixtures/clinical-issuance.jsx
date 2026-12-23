@@ -44,6 +44,29 @@ const fill=(label,value,root=document)=>{const el=field(label,root);assert(el,"m
 const choose=async(label,value)=>{const trigger=document.querySelector('button[role="combobox"][aria-label="'+label+'"]');assert(trigger,"missing select "+label);trigger.scrollIntoView({block:"center",behavior:"instant"});trigger.click();const option=await until(()=>[...document.querySelectorAll('[role="option"]')].find(x=>x.textContent.trim()===value),"option "+value);option.click();};
 const rich=(label,html)=>{const el=document.querySelector('[aria-label="'+label+'"]');assert(el,"missing editor");el.innerHTML=html;el.dispatchEvent(new Event("input",{bubbles:true}));};
 const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow");
+const compactLayout=()=>{
+ const paper=document.querySelector(".pv-paper.paper-rx-v2"),med=paper.querySelector(".rx-med"),facts=med.querySelector(".rx-facts"),items=[...facts.querySelectorAll(".rx-fact")];
+ assert(items.length===5,"quantity, concentration, dose, frequency and duration must all be present");
+ assert(getComputedStyle(facts).display==="flex"&&getComputedStyle(facts).flexWrap==="wrap","dosage facts must flow inline and wrap when needed");
+ assert(items.every(x=>getComputedStyle(x.querySelector("small")).display==="inline"&&getComputedStyle(x.querySelector("strong")).display==="inline"),"labels and values must share a line");
+ assert(items.every(x=>x.getBoundingClientRect().right<=facts.getBoundingClientRect().right+2),"dosage facts overflow the paper");
+ // Exercise the same live stylesheet at A4 content width (180 mm).
+ const sample=paper.cloneNode(true);sample.style.cssText+=";position:absolute;left:-10000px;top:0;width:680px;max-width:none;padding:0;box-sizing:border-box";
+ document.body.append(sample);
+ try {
+  const original=sample.querySelector(".rx-med"),row=original.querySelector(".rx-facts"),first=[...row.querySelectorAll(".rx-fact")];
+  assert(first.every(x=>Math.abs(x.getBoundingClientRect().top-first[0].getBoundingClientRect().top)<2),"standard five facts must fit one line at A4 width");
+  assert(original.getBoundingClientRect().height<105,"short medication takes too much vertical space");
+  assert(getComputedStyle(original).breakInside==="avoid","ordinary medication should stay together when paginated");
+  for(let i=1;i<5;i++){const item=original.cloneNode(true);item.querySelector(".rx-med-top strong").textContent="Medicamento sintético "+(i+1);original.parentNode.insertBefore(item,sample.querySelector(".rx-sign"));}
+  const all=[...sample.querySelectorAll(".rx-med")];assert(all.length===5,"multiple medications absent");
+  const long=all.at(-1);long.querySelector(".rx-fact:last-child strong").textContent="Orientação personalizada ".repeat(12)+"FINAL";
+  long.querySelector(".rx-instructions p").textContent="Instrução clínica extensa ".repeat(20)+"FIM";
+  assert(long.querySelector(".rx-instructions").textContent.endsWith("FIM")&&long.querySelector(".rx-facts").textContent.includes("FINAL"),"long clinical text must be preserved");
+  assert(long.scrollWidth<=long.clientWidth+2,"long clinical text must wrap without clipping");
+  assert(all.slice(0,4).reduce((n,x)=>n+x.getBoundingClientRect().height,0)<420,"four standard medications should remain compact");
+ }finally{sample.remove();}
+};
 const fail=e=>{document.documentElement.dataset.issueTest="fail";document.documentElement.dataset.issueError=String(e?.stack||e)};
 window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));
 async function identity(){await until(()=>field("CRMV do profissional *"),"identity");fill("CRMV do profissional *","CRMV-BA 123");fill("Registro CRMV do estabelecimento *","Registro CI");document.querySelector(".pv-issuance-ident input[type=checkbox]").click();}
@@ -51,10 +74,10 @@ async function run(){
  (await until(()=>button("Nova receita"),"new prescription")).click();await identity();layout();
  fill("Medicamento / fórmula *","Produto CI");fill("Quantidade *","1");await choose("Unidade de quantidade","unidade(s)");await choose("Via de uso / administração *","Outro (especificar)");fill("Via personalizada","Via informada");fill("Concentração","2,5");await choose("Unidade de concentração","mg/mL");fill("Dose","0,5");await choose("Unidade de dose","mL");await choose("Frequência","A cada");fill("Intervalo","12");await choose("Unidade de frequência","hora(s)");fill("Duração","3");await choose("Período","dia(s)");fill("Posologia e instruções de uso *","Texto sintético");
  rich("Informações complementares","<p>Observação <strong>formatada</strong></p>");await new Promise(r=>setTimeout(r,50));
- button("Visualizar prévia").click();await until(()=>button("Confirmar emissão"),"preview");assert(writes.length===0,"draft persisted before confirmation");assert(document.querySelector(".pv-paper").textContent.includes("Tutor CI"),"identity missing");assert(document.querySelector(".pv-paper strong")&&document.querySelector(".pv-paper .paper-rich strong")?.textContent==="formatada","rich formatting lost: "+document.querySelector(".pv-paper").innerHTML.slice(0,2200));assert(document.querySelector(".rx-watermark")?.getAttribute("src")==="https://example.test/brand.png","brand missing");assert(document.querySelector(".rx-facts").textContent.includes("2,5 mg/mL"),"concentration missing");layout();
+ button("Visualizar prévia").click();await until(()=>button("Confirmar emissão"),"preview");assert(writes.length===0,"draft persisted before confirmation");assert(document.querySelector(".pv-paper").textContent.includes("Tutor CI"),"identity missing");assert(document.querySelector(".pv-paper strong")&&document.querySelector(".pv-paper .paper-rich strong")?.textContent==="formatada","rich formatting lost: "+document.querySelector(".pv-paper").innerHTML.slice(0,2200));assert(document.querySelector(".rx-watermark")?.getAttribute("src")==="https://example.test/brand.png","brand missing");assert(document.querySelector(".rx-facts").textContent.includes("2,5 mg/mL"),"concentration missing");compactLayout();layout();
  button("Voltar para editar").click();await until(()=>field("Quantidade *")?.value==="1","edit retained");fill("Quantidade *","2");button("Visualizar prévia").click();await until(()=>button("Confirmar emissão")&&!button("Confirmar emissão").disabled,"ready");button("Confirmar emissão").click();
  await until(()=>button("Imprimir duas vias")&&!button("Imprimir duas vias").disabled,"issued result");assert(writes.length===1&&writes[0].body.itens[0].quantidade==="2 unidades","edit before emission");assert(writes[0].body.itens[0].dose==="0,5 mL"&&writes[0].body.itens[0].frequencia==="A cada 12 horas"&&writes[0].body.itens[0].duracao==="3 dias","structured fields not emitted");assert(writes[0].body.contextoHash==="a".repeat(64),"context revision absent");
- button("Imprimir duas vias").click();assert(printed.includes("1ª via")&&printed.includes("2ª via")&&printed.includes("CRMV-BA 123")&&printed.includes("rx-watermark")&&printed.includes("brand.png"),"print copies or identity missing");
+ button("Imprimir duas vias").click();assert(printed.includes("1ª via")&&printed.includes("2ª via")&&printed.includes("CRMV-BA 123")&&printed.includes("rx-watermark")&&printed.includes("brand.png"),"print copies or identity missing");const printDoc=new DOMParser().parseFromString(printed,"text/html");assert(printDoc.querySelectorAll(".rx-fact").length===10&&printDoc.querySelectorAll(".rx-instructions").length===2,"compact layout must appear on both printed copies");
  button("Voltar à lista").click();await until(()=>button("Consultar"),"history");button("Consultar").click();await until(()=>button("Imprimir duas vias"),"reprint");button("Voltar à lista").click();
  button("Documentos").click();(await until(()=>button("Novo documento"),"docs")).click();await identity();
  document.querySelector('[aria-label="Cadastrar tipo de documento"]').click();await until(()=>field("Nome do tipo *"),"type modal");fill("Nome do tipo *","Declaração CI");button("Cadastrar tipo").click();await until(()=>field("Título do documento")?.value==="Declaração CI","custom title");assert(field("Título do documento").disabled,"canonical title editable");
