@@ -134,34 +134,22 @@ export async function login({ email, senha, ip, userAgent, manterConectado = fal
   const senhaCorreta = await bcrypt.compare(senha, usuario.senhaHash);
   if (!senhaCorreta) throw new Error("CREDENCIAIS_INVALIDAS");
 
-  const sessao = await prisma.sessaoUsuario.create({
-    data: {
-      usuarioId: usuario.id,
-      refreshTokenHash: "TEMPORARIO",
-      ip,
-      userAgent,
-      lembrarConectado: Boolean(manterConectado),
-      expiresAt: calcularExpiracao(Boolean(manterConectado)),
-    },
+  // Serialize creation with password recovery: a password verified just before
+  // a reset cannot create a new surviving session afterwards.
+  const {accessToken,refreshToken}=await prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id"=${usuario.id} FOR UPDATE`;
+    const current=await tx.usuario.findUnique({where:{id:usuario.id},select:{email:true,senhaHash:true,status:true}});
+    if(!current||current.status!=="ATIVO"||current.senhaHash!==usuario.senhaHash||current.email!==usuario.email)throw new Error("CREDENCIAIS_INVALIDAS");
+    const sessao=await tx.sessaoUsuario.create({data:{
+      usuarioId:usuario.id,refreshTokenHash:"TEMPORARIO",ip,userAgent,
+      lembrarConectado:Boolean(manterConectado),expiresAt:calcularExpiracao(Boolean(manterConectado))
+    }});
+    const accessToken=gerarAccessToken(usuario,sessao.id);
+    const refreshToken=gerarRefreshToken(usuario.id,sessao.id,Boolean(manterConectado));
+    await tx.sessaoUsuario.update({where:{id:sessao.id},data:{refreshTokenHash:hashToken(refreshToken)}});
+    await tx.usuario.update({where:{id:usuario.id},data:{ultimoAcesso:new Date()}});
+    return {accessToken,refreshToken};
   });
-
-  const accessToken = gerarAccessToken(usuario, sessao.id);
-  const refreshToken = gerarRefreshToken(
-    usuario.id,
-    sessao.id,
-    Boolean(manterConectado)
-  );
-
-  await prisma.$transaction([
-    prisma.sessaoUsuario.update({
-      where: { id: sessao.id },
-      data: { refreshTokenHash: hashToken(refreshToken) },
-    }),
-    prisma.usuario.update({
-      where: { id: usuario.id },
-      data: { ultimoAcesso: new Date() },
-    }),
-  ]);
 
   return {
     accessToken,
@@ -207,14 +195,16 @@ export async function refresh({ refreshToken, ip, userAgent }) {
     sessao.lembrarConectado
   );
 
-  await prisma.sessaoUsuario.update({
-    where: { id: sessao.id },
+  const claim=await prisma.sessaoUsuario.updateMany({
+    where: { id: sessao.id,revokedAt:null,refreshTokenHash:sessao.refreshTokenHash },
     data: {
       refreshTokenHash: hashToken(novoRefreshToken),
       ip: ip || sessao.ip,
       userAgent: userAgent || sessao.userAgent,
     },
   });
+
+  if(claim.count!==1)throw new Error("REFRESH_TOKEN_INVALIDO");
 
   return {
     accessToken: novoAccessToken,

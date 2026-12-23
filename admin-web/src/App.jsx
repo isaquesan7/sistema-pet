@@ -8,6 +8,7 @@ import CompanySelectPage from "./pages/CompanySelectPage.jsx";
 import CatalogPage from "./pages/CatalogPage.jsx";
 import DashboardV2Page from "./pages/DashboardV2Page.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import PasswordRecoveryPage from "./pages/PasswordRecoveryPage.jsx";
 import PetsPage from "./pages/PetsPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import EmployeesPage from "./pages/EmployeesPage.jsx";
@@ -33,6 +34,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/recuperar-senha" element={<PasswordRecoveryPage />} />
       <Route path="/comecar" element={<OnboardingPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<RequirePlatformAdmin />}>

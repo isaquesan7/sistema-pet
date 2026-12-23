@@ -672,6 +672,7 @@ model Usuario {
   eventosFluxoFiscalCi EventoFluxoFiscalUnificadoCi[] @relation("EventoFluxoFiscalCiResponsavel")
 
   alteracaoEmailPendente AlteracaoEmailPendente?
+  recuperacaoSenha RecuperacaoSenha?
   sessoesCaixaAbertas  SessaoCaixa[] @relation("SessaoCaixaAbertura")
   sessoesCaixaFechadas SessaoCaixa[] @relation("SessaoCaixaFechamento")
 
@@ -3957,3 +3958,13 @@ model EventoFluxoFiscalUnificadoCi {
 }
 
 
+
+model RecuperacaoSenha {
+  usuarioId String @id
+  tokenHash String @unique
+  credencialHash String
+  solicitadoEm DateTime
+  expiraEm DateTime
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  @@map("recuperacoes_senha")
+}

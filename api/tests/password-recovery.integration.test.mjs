@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import bcrypt from "bcryptjs";
+const dbUrl=new URL(process.env.DATABASE_URL||"postgresql://invalid/invalid");
+assert.equal(process.env.NODE_ENV,"test");
+assert.ok(["localhost","127.0.0.1"].includes(dbUrl.hostname)&&dbUrl.pathname==="/pointvet_unified_ci","Disposable CI database required");
+const {default:prisma}=await import("../src/config/prisma.js");
+const {requestPasswordRecovery,redeemPasswordRecovery,fingerprint,validSecret,validNewPassword,RECOVERY_TTL_MS}=await import("../src/modules/auth/password-recovery.service.js");
+process.env.JWT_ACCESS_SECRET="synthetic-ci-secret-access-not-production";
+process.env.JWT_REFRESH_SECRET="synthetic-ci-secret-refresh-not-production";
+const auth=await import("../src/modules/auth/auth.service.js");
+test("recovery proves email possession, enforces expiry and durable single use, revokes sessions and preserves account",async()=>{
+ const suffix=randomUUID(),email="recover-"+suffix+"@example.test",second="other-"+suffix+"@example.test",inactive="disabled-"+suffix+"@example.test";
+ const initial="Clinical-test-password-1",next="Clinical-test-password-2",changed="Clinical-test-password-3";
+ const originalHash=await bcrypt.hash(initial,4);
+ const user=await prisma.usuario.create({data:{nome:"Synthetic recovery admin",email,senhaHash:originalHash,superAdmin:true}});
+ const other=await prisma.usuario.create({data:{nome:"Synthetic other",email:second,senhaHash:originalHash}});
+ const disabled=await prisma.usuario.create({data:{nome:"Synthetic disabled",email:inactive,senhaHash:originalHash,status:"INATIVO"}});
+ const messages=[],send=async m=>{messages.push(m);},tokenFrom=m=>m.text.match(/#token=([A-Za-z0-9_-]{43})/)?.[1];
+ let time=new Date(),now=()=>time;
+ try{
+  const session=await auth.login({email,senha:initial});
+  await prisma.alteracaoEmailPendente.create({data:{usuarioId:user.id,emailNovo:"unused-"+suffix+"@example.test",codigoHash:"synthetic",expiraEm:new Date(Date.now()+60000)}});
+  await Promise.all([requestPasswordRecovery(prisma,email,send,{now}),requestPasswordRecovery(prisma,email,send,{now}),requestPasswordRecovery(prisma,"missing-"+suffix+"@example.test",send,{now}),requestPasswordRecovery(prisma,inactive,send,{now})]);
+  assert.equal(messages.length,1);assert.equal(messages[0].to,email);
+  assert.match(messages[0].text,/https:\/\/app\.pointvet\.com\.br\/recuperar-senha#token=/);
+  const token=tokenFrom(messages[0]);assert.ok(validSecret(token));assert.ok(validNewPassword(next));assert.equal(validNewPassword("a".repeat(73)),false);
+  const pending=await prisma.recuperacaoSenha.findUnique({where:{usuarioId:user.id}});
+  assert.equal(pending.tokenHash,fingerprint(token));assert.notEqual(pending.tokenHash,token);
+  assert.equal((await prisma.usuario.findUnique({where:{id:user.id}})).senhaHash,originalHash);
+  assert.equal(await redeemPasswordRecovery(prisma,"A".repeat(43),next,{now}),null);
+  assert.equal(await redeemPasswordRecovery(prisma,token,"small",{now}),null);
+  const results=await Promise.all([redeemPasswordRecovery(prisma,token,next,{now}),redeemPasswordRecovery(prisma,token,changed,{now})]);
+  assert.equal(results.filter(Boolean).length,1);
+  const accepted=results[0]?next:changed;
+  assert.equal(await redeemPasswordRecovery(prisma,token,initial,{now}),null);
+  const saved=await prisma.usuario.findUnique({where:{id:user.id}});
+  assert.equal(saved.email,email);assert.equal(saved.nome,"Synthetic recovery admin");assert.equal(saved.superAdmin,true);
+  assert.ok(await bcrypt.compare(accepted,saved.senhaHash));assert.equal((await prisma.usuario.findUnique({where:{id:other.id}})).senhaHash,originalHash);
+  assert.equal(await prisma.sessaoUsuario.count({where:{usuarioId:user.id,revokedAt:null}}),0);
+  assert.equal(await prisma.alteracaoEmailPendente.count({where:{usuarioId:user.id}}),0);
+  await assert.rejects(auth.refresh({refreshToken:session.refreshToken}),/REFRESH_TOKEN_INVALIDO/);
+  await assert.rejects(auth.login({email,senha:initial}),/CREDENCIAIS_INVALIDAS/);
+  assert.ok((await auth.login({email,senha:accepted})).accessToken);
+  await requestPasswordRecovery(prisma,second,send,{now});
+  const expired=tokenFrom(messages.at(-1));time=new Date(time.getTime()+RECOVERY_TTL_MS+1);
+  assert.equal(await redeemPasswordRecovery(prisma,expired,next,{now}),null);
+  await requestPasswordRecovery(prisma,second,send,{now});
+  const stale=tokenFrom(messages.at(-1));
+  await prisma.usuario.update({where:{id:other.id},data:{senhaHash:await bcrypt.hash(changed,4)}});
+  assert.equal(await redeemPasswordRecovery(prisma,stale,next,{now}),null);
+  time=new Date(time.getTime()+RECOVERY_TTL_MS+1);
+  await assert.rejects(requestPasswordRecovery(prisma,second,async()=>{throw Error("synthetic transport failure");},{now}),/RECOVERY_DELIVERY_FAILED/);
+  const count=messages.length;await requestPasswordRecovery(prisma,second,send,{now});assert.equal(messages.length,count);
+  time=new Date(time.getTime()+61000);await requestPasswordRecovery(prisma,second,send,{now});assert.equal(messages.length,count+1);
+  // Exercise the actual public controllers with a fake email transport only.
+  const controller=await import("../src/modules/auth/password-recovery.controller.js");
+  const originalFetch=globalThis.fetch,originalKey=process.env.RESEND_API_KEY,originalFrom=process.env.ALERT_EMAIL_FROM,mail=[];
+  process.env.RESEND_API_KEY="synthetic-test";
+  process.env.ALERT_EMAIL_FROM="synthetic@example.test";
+  globalThis.fetch=async (url,options)=>{assert.equal(url,"https://api.resend.com/emails");mail.push(JSON.parse(options.body));return {ok:true};};
+  const response=()=>({code:200,body:null,headers:{},set(k,v){this.headers[k]=v;return this;},status(n){this.code=n;return this;},json(body){this.body=body;return this;}});
+  try{
+   const exists=response(),missing=response();
+   controller.solicitarRecuperacao({body:{email}},exists);controller.solicitarRecuperacao({body:{email:"missing-"+suffix+"@example.test"}},missing);
+   assert.equal(exists.code,202);assert.equal(exists.headers["Cache-Control"],"no-store");assert.deepEqual(exists.body,missing.body);
+   for(let i=0;i<150&&!mail.length;i++)await new Promise(r=>setTimeout(r,30));
+   assert.equal(mail.length,1);assert.deepEqual(mail[0].to,[email]);const httpToken=tokenFrom(mail[0]);
+   const bad=response();await controller.confirmarRecuperacao({body:{token:httpToken,novaSenha:next,confirmarSenha:changed}},bad,e=>{throw e;});assert.equal(bad.code,400);
+   const ok=response();await controller.confirmarRecuperacao({body:{token:httpToken,novaSenha:next,confirmarSenha:next}},ok,e=>{throw e;});assert.equal(ok.code,200);assert.equal(ok.body.success,true);
+   for(let i=0;i<150&&mail.length<2;i++)await new Promise(r=>setTimeout(r,30));
+   assert.equal(mail.length,2);assert.ok(!mail[1].text.includes(next));assert.ok(!mail[1].text.includes(httpToken));
+  }finally{globalThis.fetch=originalFetch;if(originalKey===undefined)delete process.env.RESEND_API_KEY;else process.env.RESEND_API_KEY=originalKey;if(originalFrom===undefined)delete process.env.ALERT_EMAIL_FROM;else process.env.ALERT_EMAIL_FROM=originalFrom;}
+ }finally{await prisma.usuario.deleteMany({where:{id:{in:[user.id,other.id,disabled.id]}}});await prisma.$disconnect();}
+});
