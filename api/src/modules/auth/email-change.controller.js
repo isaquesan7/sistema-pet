@@ -25,11 +25,17 @@ export async function requestEmailChange(req,res,next){
   if(duplicate)return res.status(409).json({success:false,message:"E-mail já está em uso."});
   const codigo=String(crypto.randomInt(0,1000000)).padStart(6,"0");
   const codigoHash=hash(user.id+":"+codigo);
-  const pending=await prisma.alteracaoEmailPendente.upsert({
+  const pending=await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id"=${user.id} FOR UPDATE`;
+   const current=await tx.usuario.findUnique({where:{id:user.id},select:{email:true,senhaHash:true,status:true}});
+   if(!current||current.status!=="ATIVO"||current.senhaHash!==user.senhaHash||current.email!==user.email)return null;
+   return tx.alteracaoEmailPendente.upsert({
     where:{usuarioId:user.id},
     create:{usuarioId:user.id,emailNovo,codigoHash,expiraEm:new Date(Date.now()+10*60*1000)},
     update:{emailNovo,codigoHash,tentativas:0,expiraEm:new Date(Date.now()+10*60*1000)}
+   });
   });
+  if(!pending)return forbidden(res);
   try{
    const result=await fetch("https://api.resend.com/emails",{
     method:"POST",headers:{Authorization:"Bearer "+process.env.RESEND_API_KEY,"Content-Type":"application/json"},
@@ -61,11 +67,15 @@ export async function confirmEmailChange(req,res,next){
   }
   try{
    await prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id"=${userId} FOR UPDATE`;
+    const user=await tx.usuario.findUnique({where:{id:userId},select:{status:true}});
+    if(!user||user.status!=="ATIVO")throw Error("CODE_EXPIRED");
     const claim=await tx.alteracaoEmailPendente.deleteMany({
       where:{id:pending.id,usuarioId:userId,codigoHash:pending.codigoHash,tentativas:{lt:5},expiraEm:{gt:new Date()}}
     });
     if(claim.count!==1)throw Error("CODE_EXPIRED");
     await tx.usuario.update({where:{id:userId},data:{email:pending.emailNovo}});
+    await tx.recuperacaoSenha.deleteMany({where:{usuarioId:userId}});
     await tx.sessaoUsuario.updateMany({where:{usuarioId:userId,revokedAt:null},data:{revokedAt:new Date()}});
    });
   }catch(e){

@@ -1,0 +1,38 @@
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {MemoryRouter,Routes,Route,useNavigate,useLocation} from "react-router-dom";
+import {AuthProvider} from "../../src/context/AuthContext.jsx";
+import LoginPage from "../../src/pages/LoginPage.jsx";
+import PasswordRecoveryPage from "../../src/pages/PasswordRecoveryPage.jsx";
+import api from "../../src/lib/api.js";
+import "../../src/index.css";
+let writes=[],go,loc;
+function Fixture(){go=useNavigate();loc=useLocation();return <Routes><Route path="/login" element={<LoginPage/>}/><Route path="/recuperar-senha" element={<PasswordRecoveryPage/>}/></Routes>;}
+api.defaults.adapter=async c=>{const body=JSON.parse(c.data||"{}");writes.push({path:c.url,body});const message=c.url.endsWith("recuperar-senha")?"Se o e-mail estiver associado a uma conta ativa, você receberá um link.":"Senha redefinida com sucesso.";return {data:{success:true,message},status:200,statusText:"OK",headers:{},config:c};};
+createRoot(document.getElementById("root")).render(<MemoryRouter initialEntries={["/login"]}><AuthProvider><Fixture/></AuthProvider></MemoryRouter>);
+const assert=(v,m)=>{if(!v)throw Error(m)};
+const until=async(fn,m)=>{for(let i=0;i<250;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,40));}throw Error("Timeout: "+m+" "+document.body.innerText.slice(0,500));};
+const link=t=>[...document.querySelectorAll("a")].find(x=>x.textContent.trim()===t);
+const button=t=>[...document.querySelectorAll("button")].find(x=>x.textContent.trim()===t);
+const input=(selector,value)=>{const el=document.querySelector(selector);assert(el,"missing "+selector);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));};
+const layout=()=>assert(document.documentElement.scrollWidth<=innerWidth+2,"horizontal overflow");
+const fail=e=>{document.documentElement.dataset.recoveryTest="fail";document.documentElement.dataset.recoveryError=String(e.stack||e);};
+window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));
+async function run(){
+ (await until(()=>link("Esqueci minha senha"),"login recovery link")).click();
+ await until(()=>button("Enviar link de recuperação"),"request screen");layout();input("input[type=email]","registered@example.test");button("Enviar link de recuperação").click();
+ await until(()=>document.body.innerText.includes("Confira seu e-mail"),"generic response");
+ assert(writes.length===1&&writes[0].path==="/auth/recuperar-senha"&&writes[0].body.email==="registered@example.test","request mismatch");
+ link("Voltar ao login").click();await until(()=>link("Esqueci minha senha"),"return to login");
+ const secret="A".repeat(43);go("/recuperar-senha#token="+secret);
+ await until(()=>button("Redefinir senha")&&loc.hash==="","token scrubbed");layout();
+ input('input[autocomplete="new-password"]:first-of-type',"Synthetic-pass-2026");
+ const fields=document.querySelectorAll('input[autocomplete="new-password"]');
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(fields[1],"Different-pass-2026");fields[1].dispatchEvent(new Event("input",{bubbles:true}));
+ button("Redefinir senha").click();await until(()=>document.body.innerText.includes("As senhas não coincidem"),"mismatch");assert(writes.length===1,"invalid password submitted");
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(fields[1],"Synthetic-pass-2026");fields[1].dispatchEvent(new Event("input",{bubbles:true}));
+ button("Redefinir senha").click();await until(()=>document.body.innerText.includes("Senha redefinida"),"reset success");
+ assert(writes.length===2&&writes[1].path==="/auth/redefinir-senha"&&writes[1].body.token===secret,"reset mismatch");
+ assert(!document.body.innerText.includes(secret)&&!loc.hash,"token exposed");layout();
+ document.documentElement.dataset.recoveryTest="pass";
+}run().catch(fail);

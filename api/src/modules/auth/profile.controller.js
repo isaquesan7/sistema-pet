@@ -73,10 +73,16 @@ export async function changeMyPassword(req,res,next){
     const current=await prisma.usuario.findUnique({where:{id:req.usuario.id}});
     if(!current||!await bcrypt.compare(senhaAtual,current.senhaHash))return res.status(403).json({success:false,message:"Senha atual incorreta."});
     const senhaHash=await bcrypt.hash(novaSenha,12);
-    await prisma.$transaction([
-      prisma.usuario.update({where:{id:current.id},data:{senhaHash}}),
-      prisma.sessaoUsuario.updateMany({where:{usuarioId:current.id,revokedAt:null},data:{revokedAt:new Date()}})
-    ]);
+    const changed=await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id"=${current.id} FOR UPDATE`;
+      const claim=await tx.usuario.updateMany({where:{id:current.id,senhaHash:current.senhaHash,status:"ATIVO"},data:{senhaHash}});
+      if(claim.count!==1)return false;
+      await tx.sessaoUsuario.updateMany({where:{usuarioId:current.id,revokedAt:null},data:{revokedAt:new Date()}});
+      await tx.recuperacaoSenha.deleteMany({where:{usuarioId:current.id}});
+      await tx.alteracaoEmailPendente.deleteMany({where:{usuarioId:current.id}});
+      return true;
+    });
+    if(!changed)return res.status(403).json({success:false,message:"A credencial foi alterada. Entre novamente."});
     return res.json({success:true,message:"Senha alterada. Entre novamente em todos os dispositivos.",reloginRequired:true});
   }catch(e){next(e);}
 }

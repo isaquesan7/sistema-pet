@@ -5,6 +5,7 @@ import BrandMark from "../components/BrandMark.jsx";
 import StagingEnvironmentNotice from "../components/StagingEnvironmentNotice.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { getApiErrorMessage } from "../lib/api.js";
+import "./password-recovery.css";
 
 export default function LoginPage() {
   const { isAuthenticated, isPlatformAdmin, selectedCompany, login } = useAuth();
@@ -102,6 +103,8 @@ export default function LoginPage() {
               </button>
             </div>
           </label>
+
+          <Link className="login-recovery-link" to="/recuperar-senha">Esqueci minha senha</Link>
 
           <label className="remember-login">
             <input

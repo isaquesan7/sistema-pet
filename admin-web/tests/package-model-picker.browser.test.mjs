@@ -85,3 +85,6 @@ test("support center: mobile conversation navigation, modal, no overflow and sco
 
 test("fiscal and settings: desktop logo upload, retry, all tabs, fiscal forms and permissions",{timeout:90000},t=>runBrowser(t,{fixture:"administration-redesign",dataset:"adminTest",errorKey:"adminError"}));
 test("fiscal and settings: mobile logo upload, tabs, dialogs and responsive layout",{timeout:90000},t=>runBrowser(t,{fixture:"administration-redesign",dataset:"adminTest",errorKey:"adminError",width:390,height:844}));
+
+test("password recovery: login link, request, fragment removal and matching passwords", {timeout:90000}, t=>runBrowser(t,{fixture:"password-recovery",dataset:"recoveryTest",errorKey:"recoveryError"}));
+test("password recovery: mobile without overflow", {timeout:90000}, t=>runBrowser(t,{fixture:"password-recovery",dataset:"recoveryTest",errorKey:"recoveryError",width:390,height:844}));

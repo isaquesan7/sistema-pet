@@ -24,6 +24,12 @@ on:
       - "POINTVET_DECISAO_PAGAMENTOS_MANUAIS.md"
       - "POINTVET_20_1_UNIFIED_PDV_FOUNDATION.md"
       - "api/prisma/schema.prisma"
+      - "api/prisma/migrations/20261223033000_password_recovery/**"
+      - "api/src/modules/auth/**"
+      - "api/tests/password-recovery.integration.test.mjs"
+      - "admin-web/src/pages/PasswordRecoveryPage.jsx"
+      - "admin-web/src/pages/password-recovery.css"
+      - "admin-web/tests/fixtures/password-recovery.*"
       - "api/prisma/migrations/20261218213000_service_supply_execution/**"
       - "api/prisma/migrations/20261220120000_internal_supply_cost_only/**"
       - "api/prisma/migrations/20261220193000_nfce_native_foundation/**"
@@ -639,6 +645,11 @@ jobs:
       - name: Generate Prisma client
         working-directory: api
         run: npm run db:generate
+      - name: Verify password recovery with disposable accounts and sessions
+        working-directory: api
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test tests/password-recovery.integration.test.mjs
       - name: Verify cross-company drafts and isolated sandbox sale shells
         working-directory: api
         env:
