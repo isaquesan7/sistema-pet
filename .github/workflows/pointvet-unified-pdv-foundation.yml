@@ -304,6 +304,9 @@ on:
       - "api/tests/clinical-issuance*.test.mjs"
       - "api/prisma/migrations/20261218003000_clinical_document_issuance/**"
       - "admin-web/src/clinical-issuance.css"
+      - "admin-web/src/clinical-prescription-paper.css"
+      - "admin-web/src/lib/clinical-prescription*.js"
+      - "admin-web/tests/clinical-prescription.test.mjs"
       - "admin-web/tests/fixtures/clinical-issuance.*"
       - "api/prisma/migrations/20261217223000_clinical_record_editor/**"
       - "admin-web/src/clinical-workspace.css"
@@ -594,6 +597,7 @@ jobs:
           node --test tests/unified-role-acceptance.test.mjs tests/unified-pdv-layout.test.mjs tests/pdv-layout.test.mjs tests/unified-context.test.mjs tests/pdv-single-screen.test.mjs tests/pdv-uniform-ux.test.mjs tests/pdv-orders-first.test.mjs tests/pdv-visual-reference.test.mjs tests/pdv-order-quantity.test.mjs tests/pdv-unified-guided-checkout.test.mjs tests/pdv-unified-history-reversal.test.mjs
           node --test tests/finance-overview.test.mjs
           node --test tests/pet-registration.test.mjs tests/catalog-registration.test.mjs
+          node --test tests/clinical-prescription.test.mjs
           node --test tests/package-model-picker.browser.test.mjs
           npm run build
       - name: Client portal build

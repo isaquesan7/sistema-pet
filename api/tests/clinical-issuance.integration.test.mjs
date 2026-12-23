@@ -17,6 +17,7 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
  const id={crmv:"CRMV-BA 123",registroEstabelecimento:"Registro CI",confirmaResponsabilidade:true};
  try{
   await prisma.organizacao.create({data:{id:org,slug:org,nome:"Clínica CI"}});
+  await prisma.configuracaoOrganizacao.create({data:{organizacaoId:org,logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"}});
   await prisma.empresa.createMany({data:[{id:empresaId,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI",nomeFantasia:"Clínica CI",cnpj:"98765433000001",telefone:"71999999999",...address},{id:other,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI 2",nomeFantasia:"Clínica CI 2",cnpj:"98765433000002",...address}]});
   await prisma.usuario.create({data:{id:usuarioId,nome:"Veterinário CI",email:org+"@example.test",senhaHash:"synthetic"}});
   await prisma.cliente.create({data:{id:clienteId,organizacaoId:org,nome:"Tutor CI",cpfCnpj:"12345678901",...address}});
@@ -32,11 +33,17 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
   const type=await issuance.criarTipo(c,"Declaração de comparecimento");
   assert.equal((await issuance.criarTipo(c,"DECLARACAO DE COMPARECIMENTO")).id,type.id);
   assert.ok(!(await prisma.tipoDocumentoClinicoPersonalizado.findMany({where:{empresaId:other}})).length);
-  const rx=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:context.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA",via:"Informada pelo profissional",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
+  const rxContext=await issuance.consultarContexto(c);
+  assert.deepEqual(rxContext.dados.empresa.marca,{logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"});assert.equal(context.dados.empresa.marca,undefined);
+  const rx=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:rxContext.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA",via:"Informada pelo profissional",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
   assert.equal(emitirReceitaSchema.safeParse({...rx,modalidade:"CONTROLE_ESPECIAL"}).success,false);
   const first=await issuance.emitir(c,"RECEITA",rx);
   assert.equal(first.registro.emissao.identificacao.tutor.nome,"Tutor CI");assert.equal(first.registro.emissao.itens[0].medicamento,"Item sintético");
-  assert.equal((await issuance.emitir(c,"RECEITA",rx)).registro.id,first.registro.id);
+  assert.deepEqual(first.registro.emissao.identificacao.empresa.marca,rxContext.dados.empresa.marca);
+  await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{logoUrl:"https://example.test/new.png",corPrimaria:"#123456"}});
+  await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID()}),/EMISSAO_CONTEXTO_ALTERADO/);
+  const retry=await issuance.emitir(c,"RECEITA",rx);
+  assert.equal(retry.registro.id,first.registro.id);assert.deepEqual(retry.registro.emissao.identificacao.empresa.marca,rxContext.dados.empresa.marca);
   await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,itens:[{...rx.itens[0],medicamento:"Alteração"}]}),/EMISSAO_CHAVE_CONFLITO/);
   const d=emitirDocumentoSchema.parse({chaveEmissao:randomUUID(),contextoHash:context.contextoHash,identificacao:id,tipoId:type.id,tituloOutro:"Tentativa de substituir título",conteudo:doc,visivelCliente:true});
   const saved=(await issuance.emitir(c,"DOCUMENTO",d)).registro;assert.equal(saved.titulo,type.nome);assert.equal(saved.tipo,"OUTRO");assert.equal(saved.visivelCliente,false);assert.equal(saved.conteudo,"Conteúdo de teste sem decisão clínica");

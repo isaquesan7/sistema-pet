@@ -2,7 +2,7 @@ import prisma from "../../config/prisma.js";
 import {DOCUMENT_TYPES,typeKey,fingerprint,plainClinicalText,addressOf,completeIdentity,validateTypeName} from "./clinical-issuance.contract.js";
 const address={logradouro:true,numero:true,complemento:true,bairro:true,cidade:true,estado:true,cep:true};
 const completeAddress=x=>Boolean(x.logradouro&&x.numero&&x.bairro&&x.cidade&&x.estado);
-async function context(db,{empresaId,organizacaoId,atendimentoId,usuarioId},lock=false){
+async function context(db,{empresaId,organizacaoId,atendimentoId,usuarioId},lock=false,includeBrand=false){
  if(lock)await db.$queryRaw`SELECT "id" FROM "atendimentos_clinicos" WHERE "id"=${atendimentoId} AND "empresaId"=${empresaId} FOR UPDATE`;
  const a=await db.atendimentoClinico.findFirst({where:{id:atendimentoId,empresaId,empresa:{organizacaoId,tipo:{not:"BANHO_TOSA"}},cliente:{organizacaoId}},select:{id:true,status:true,petId:true,clienteId:true,empresa:{select:{nomeFantasia:true,razaoSocial:true,cnpj:true,telefone:true,email:true,...address}},cliente:{select:{nome:true,cpfCnpj:true,telefone:true,...address}},pet:{select:{nome:true,sexo:true,cor:true,microchip:true,dataNascimento:true,clienteId:true,especie:{select:{nome:true}},raca:{select:{nome:true}}}}}});
  if(!a||a.pet.clienteId!==a.clienteId)throw Error("ATENDIMENTO_NAO_ENCONTRADO");
@@ -11,10 +11,14 @@ async function context(db,{empresaId,organizacaoId,atendimentoId,usuarioId},lock
  if(!user)throw Error("EMISSAO_PROFISSIONAL_INVALIDO");
  const weight=await db.petPeso.findFirst({where:{petId:a.petId,origem:"CONSULTORIO",observacao:`Atendimento ${a.id}`},orderBy:[{data:"desc"},{id:"desc"}],select:{peso:true}});
  const dados={empresa:{nome:a.empresa.nomeFantasia,razaoSocial:a.empresa.razaoSocial,cnpj:a.empresa.cnpj,telefone:a.empresa.telefone,email:a.empresa.email,endereco:addressOf(a.empresa),enderecoCompleto:completeAddress(a.empresa)},tutor:{nome:a.cliente.nome,cpf:a.cliente.cpfCnpj,telefone:a.cliente.telefone,endereco:addressOf(a.cliente),enderecoCompleto:completeAddress(a.cliente)},pet:{nome:a.pet.nome,sexo:a.pet.sexo,especie:a.pet.especie.nome,raca:a.pet.raca?.nome||null,cor:a.pet.cor,microchip:a.pet.microchip,nascimento:a.pet.dataNascimento?.toISOString().slice(0,10)||null,peso:weight?String(weight.peso):null},profissional:{id:usuarioId,nome:user.nome,email:user.email,telefone:user.telefone||a.empresa.telefone}};
+ if(includeBrand){
+  const brand=await db.configuracaoOrganizacao.findUnique({where:{organizacaoId},select:{logoUrl:true,corPrimaria:true}});
+  dados.empresa.marca={logoUrl:brand?.logoUrl||null,corPrimaria:brand?.corPrimaria||null};
+ }
  return {dados,contextoHash:fingerprint(dados)};
 }
 export async function consultarContexto(ctx,withTypes=false){
- const result=await context(prisma,ctx);
+ const result=await context(prisma,ctx,false,!withTypes);
  return {...result,dataPrevia:new Date().toISOString(),...(withTypes?{tipos:[...DOCUMENT_TYPES,...await prisma.tipoDocumentoClinicoPersonalizado.findMany({where:{empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId}},orderBy:{nome:"asc"},select:{id:true,nome:true}})]}:{})};
 }
 export async function criarTipo(ctx,valor){
@@ -27,7 +31,7 @@ export async function emitir(ctx,kind,input){
  const isRx=kind==="RECEITA";
  return prisma.$transaction(async tx=>{
   // Serializes simultaneous emission and cancellation; retries use the same immutable key.
-  const current=await context(tx,ctx,true);
+  const current=await context(tx,ctx,true,isRx);
   const model=isRx?tx.prescricaoClinica:tx.documentoClinico;
   const requestHash=fingerprint(input);
   const previous=await model.findUnique({where:{chaveEmissao:input.chaveEmissao},...(isRx?{include:{itens:true,veterinario:{select:{id:true,nome:true}}}}:{})});
