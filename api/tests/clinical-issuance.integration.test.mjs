@@ -14,12 +14,16 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
  const ctx={empresaId,organizacaoId:org,usuarioId};
  const address={logradouro:"Rua CI",numero:"1",bairro:"Bairro CI",cidade:"Salvador",estado:"BA",cep:"40000000"};
  const doc={version:1,children:[{t:"p",c:[{t:"strong",c:[{t:"text",v:"Conteúdo de teste sem decisão clínica"}]}]}]};
- const id={crmv:"CRMV-BA 123",registroEstabelecimento:"Registro CI",confirmaResponsabilidade:true};
+ const id={crmv:"CRMV-SP 999",registroEstabelecimento:"Tentativa de sobrescrever",enderecoProfissional:"Endereço indevido",confirmaResponsabilidade:true};
  try{
   await prisma.organizacao.create({data:{id:org,slug:org,nome:"Clínica CI"}});
   await prisma.configuracaoOrganizacao.create({data:{organizacaoId:org,logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"}});
   await prisma.empresa.createMany({data:[{id:empresaId,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI",nomeFantasia:"Clínica CI",cnpj:"98765433000001",telefone:"71999999999",...address},{id:other,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI 2",nomeFantasia:"Clínica CI 2",cnpj:"98765433000002",...address}]});
   await prisma.usuario.create({data:{id:usuarioId,nome:"Veterinário CI",email:org+"@example.test",senhaHash:"synthetic"}});
+  await prisma.usuarioOrganizacao.create({data:{usuarioId,organizacaoId:org}});
+  const perm=await prisma.permissao.upsert({where:{codigo:"consultorio.prescrever"},create:{codigo:"consultorio.prescrever",nome:"Prescrever"},update:{}});
+  const cargo=await prisma.cargo.create({data:{empresaId,nome:"Veterinário CI",permissoes:{create:{permissaoId:perm.id}}}});
+  await prisma.usuarioEmpresa.create({data:{usuarioId,empresaId,cargoId:cargo.id}});
   await prisma.cliente.create({data:{id:clienteId,organizacaoId:org,nome:"Tutor CI",cpfCnpj:"12345678901",...address}});
   const species=await prisma.especie.create({data:{organizacaoId:org,nome:"Canina CI"}});
   await prisma.pet.create({data:{id:petId,clienteId,especieId:species.id,nome:"Paciente CI",dataNascimento:new Date("2020-01-01")}});
@@ -27,6 +31,15 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
   const c={...ctx,atendimentoId:a.id};
   await clinic.criarPrescricao({...c,dados:{itens:[{medicamento:"Registro antigo"}]}});
   await clinic.criarDocumento({...c,dados:{tipo:"ORIENTACAO",titulo:"Legado",conteudo:"Texto anterior",visivelCliente:true}});
+  const blank=await issuance.consultarContexto(c);
+  assert.equal(blank.dados.profissional.crmv,null);assert.equal(blank.dados.empresa.registroCrmv,null);
+  const incomplete=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:blank.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Teste sem registro",formula:"FARMACIA_HUMANA",via:"Via informada",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
+  await assert.rejects(issuance.emitir(c,"RECEITA",incomplete),/EMISSAO_IDENTIFICACAO_INCOMPLETA/);
+  await assert.rejects(issuance.configurarCrmvProfissional({...c,empresaId:other},usuarioId,"CRMV-BA 999"),/EMISSAO_PROFISSIONAL_INVALIDO/);
+  await assert.rejects(issuance.configurarEstabelecimentoClinico({...c,organizacaoId:"outra-org"},{registroCrmv:"X",enderecoClinico:"",telefoneClinico:""}),/ATENDIMENTO_NAO_ENCONTRADO/);
+  await issuance.configurarEstabelecimentoClinico(c,{registroCrmv:"Registro CI",enderecoClinico:"Endereço clínico CI",telefoneClinico:"71999999999"});
+  const setup=await issuance.configurarCrmvProfissional(c,usuarioId,"CRMV-BA 123");
+  assert.equal(setup.profissionais[0].crmv,"CRMV-BA 123");
   const context=await issuance.consultarContexto(c,true);
   assert.equal(context.dados.tutor.nome,"Tutor CI");assert.equal(context.dados.profissional.nome,"Veterinário CI");
   await assert.rejects(issuance.consultarContexto({...c,empresaId:other}),/ATENDIMENTO_NAO_ENCONTRADO/);
@@ -35,10 +48,11 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
   assert.ok(!(await prisma.tipoDocumentoClinicoPersonalizado.findMany({where:{empresaId:other}})).length);
   const rxContext=await issuance.consultarContexto(c);
   assert.deepEqual(rxContext.dados.empresa.marca,{logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"});assert.equal(context.dados.empresa.marca,undefined);
-  const rx=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:rxContext.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA",via:"Informada pelo profissional",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
+  const rx=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:rxContext.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA_VETERINARIA",via:"Informada pelo profissional",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
   assert.equal(emitirReceitaSchema.safeParse({...rx,modalidade:"CONTROLE_ESPECIAL"}).success,false);
+  await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID(),itens:[{...rx.itens[0],formula:"FARMACIA"}]}),/EMISSAO_FARMACIA_INVALIDA/);
   const first=await issuance.emitir(c,"RECEITA",rx);
-  assert.equal(first.registro.emissao.identificacao.tutor.nome,"Tutor CI");assert.equal(first.registro.emissao.itens[0].medicamento,"Item sintético");
+  assert.equal(first.registro.emissao.identificacao.tutor.nome,"Tutor CI");assert.equal(first.registro.emissao.itens[0].medicamento,"Item sintético");assert.equal(first.registro.emissao.itens[0].formula,"FARMACIA_VETERINARIA");assert.equal(first.registro.emissao.identificacao.profissional.crmv,"CRMV-BA 123");assert.equal(first.registro.emissao.identificacao.empresa.registroCrmv,"Registro CI");assert.equal(first.registro.emissao.identificacao.profissional.endereco,"Endereço clínico CI");
   assert.deepEqual(first.registro.emissao.identificacao.empresa.marca,rxContext.dados.empresa.marca);
   await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{logoUrl:"https://example.test/new.png",corPrimaria:"#123456"}});
   await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID()}),/EMISSAO_CONTEXTO_ALTERADO/);
@@ -54,6 +68,7 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
   await prisma.cliente.update({where:{id:clienteId},data:{nome:"Tutor alterado"}});
   await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID()}),/EMISSAO_CONTEXTO_ALTERADO/);
   assert.equal((await issuance.emitir(c,"RECEITA",rx)).registro.emissao.identificacao.tutor.nome,"Tutor CI");
+  await issuance.configurarCrmvProfissional(c,usuarioId,"CRMV-BA 456");assert.equal((await issuance.emitir(c,"RECEITA",rx)).registro.emissao.identificacao.profissional.crmv,"CRMV-BA 123");
   const detail=await clinic.buscarAtendimento({...ctx,id:a.id});assert.equal(detail.prescricoes.length,2);assert.equal(detail.prescricoes.find(p=>!p.emissao).itens[0].medicamento,"Registro antigo");
   const portal=await petHealth({account:{clienteId,organizacaoId:org},petId});assert.ok(portal.documentos.some(x=>x.id===publicDoc.id));assert.ok(!portal.documentos.some(x=>x.id===saved.id));assert.ok(portal.documentos.every(x=>!("emissao" in x)&&!("chaveEmissao" in x)));
   assert.equal(await prisma.petPeso.count({where:{petId}}),0);

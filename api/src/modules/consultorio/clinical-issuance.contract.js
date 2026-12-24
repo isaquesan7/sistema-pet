@@ -15,8 +15,9 @@ export function completeIdentity(context,fields){
  const suppliedCpf=clean(fields.cpfTutor).replace(/\D/g,"");
  const tutor={...context.tutor,cpf:cpf.length===11?context.tutor.cpf:suppliedCpf,endereco:context.tutor.enderecoCompleto?context.tutor.endereco:clean(fields.enderecoTutor)};
  const pet={...context.pet,idadeInformada:context.pet.nascimento?null:clean(fields.idadePet)||null};
- const profissional={...context.profissional,crmv:clean(fields.crmv).toUpperCase(),telefone:context.profissional.telefone||clean(fields.telefoneProfissional),endereco:context.empresa.enderecoCompleto?context.empresa.endereco:clean(fields.enderecoProfissional)};
- const empresa={...context.empresa,registroCrmv:clean(fields.registroEstabelecimento)};
+ // Never accept professional registration or institutional identity from a prescription payload.
+ const profissional={...context.profissional,crmv:clean(context.profissional.crmv).toUpperCase(),telefone:clean(context.profissional.telefone),endereco:clean(context.profissional.endereco)};
+ const empresa={...context.empresa,registroCrmv:clean(context.empresa.registroCrmv)};
  if(!/^CRMV-[A-Z]{2}\s+\d{1,12}(?:[-/][A-Z0-9]+)?$/.test(profissional.crmv)||!fields.confirmaResponsabilidade||!empresa.registroCrmv||!profissional.telefone||!profissional.endereco||!profissional.email||!profissional.nome||!tutor.nome||String(tutor.cpf||"").replace(/\D/g,"").length!==11||!tutor.endereco||(!pet.nascimento&&!pet.idadeInformada))throw Error("EMISSAO_IDENTIFICACAO_INCOMPLETA");
  return {empresa,tutor,pet,profissional};
 }

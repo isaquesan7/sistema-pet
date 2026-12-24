@@ -14,7 +14,7 @@ import {
 } from "./consultorio.schema.js";
 import * as service from "./consultorio.service.js";
 import * as issuance from "./clinical-issuance.service.js";
-import {emitirReceitaSchema,emitirDocumentoSchema,tipoDocumentoSchema} from "./clinical-issuance.schema.js";
+import {emitirReceitaSchema,emitirDocumentoSchema,tipoDocumentoSchema,configurarEstabelecimentoClinicoSchema,configurarCrmvProfissionalSchema} from "./clinical-issuance.schema.js";
 import * as attachments from "./clinical-attachments.js";
 import { registrarAuditoria } from "../../utils/auditoria.js";
 
@@ -38,11 +38,12 @@ function mapError(error, res, next) {
   }
 
   const mapa = {
-    EMISSAO_IDENTIFICACAO_INCOMPLETA:[400,"Confira CRMV, identificação do estabelecimento, tutor, paciente e contato profissional."],
+    EMISSAO_IDENTIFICACAO_INCOMPLETA:[400,"Confira os dados do tutor e paciente. CRMV, registro do estabelecimento e contato profissional devem ser cadastrados em Configurações → Identificação clínica."],
     EMISSAO_CONTEXTO_ALTERADO:[409,"Os dados do atendimento foram alterados. Atualize a identificação e confira novamente a prévia."],
     EMISSAO_CHAVE_CONFLITO:[409,"Esta chave já foi usada em outra emissão. Não tente sobrescrever o documento."],
     EMISSAO_CONTEUDO_INVALIDO:[400,"Preencha o título e conteúdo do documento."],
     EMISSAO_PROFISSIONAL_INVALIDO:[403,"Profissional indisponível."],
+    EMISSAO_FARMACIA_INVALIDA:[400,"Selecione Farmácia humana, Farmácia veterinária ou Fórmula manipulada."],
     EMISSAO_MODALIDADE_INVALIDA:[400,"Somente receituário simples disponível."],
     TIPO_DOCUMENTO_INVALIDO:[400,"Tipo de documento inválido ou indisponível neste CNPJ."],
     COMANDA_VINCULO_SEM_ACESSO: [403, "Comanda indisponível para este tutor ou operador."],
@@ -362,3 +363,13 @@ export const configurarAgenda=agendaWrite(agendaConfigSchema,service.configurarA
 export const bloquearAgenda=agendaWrite(agendaBlockSchema,service.bloquearAgendaClinica,"BLOQUEAR_AGENDA","AgendaClinicaBloqueio");
 export const desbloquearAgenda=agendaWrite(null,service.desbloquearAgendaClinica,"DESBLOQUEAR_AGENDA","AgendaClinicaBloqueio");
 
+
+export async function configuracaoIdentificacaoClinica(req,res,next){
+ try{res.json({success:true,dados:await issuance.consultarConfiguracaoIdentificacao(issuanceContext(req))});}catch(error){mapError(error,res,next);}
+}
+export async function salvarEstabelecimentoClinico(req,res,next){
+ try{const dados=parse(configurarEstabelecimentoClinicoSchema,req.body,res);if(!dados)return;const result=await issuance.configurarEstabelecimentoClinico(issuanceContext(req),dados);await auditar(req,"CONFIGURAR_IDENTIFICACAO_CLINICA","Empresa",req.empresa.id);res.json({success:true,dados:result});}catch(error){mapError(error,res,next);}
+}
+export async function salvarCrmvClinico(req,res,next){
+ try{const dados=parse(configurarCrmvProfissionalSchema,req.body,res);if(!dados)return;const result=await issuance.configurarCrmvProfissional(issuanceContext(req),req.params.usuarioId,dados.crmv);await auditar(req,"CONFIGURAR_CRMV_PROFISSIONAL","UsuarioEmpresa",req.params.usuarioId);res.json({success:true,dados:result});}catch(error){mapError(error,res,next);}
+}

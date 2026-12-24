@@ -21,6 +21,9 @@ function exigirEmpresaClinica(req, res, next) {
 
 router.use(autenticarUsuario, selecionarEmpresa, exigirModulo("CONSULTORIO"), exigirEmpresaClinica);
 
+router.get("/identificacao/configuracao", exigirPermissao("organizacao.gerenciar"), controller.configuracaoIdentificacaoClinica);
+router.patch("/identificacao/configuracao", exigirPermissao("organizacao.gerenciar"), controller.salvarEstabelecimentoClinico);
+router.patch("/identificacao/profissionais/:usuarioId", exigirPermissao("organizacao.gerenciar"), controller.salvarCrmvClinico);
 router.get("/atendimentos/:id/prescricoes/contexto", exigirPermissao("consultorio.prescrever"), controller.contextoReceita);
 router.post("/atendimentos/:id/prescricoes/emitir", exigirPermissao("consultorio.prescrever"), controller.emitirReceita);
 router.get("/atendimentos/:id/documentos/contexto", exigirPermissao("consultorio.documentos"), controller.contextoDocumento);

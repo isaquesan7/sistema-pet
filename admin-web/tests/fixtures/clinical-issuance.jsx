@@ -3,6 +3,7 @@ import {createRoot} from "react-dom/client";
 import {MemoryRouter,Routes,Route} from "react-router-dom";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import ConsultorioPage from "../../src/pages/ConsultorioPage.jsx";
+import ClinicalIdentitySettings from "../../src/components/ClinicalIdentitySettings.jsx";
 import {AuthProvider} from "../../src/context/AuthContext.jsx";
 import api from "../../src/lib/api.js";
 import {setStoredSession,setSelectedCompanyId} from "../../src/lib/storage.js";
@@ -11,14 +12,16 @@ const company={id:"issue-ci",organizacaoId:"ci-org",nomeFantasia:"Empresa CI",ti
 setStoredSession({accessToken:"synthetic-issuance",usuario:{empresas:[company],organizacoes:[{id:"ci-org"}]}},false);setSelectedCompanyId(company.id);
 const pet={id:"pet-ci",nome:"Paciente CI",especie:{nome:"Canina"},pesos:[]},client={id:"client-ci",nome:"Tutor CI",pets:[pet]},now=new Date().toISOString();
 let current={id:"current-ci",pet,cliente:client,status:"EM_ATENDIMENTO",createdAt:now,updatedAt:now,procedimentos:[],vacinas:[],vermifugacoes:[],exames:[],prescricoes:[],documentos:[]};
-const context={empresa:{nome:"Clínica CI",razaoSocial:"Clínica CI LTDA",cnpj:"12345678900001",telefone:"1234567",email:"empresa@example.test",endereco:"Rua CI, 1",enderecoCompleto:true,marca:{logoUrl:"https://example.test/brand.png",corPrimaria:"#6551c8"}},tutor:{nome:"Tutor CI",cpf:"12345678901",endereco:"Rua CI, 2",enderecoCompleto:true},pet:{nome:"Paciente CI",sexo:"MACHO",especie:"Canina",raca:"SRD",nascimento:"2020-01-01",peso:"4.20"},profissional:{id:"vet",nome:"Veterinário CI",email:"vet@example.test",telefone:"1234567"}};
+const context={empresa:{nome:"Clínica CI",razaoSocial:"Clínica CI LTDA",cnpj:"12345678900001",telefone:"1234567",email:"empresa@example.test",endereco:"Rua CI, 1",enderecoCompleto:true,registroCrmv:"Registro CI",marca:{logoUrl:"https://example.test/brand.png",corPrimaria:"#6551c8"}},tutor:{nome:"Tutor CI",cpf:"12345678901",endereco:"Rua CI, 2",enderecoCompleto:true},pet:{nome:"Paciente CI",sexo:"MACHO",especie:"Canina",raca:"SRD",nascimento:"2020-01-01",peso:"4.20"},profissional:{id:"vet",nome:"Veterinário CI",email:"vet@example.test",telefone:"1234567",crmv:"CRMV-BA 123",endereco:"Rua CI, 1"}};
+let clinicalConfig={empresa:{id:company.id,nome:"Clínica CI",cnpj:"12345678900001",registroCrmv:null,enderecoClinico:null,telefoneClinico:null,enderecoCadastrado:null,telefoneCadastrado:null},profissionais:[{id:"vet",nome:"Veterinário CI",email:"vet@example.test",crmv:null}]};
 let types=[{id:"ATESTADO",nome:"Atestado"},{id:"RELATORIO",nome:"Relatório"},{id:"ORIENTACAO",nome:"Orientação"},{id:"OUTRO",nome:"Outro"}],writes=[],printed="";
 window.open=()=>({opener:null,document:{open(){},write(s){printed=s},close(){}},focus(){},print(){},close(){}});
 window.confirm=()=>true;
 api.defaults.adapter=async config=>{
  const p=config.url,m=config.method;let data;
  if(m==="get"){
-  if(p==="/catalogo/itens")data={dados:[{id:"catalog-ci",nome:"Produto sintético",tipo:"PRODUTO"}]};
+  if(p==="/consultorio/identificacao/configuracao")data={dados:clinicalConfig};
+  else if(p==="/catalogo/itens")data={dados:[{id:"catalog-ci",nome:"Produto sintético",tipo:"PRODUTO"}]};
   else if(p.endsWith("/current-ci"))data={atendimento:{...current}};
   else if(p.endsWith("/contexto"))data={success:true,dados:context,contextoHash:"a".repeat(64),dataPrevia:now,tipos:[...types]};
   else if(p.endsWith("/anexos"))data={dados:[]};
@@ -27,10 +30,12 @@ api.defaults.adapter=async config=>{
   const body=JSON.parse(config.data);writes.push({p,body});
   if(p.endsWith("/tipos-documento")){const type={id:"custom-ci",nome:body.nome};types.push(type);data={tipo:type};}
   else if(p.endsWith("/emitir")){const rx=p.includes("prescricoes"),titulo=rx?"Receituário simples":body.tipoId==="OUTRO"?body.tituloOutro:types.find(t=>t.id===body.tipoId).nome;
-   const id={empresa:{...context.empresa,registroCrmv:body.identificacao.registroEstabelecimento},tutor:context.tutor,pet:context.pet,profissional:{...context.profissional,crmv:body.identificacao.crmv,endereco:context.empresa.endereco}};
+   const id={empresa:context.empresa,tutor:context.tutor,pet:context.pet,profissional:context.profissional};
    const record={id:"record-"+writes.length,titulo,emitidoEm:now,emitidaEm:now,itens:body.itens,emissao:{version:1,tipo:rx?"RECEITA":"DOCUMENTO",titulo,identificacao:id,emitidoEm:now,...(rx?{itens:body.itens,orientacoes:body.orientacoes}:{conteudo:body.conteudo})}};
    if(rx)current={...current,prescricoes:[record,...current.prescricoes]};else current={...current,documentos:[record,...current.documentos]};data={registro:record};
   }else throw Error("unexpected post "+p);
+ }else if(m==="patch"&&p.startsWith("/consultorio/identificacao/")){
+  const body=JSON.parse(config.data);writes.push({p,body});if(p.endsWith("/configuracao"))clinicalConfig={...clinicalConfig,empresa:{...clinicalConfig.empresa,...body}};else if(p.endsWith("/profissionais/vet"))clinicalConfig={...clinicalConfig,profissionais:[{...clinicalConfig.profissionais[0],...body}]};else throw Error("unexpected configuration patch");data={dados:clinicalConfig};
  }else throw Error("unexpected "+m+" "+p);
  return {data,status:200,statusText:"OK",headers:{},config};
 };
@@ -69,18 +74,24 @@ const compactLayout=()=>{
 };
 const fail=e=>{document.documentElement.dataset.issueTest="fail";document.documentElement.dataset.issueError=String(e?.stack||e)};
 window.addEventListener("error",e=>fail(e.error||e.message));window.addEventListener("unhandledrejection",e=>fail(e.reason));
-async function identity(){await until(()=>field("CRMV do profissional *"),"identity");fill("CRMV do profissional *","CRMV-BA 123");fill("Registro CRMV do estabelecimento *","Registro CI");document.querySelector(".pv-issuance-ident input[type=checkbox]").click();}
+async function identity(){await until(()=>field("CRMV do profissional *"),"identity");assert(field("CRMV do profissional *").disabled&&field("CRMV do profissional *").value==="CRMV-BA 123","CRMV must come from registration and be read only");assert(!field("Registro CRMV do estabelecimento *")&&!field("Endereço profissional completo *")&&!field("E-mail profissional"),"repetitive professional fields should not render");document.querySelector(".pv-issuance-ident input[type=checkbox]").click();}
 async function run(){
  (await until(()=>button("Nova receita"),"new prescription")).click();await identity();layout();
- fill("Medicamento / fórmula *","Produto CI");fill("Quantidade *","1");await choose("Unidade de quantidade","unidade(s)");await choose("Via de uso / administração *","Outro (especificar)");fill("Via personalizada","Via informada");fill("Concentração","2,5");await choose("Unidade de concentração","mg/mL");fill("Dose","0,5");await choose("Unidade de dose","mL");await choose("Frequência","A cada");fill("Intervalo","12");await choose("Unidade de frequência","hora(s)");fill("Duração","3");await choose("Período","dia(s)");fill("Posologia e instruções de uso *","Texto sintético");
+ await choose("Tipo de fórmula 1","Farmácia humana");await choose("Tipo de fórmula 1","Farmácia veterinária");fill("Medicamento / fórmula *","Produto CI");fill("Quantidade *","1");await choose("Unidade de quantidade","unidade(s)");await choose("Via de uso / administração *","Outro (especificar)");fill("Via personalizada","Via informada");fill("Concentração","2,5");await choose("Unidade de concentração","mg/mL");fill("Dose","0,5");await choose("Unidade de dose","mL");await choose("Frequência","A cada");fill("Intervalo","12");await choose("Unidade de frequência","hora(s)");fill("Duração","3");await choose("Período","dia(s)");fill("Posologia e instruções de uso *","Texto sintético");
  rich("Informações complementares","<p>Observação <strong>formatada</strong></p>");await new Promise(r=>setTimeout(r,50));
  button("Visualizar prévia").click();await until(()=>button("Confirmar emissão"),"preview");assert(writes.length===0,"draft persisted before confirmation");assert(document.querySelector(".pv-paper").textContent.includes("Tutor CI"),"identity missing");assert(document.querySelector(".pv-paper strong")&&document.querySelector(".pv-paper .paper-rich strong")?.textContent==="formatada","rich formatting lost: "+document.querySelector(".pv-paper").innerHTML.slice(0,2200));assert(document.querySelector(".rx-watermark")?.getAttribute("src")==="https://example.test/brand.png","brand missing");assert(document.querySelector(".rx-facts").textContent.includes("2,5 mg/mL"),"concentration missing");compactLayout();layout();
  button("Voltar para editar").click();await until(()=>field("Quantidade *")?.value==="1","edit retained");fill("Quantidade *","2");button("Visualizar prévia").click();await until(()=>button("Confirmar emissão")&&!button("Confirmar emissão").disabled,"ready");button("Confirmar emissão").click();
- await until(()=>button("Imprimir duas vias")&&!button("Imprimir duas vias").disabled,"issued result");assert(writes.length===1&&writes[0].body.itens[0].quantidade==="2 unidades","edit before emission");assert(writes[0].body.itens[0].dose==="0,5 mL"&&writes[0].body.itens[0].frequencia==="A cada 12 horas"&&writes[0].body.itens[0].duracao==="3 dias","structured fields not emitted");assert(writes[0].body.contextoHash==="a".repeat(64),"context revision absent");
- button("Imprimir duas vias").click();assert(printed.includes("1ª via")&&printed.includes("2ª via")&&printed.includes("CRMV-BA 123")&&printed.includes("rx-watermark")&&printed.includes("brand.png"),"print copies or identity missing");const printDoc=new DOMParser().parseFromString(printed,"text/html");assert(printDoc.querySelectorAll(".rx-fact").length===10&&printDoc.querySelectorAll(".rx-instructions").length===2,"compact layout must appear on both printed copies");
+ await until(()=>button("Imprimir duas vias")&&!button("Imprimir duas vias").disabled,"issued result");assert(writes.length===1&&writes[0].body.itens[0].quantidade==="2 unidades","edit before emission");assert(writes[0].body.itens[0].dose==="0,5 mL"&&writes[0].body.itens[0].frequencia==="A cada 12 horas"&&writes[0].body.itens[0].duracao==="3 dias","structured fields not emitted");assert(writes[0].body.itens[0].formula==="FARMACIA_VETERINARIA","pharmacy type must be submitted");assert(!("crmv" in writes[0].body.identificacao)&&!("registroEstabelecimento" in writes[0].body.identificacao),"issuer identity must not be sent by editor");assert(writes[0].body.contextoHash==="a".repeat(64),"context revision absent");
+ button("Imprimir duas vias").click();assert(printed.includes("1ª via")&&printed.includes("2ª via")&&printed.includes("CRMV-BA 123")&&printed.includes("Farmácia veterinária")&&printed.includes("Registro CI")&&printed.includes("rx-watermark")&&printed.includes("brand.png"),"print copies or identity missing");const printDoc=new DOMParser().parseFromString(printed,"text/html");assert(printDoc.querySelectorAll(".rx-fact").length===10&&printDoc.querySelectorAll(".rx-instructions").length===2,"compact layout must appear on both printed copies");
  button("Voltar à lista").click();await until(()=>button("Consultar"),"history");button("Consultar").click();await until(()=>button("Imprimir duas vias"),"reprint");button("Voltar à lista").click();
  button("Documentos").click();(await until(()=>button("Novo documento"),"docs")).click();await identity();
  document.querySelector('[aria-label="Cadastrar tipo de documento"]').click();await until(()=>field("Nome do tipo *"),"type modal");fill("Nome do tipo *","Declaração CI");button("Cadastrar tipo").click();await until(()=>field("Título do documento")?.value==="Declaração CI","custom title");assert(field("Título do documento").disabled,"canonical title editable");
  rich("Conteúdo do documento","<p>Declaração <strong>formatada</strong></p>");await new Promise(r=>setTimeout(r,50));button("Visualizar prévia").click();await until(()=>button("Confirmar emissão")&&!button("Confirmar emissão").disabled,"document ready");assert(document.querySelector(".pv-paper h1").textContent==="Declaração CI","title wrong");button("Confirmar emissão").click();await until(()=>button("Imprimir duas vias"),"document issued");assert(writes.at(-1).body.tipoId==="custom-ci","custom type not emitted");layout();
+ const host=document.createElement("div");document.getElementById("root").style.display="none";document.body.append(host);
+ createRoot(host).render(<QueryClientProvider client={qc}><ClinicalIdentitySettings companyId={company.id} organizationId="ci-org"/></QueryClientProvider>);
+ await until(()=>field("Registro CRMV do estabelecimento",host),"clinical configuration");
+ fill("Registro CRMV do estabelecimento","Registro CI",host);fill("Endereço profissional completo (alternativo)","Endereço clínico CI",host);fill("Telefone profissional (alternativo)","71999999999",host);
+ button("Salvar dados do estabelecimento",host).click();await until(()=>clinicalConfig.empresa.registroCrmv==="Registro CI","save establishment");
+ fill("CRMV do profissional","CRMV-BA 123",host);await until(()=>button("Salvar CRMV",host)&&!button("Salvar CRMV",host).disabled,"enable professional");button("Salvar CRMV",host).click();await until(()=>clinicalConfig.profissionais[0].crmv==="CRMV-BA 123","save registration");layout();
  document.documentElement.dataset.issueTest="pass";
 }run().catch(fail);

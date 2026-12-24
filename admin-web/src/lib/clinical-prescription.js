@@ -1,4 +1,6 @@
 // Formatting only: never infer a prescription, dosage, interval or duration.
+export const FORMULA_LABELS=Object.freeze({FARMACIA:"Farmácia",FARMACIA_HUMANA:"Farmácia humana",FARMACIA_VETERINARIA:"Farmácia veterinária",MANIPULADA:"Fórmula manipulada"});
+export const formulaLabel=value=>FORMULA_LABELS[value]||"Farmácia";
 export const CUSTOM="__custom";
 export const QUANTITY_UNITS=["unidade(s)","comprimido(s)","cápsula(s)","drágea(s)","caixa(s)","frasco(s)","ampola(s)","bisnaga(s)","sachê(s)","envelope(s)","cartela(s)","seringa(s)","dose(s)","g","mg","µg","kg","mL","L","UI"];
 export const ROUTES=["Oral","Tópica","Otológica (auditiva)","Oftálmica","Intranasal","Inalatória","Subcutânea","Intramuscular","Intravenosa","Intradérmica","Retal","Transdérmica","Vaginal"];
@@ -37,6 +39,7 @@ function pair(item,key,label,required=false,standalone=[]){
 export function serializeMedication(item){
  const medicamento=clean(item.medicamento),orientacao=clean(item.orientacao);
  if(!medicamento)throw Error("Informe o medicamento ou fórmula.");
+ if(!["FARMACIA_HUMANA","FARMACIA_VETERINARIA","MANIPULADA"].includes(item.formula))throw Error("Selecione o tipo de farmácia ou fórmula manipulada.");
  const quantidade=pair(item,"quantidade","Quantidade",true);
  const via=item.via===CUSTOM?custom(item.viaOutra,"Via de administração"):item.via;
  if(!via)throw Error("Selecione a via de administração.");

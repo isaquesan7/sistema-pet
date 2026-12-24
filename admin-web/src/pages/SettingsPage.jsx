@@ -1,4 +1,5 @@
 import StyledSelect from "../components/StyledSelect.jsx";
+import ClinicalIdentitySettings from "../components/ClinicalIdentitySettings.jsx";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Edit3, Palette, Plus, Puzzle, Tags, Settings2, PawPrint, Dog, Search, RefreshCw, AlertCircle, Eye, ImagePlus, Upload, X, Contact, Globe2, Save, ShoppingCart, Warehouse, Stethoscope, Scissors, Wallet, UserRound, Clock, ReceiptText, BarChart3, LockKeyhole, CheckCircle2 } from "lucide-react";
@@ -40,8 +41,9 @@ export default function SettingsPage(){
 function SettingsWorkspace() {
   const queryClient = useQueryClient();
   const { selectedCompany, selectedOrganization, hasPermission, updateOrganizationConfig, updateOrganizationModules } = useAuth();
-  const [activeTab, setActiveTab] = useState("marca");
+  const [activeTab, setActiveTab] = useState(()=>new URLSearchParams(window.location.search).get("aba")==="clinica"?"clinica":"marca");
   const canManageOrg = hasPermission("organizacao.gerenciar");
+  const canManageClinicalIdentity=canManageOrg&&selectedCompany?.tipo!=="BANHO_TOSA"&&Boolean(selectedCompany?.id);
   const canManageAux = hasPermission("cadastros.gerenciar");
   const canManageCatalog = hasPermission("catalogo.gerenciar");
 
@@ -57,8 +59,9 @@ function SettingsWorkspace() {
         <div className="admin-context"><Building2 size={21}/><div><strong>{organizationQuery.data?.configuracao?.nomeExibicao||selectedOrganization?.nome||selectedCompany?.nomeFantasia}</strong><span>Configurações da organização</span>{selectedOrganization?.id&&<small title={selectedOrganization.id}>ID de suporte: {selectedOrganization.id}</small>}</div></div>
       </section>
       <nav className="panel grooming-tabs admin-tabs" aria-label="Seções das configurações">
-        {tabs.map(([id,label,Icon])=><button key={id} type="button" aria-pressed={activeTab===id} onClick={()=>setActiveTab(id)}><Icon size={17}/>{label}</button>)}
+        {[...tabs,...(canManageClinicalIdentity?[["clinica","Identificação clínica",Stethoscope]]:[])].map(([id,label,Icon])=><button key={id} type="button" aria-pressed={activeTab===id} onClick={()=>setActiveTab(id)}><Icon size={17}/>{label}</button>)}
       </nav>
+      {activeTab === "clinica" && (canManageClinicalIdentity?<ClinicalIdentitySettings key={selectedCompany.id} companyId={selectedCompany.id} organizationId={selectedOrganization?.id}/>:<InlineNotice tone="warning">A identificação clínica só está disponível aos gestores de um CNPJ com consultório.</InlineNotice>)}
       {activeTab === "marca" && <BrandSettings key={selectedOrganization?.id} organization={organizationQuery.data} loading={organizationQuery.isLoading} canManage={canManageOrg} onUpdated={(config) => {
         updateOrganizationConfig(selectedOrganization.id, config);
         queryClient.invalidateQueries({ queryKey: ["organization"] });

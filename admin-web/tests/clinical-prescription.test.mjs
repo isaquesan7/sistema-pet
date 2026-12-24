@@ -1,8 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {blankStructuredMedication,serializeMedication,numericDraft,CUSTOM} from "../src/lib/clinical-prescription.js";
+import {blankStructuredMedication,serializeMedication,numericDraft,CUSTOM,formulaLabel} from "../src/lib/clinical-prescription.js";
 import {brandAccent,safeBrandUrl,prescriptionMarkup} from "../src/lib/clinical-prescription-paper.js";
-const item=()=>({...blankStructuredMedication(),medicamento:"Item sintético",formula:"FARMACIA",orientacao:"Instrução de teste",quantidadeValor:"1",quantidadeUnidade:"unidade(s)",via:"Oral"});
+const item=()=>({...blankStructuredMedication(),medicamento:"Item sintético",formula:"FARMACIA_HUMANA",orientacao:"Instrução de teste",quantidadeValor:"1",quantidadeUnidade:"unidade(s)",via:"Oral"});
+test("pharmacy type is explicit and legacy print remains compatible",()=>{
+ assert.equal(serializeMedication(item()).formula,"FARMACIA_HUMANA");
+ assert.equal(serializeMedication({...item(),formula:"FARMACIA_VETERINARIA"}).formula,"FARMACIA_VETERINARIA");
+ assert.equal(serializeMedication({...item(),formula:"MANIPULADA"}).formula,"MANIPULADA");
+ assert.throws(()=>serializeMedication({...item(),formula:""}),/tipo de farmácia/);
+ assert.equal(formulaLabel("FARMACIA"),"Farmácia");
+});
 test("numeric draft accepts decimal comma or dot without casting clinical values",()=>{
  for(const x of ["","0","1","0,","2.50","0,125"])assert.equal(numericDraft(x),true);
  for(const x of ["-1","1e3","1.2.3","1 mg","1,2.3","abc"])assert.equal(numericDraft(x),false);
