@@ -2,16 +2,20 @@ import prisma from "../../config/prisma.js";
 import {DOCUMENT_TYPES,typeKey,fingerprint,plainClinicalText,addressOf,completeIdentity,validateTypeName} from "./clinical-issuance.contract.js";
 const address={logradouro:true,numero:true,complemento:true,bairro:true,cidade:true,estado:true,cep:true};
 const completeAddress=x=>Boolean(x.logradouro&&x.numero&&x.bairro&&x.cidade&&x.estado);
-async function context(db,{empresaId,organizacaoId,atendimentoId,usuarioId},lock=false,includeBrand=false){
+async function context(db,{empresaId,organizacaoId,atendimentoId,usuarioId},lock=false,isRx=false){
  if(lock)await db.$queryRaw`SELECT "id" FROM "atendimentos_clinicos" WHERE "id"=${atendimentoId} AND "empresaId"=${empresaId} FOR UPDATE`;
- const a=await db.atendimentoClinico.findFirst({where:{id:atendimentoId,empresaId,empresa:{organizacaoId,tipo:{not:"BANHO_TOSA"}},cliente:{organizacaoId}},select:{id:true,status:true,petId:true,clienteId:true,empresa:{select:{nomeFantasia:true,razaoSocial:true,cnpj:true,telefone:true,email:true,...address}},cliente:{select:{nome:true,cpfCnpj:true,telefone:true,...address}},pet:{select:{nome:true,sexo:true,cor:true,microchip:true,dataNascimento:true,clienteId:true,especie:{select:{nome:true}},raca:{select:{nome:true}}}}}});
+ const a=await db.atendimentoClinico.findFirst({where:{id:atendimentoId,empresaId,empresa:{organizacaoId,tipo:{not:"BANHO_TOSA"}},cliente:{organizacaoId}},select:{id:true,status:true,petId:true,clienteId:true,empresa:{select:{nomeFantasia:true,razaoSocial:true,cnpj:true,telefone:true,email:true,registroCrmv:true,enderecoClinico:true,telefoneClinico:true,...address}},cliente:{select:{nome:true,cpfCnpj:true,telefone:true,...address}},pet:{select:{nome:true,sexo:true,cor:true,microchip:true,dataNascimento:true,clienteId:true,especie:{select:{nome:true}},raca:{select:{nome:true}}}}}});
  if(!a||a.pet.clienteId!==a.clienteId)throw Error("ATENDIMENTO_NAO_ENCONTRADO");
  if(a.status==="CANCELADO")throw Error("ATENDIMENTO_ENCERRADO");
- const user=await db.usuario.findFirst({where:{id:usuarioId,status:"ATIVO"},select:{nome:true,email:true,telefone:true}});
- if(!user)throw Error("EMISSAO_PROFISSIONAL_INVALIDO");
+ const link=await db.usuarioEmpresa.findFirst({where:{usuarioId,empresaId,ativo:true,empresa:{organizacaoId,ativo:true},usuario:{status:"ATIVO",organizacoes:{some:{organizacaoId,ativo:true}}}},select:{crmv:true,usuario:{select:{nome:true,email:!isRx,telefone:!isRx}}}});
+ if(!link)throw Error("EMISSAO_PROFISSIONAL_INVALIDO");
+ const user=link.usuario;
  const weight=await db.petPeso.findFirst({where:{petId:a.petId,origem:"CONSULTORIO",observacao:`Atendimento ${a.id}`},orderBy:[{data:"desc"},{id:"desc"}],select:{peso:true}});
- const dados={empresa:{nome:a.empresa.nomeFantasia,razaoSocial:a.empresa.razaoSocial,cnpj:a.empresa.cnpj,telefone:a.empresa.telefone,email:a.empresa.email,endereco:addressOf(a.empresa),enderecoCompleto:completeAddress(a.empresa)},tutor:{nome:a.cliente.nome,cpf:a.cliente.cpfCnpj,telefone:a.cliente.telefone,endereco:addressOf(a.cliente),enderecoCompleto:completeAddress(a.cliente)},pet:{nome:a.pet.nome,sexo:a.pet.sexo,especie:a.pet.especie.nome,raca:a.pet.raca?.nome||null,cor:a.pet.cor,microchip:a.pet.microchip,nascimento:a.pet.dataNascimento?.toISOString().slice(0,10)||null,peso:weight?String(weight.peso):null},profissional:{id:usuarioId,nome:user.nome,email:user.email,telefone:user.telefone||a.empresa.telefone}};
- if(includeBrand){
+ // For prescriptions the only document contact channels are the selected clinical CNPJ's professional channels. Never substitute a private account contact or a different company.
+ const clinicalPhone=a.empresa.telefoneClinico||a.empresa.telefone;
+ const clinicalAddress=a.empresa.enderecoClinico||(completeAddress(a.empresa)?addressOf(a.empresa):null);
+ const dados={empresa:{nome:a.empresa.nomeFantasia,razaoSocial:a.empresa.razaoSocial,cnpj:a.empresa.cnpj,telefone:isRx?clinicalPhone:a.empresa.telefone,email:a.empresa.email,registroCrmv:a.empresa.registroCrmv||null,endereco:isRx?clinicalAddress:addressOf(a.empresa),enderecoCompleto:isRx?Boolean(clinicalAddress):completeAddress(a.empresa)},tutor:{nome:a.cliente.nome,cpf:a.cliente.cpfCnpj,telefone:a.cliente.telefone,endereco:addressOf(a.cliente),enderecoCompleto:completeAddress(a.cliente)},pet:{nome:a.pet.nome,sexo:a.pet.sexo,especie:a.pet.especie.nome,raca:a.pet.raca?.nome||null,cor:a.pet.cor,microchip:a.pet.microchip,nascimento:a.pet.dataNascimento?.toISOString().slice(0,10)||null,peso:weight?String(weight.peso):null},profissional:{id:usuarioId,nome:user.nome,email:isRx?a.empresa.email:user.email,crmv:link.crmv||null,telefone:isRx?clinicalPhone:(user.telefone||clinicalPhone),endereco:clinicalAddress}};
+ if(isRx){
   const brand=await db.configuracaoOrganizacao.findUnique({where:{organizacaoId},select:{logoUrl:true,corPrimaria:true}});
   dados.empresa.marca={logoUrl:brand?.logoUrl||null,corPrimaria:brand?.corPrimaria||null};
  }
@@ -45,6 +49,7 @@ export async function emitir(ctx,kind,input){
   const common={version:1,identificacao,requestHash,emitidoEm:now.toISOString(),assinatura:"MANUAL_PENDENTE"};
   if(isRx){
    if(input.modalidade!=="SIMPLES")throw Error("EMISSAO_MODALIDADE_INVALIDA");
+   if(input.itens.some(item=>item.formula==="FARMACIA"))throw Error("EMISSAO_FARMACIA_INVALIDA");
    for(const item of input.itens)if(item.itemCatalogoId){
     const itemDb=await tx.itemCatalogo.findFirst({where:{id:item.itemCatalogoId,empresaId:ctx.empresaId,empresa:{organizacaoId:ctx.organizacaoId},tipo:"PRODUTO",ativo:true},select:{id:true}});
     if(!itemDb)throw Error("ITEM_NAO_ENCONTRADO");
@@ -64,4 +69,26 @@ export async function emitir(ctx,kind,input){
   const registro=await tx.documentoClinico.create({data:{atendimentoId:ctx.atendimentoId,tipo,titulo,conteudo,visivelCliente,chaveEmissao:input.chaveEmissao,emitidoEm:now,emissao:{...common,tipo:"DOCUMENTO",tipoId:input.tipoId,titulo,conteudo:input.conteudo}}});
   return {registro,repetida:false};
  },{maxWait:10000,timeout:30000});
+}
+
+const clinicalCompanyWhere=({empresaId,organizacaoId})=>({id:empresaId,organizacaoId,ativo:true,tipo:{not:"BANHO_TOSA"}});
+const clinicalIssuerWhere=({empresaId,organizacaoId})=>({empresaId,ativo:true,empresa:{organizacaoId,ativo:true,tipo:{not:"BANHO_TOSA"}},usuario:{status:"ATIVO",organizacoes:{some:{organizacaoId,ativo:true}}},cargo:{ativo:true,empresaId,permissoes:{some:{permissao:{codigo:{in:["consultorio.prescrever","consultorio.documentos"]}}}}}});
+export async function consultarConfiguracaoIdentificacao(ctx){
+ const [empresa,rows]=await Promise.all([
+  prisma.empresa.findFirst({where:clinicalCompanyWhere(ctx),select:{id:true,nomeFantasia:true,cnpj:true,registroCrmv:true,enderecoClinico:true,telefoneClinico:true,telefone:true,email:true,...address}}),
+  prisma.usuarioEmpresa.findMany({where:clinicalIssuerWhere(ctx),select:{usuarioId:true,crmv:true,usuario:{select:{nome:true,email:true}}},orderBy:{usuario:{nome:"asc"}}})
+ ]);
+ if(!empresa)throw Error("ATENDIMENTO_NAO_ENCONTRADO");
+ const {id,nomeFantasia,cnpj,registroCrmv,enderecoClinico,telefoneClinico,telefone,email}=empresa;
+ return {empresa:{id,nome:nomeFantasia,cnpj,registroCrmv,enderecoClinico,telefoneClinico,enderecoCadastrado:completeAddress(empresa)?addressOf(empresa):null,telefoneCadastrado:telefone,emailCadastrado:email},profissionais:rows.map(x=>({id:x.usuarioId,nome:x.usuario.nome,email:x.usuario.email,crmv:x.crmv}))};
+}
+export async function configurarEstabelecimentoClinico(ctx,fields){
+ const result=await prisma.empresa.updateMany({where:clinicalCompanyWhere(ctx),data:{registroCrmv:fields.registroCrmv||null,enderecoClinico:fields.enderecoClinico||null,telefoneClinico:fields.telefoneClinico||null}});
+ if(result.count!==1)throw Error("ATENDIMENTO_NAO_ENCONTRADO");
+ return consultarConfiguracaoIdentificacao(ctx);
+}
+export async function configurarCrmvProfissional(ctx,usuarioId,crmv){
+ const result=await prisma.usuarioEmpresa.updateMany({where:{...clinicalIssuerWhere(ctx),usuarioId},data:{crmv:crmv||null}});
+ if(result.count!==1)throw Error("EMISSAO_PROFISSIONAL_INVALIDO");
+ return consultarConfiguracaoIdentificacao(ctx);
 }

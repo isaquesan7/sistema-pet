@@ -561,6 +561,11 @@ model Empresa {
   inscricaoEstadual  String?
   inscricaoMunicipal String?
 
+  // Identificação documental clínica, independente dos dados fiscais.
+  registroCrmv String?
+  enderecoClinico String?
+  telefoneClinico String?
+
   telefone String?
   email    String?
 
@@ -770,6 +775,7 @@ model UsuarioEmpresa {
   usuarioId String
   empresaId String
   cargoId   String?
+  crmv      String?
 
   ativo Boolean @default(true)
 
