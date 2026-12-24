@@ -18,8 +18,8 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
  try{
   await prisma.organizacao.create({data:{id:org,slug:org,nome:"Clínica CI"}});
   await prisma.configuracaoOrganizacao.create({data:{organizacaoId:org,logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"}});
-  await prisma.empresa.createMany({data:[{id:empresaId,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI",nomeFantasia:"Clínica CI",cnpj:"98765433000001",telefone:"71999999999",...address},{id:other,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI 2",nomeFantasia:"Clínica CI 2",cnpj:"98765433000002",...address}]});
-  await prisma.usuario.create({data:{id:usuarioId,nome:"Veterinário CI",email:org+"@example.test",senhaHash:"synthetic"}});
+  await prisma.empresa.createMany({data:[{id:empresaId,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI",nomeFantasia:"Clínica CI",cnpj:"98765433000001",telefone:"71999999999",email:"clinica@example.test",...address},{id:other,organizacaoId:org,tipo:"LOJA_CONSULTORIO",razaoSocial:"Clínica CI 2",nomeFantasia:"Clínica CI 2",cnpj:"98765433000002",...address}]});
+  await prisma.usuario.create({data:{id:usuarioId,nome:"Veterinário CI",email:org+"@example.test",telefone:"71911111111",senhaHash:"synthetic"}});
   await prisma.usuarioOrganizacao.create({data:{usuarioId,organizacaoId:org}});
   const perm=await prisma.permissao.upsert({where:{codigo:"consultorio.prescrever"},create:{codigo:"consultorio.prescrever",nome:"Prescrever"},update:{}});
   const cargo=await prisma.cargo.create({data:{empresaId,nome:"Veterinário CI",permissoes:{create:{permissaoId:perm.id}}}});
@@ -46,13 +46,19 @@ test("issuance snapshot, default titles, custom types, retry safety, CNPJ and po
   const type=await issuance.criarTipo(c,"Declaração de comparecimento");
   assert.equal((await issuance.criarTipo(c,"DECLARACAO DE COMPARECIMENTO")).id,type.id);
   assert.ok(!(await prisma.tipoDocumentoClinicoPersonalizado.findMany({where:{empresaId:other}})).length);
+  // A missing institutional email cannot be replaced with the operator's account email.
+  await prisma.empresa.update({where:{id:empresaId},data:{email:null}});
+  const missingContact=await issuance.consultarContexto(c);
+  assert.equal(missingContact.dados.profissional.email,null);
+  await assert.rejects(issuance.emitir(c,"RECEITA",emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:missingContact.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA_VETERINARIA",via:"Via informada",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc})),/EMISSAO_IDENTIFICACAO_INCOMPLETA/);
+  await prisma.empresa.update({where:{id:empresaId},data:{email:"clinica@example.test"}});
   const rxContext=await issuance.consultarContexto(c);
   assert.deepEqual(rxContext.dados.empresa.marca,{logoUrl:"https://example.test/brand.png",corPrimaria:"#FFDD00"});assert.equal(context.dados.empresa.marca,undefined);
   const rx=emitirReceitaSchema.parse({chaveEmissao:randomUUID(),contextoHash:rxContext.contextoHash,identificacao:id,modalidade:"SIMPLES",itens:[{medicamento:"Item sintético",formula:"FARMACIA_VETERINARIA",via:"Informada pelo profissional",quantidade:"1 unidade",orientacao:"Teste"}],orientacoes:doc});
   assert.equal(emitirReceitaSchema.safeParse({...rx,modalidade:"CONTROLE_ESPECIAL"}).success,false);
   await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID(),itens:[{...rx.itens[0],formula:"FARMACIA"}]}),/EMISSAO_FARMACIA_INVALIDA/);
   const first=await issuance.emitir(c,"RECEITA",rx);
-  assert.equal(first.registro.emissao.identificacao.tutor.nome,"Tutor CI");assert.equal(first.registro.emissao.itens[0].medicamento,"Item sintético");assert.equal(first.registro.emissao.itens[0].formula,"FARMACIA_VETERINARIA");assert.equal(first.registro.emissao.identificacao.profissional.crmv,"CRMV-BA 123");assert.equal(first.registro.emissao.identificacao.empresa.registroCrmv,"Registro CI");assert.equal(first.registro.emissao.identificacao.profissional.endereco,"Endereço clínico CI");
+  assert.equal(first.registro.emissao.identificacao.tutor.nome,"Tutor CI");assert.equal(first.registro.emissao.itens[0].medicamento,"Item sintético");assert.equal(first.registro.emissao.itens[0].formula,"FARMACIA_VETERINARIA");assert.equal(first.registro.emissao.identificacao.profissional.crmv,"CRMV-BA 123");assert.equal(first.registro.emissao.identificacao.empresa.registroCrmv,"Registro CI");assert.equal(first.registro.emissao.identificacao.profissional.endereco,"Endereço clínico CI");assert.equal(first.registro.emissao.identificacao.empresa.endereco,"Endereço clínico CI");assert.equal(first.registro.emissao.identificacao.empresa.telefone,"71999999999");assert.equal(first.registro.emissao.identificacao.profissional.email,"clinica@example.test");assert.equal(first.registro.emissao.identificacao.profissional.telefone,"71999999999");assert.ok(!JSON.stringify(first.registro.emissao).includes("71911111111"));
   assert.deepEqual(first.registro.emissao.identificacao.empresa.marca,rxContext.dados.empresa.marca);
   await prisma.configuracaoOrganizacao.update({where:{organizacaoId:org},data:{logoUrl:"https://example.test/new.png",corPrimaria:"#123456"}});
   await assert.rejects(issuance.emitir(c,"RECEITA",{...rx,chaveEmissao:randomUUID()}),/EMISSAO_CONTEXTO_ALTERADO/);

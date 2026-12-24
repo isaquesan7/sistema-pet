@@ -16,10 +16,11 @@ function CompanyForm({empresa,save,busy}){
  return <form className="form-stack" onSubmit={e=>{e.preventDefault();save(form);}}>
   <div className="form-grid form-grid--2">
    <FormField label="Registro CRMV do estabelecimento"><input className="form-control" value={form.registroCrmv} onChange={e=>update("registroCrmv",e.target.value)} maxLength={80} placeholder="Registro informado pelo estabelecimento" disabled={busy}/></FormField>
-   <FormField label="Telefone profissional (alternativo)"><input className="form-control" type="tel" maxLength={40} value={form.telefoneClinico} onChange={e=>update("telefoneClinico",e.target.value)} placeholder={empresa.telefoneCadastrado||"(00) 90000-0000"} disabled={busy}/></FormField>
-   <FormField label="Endereço profissional completo (alternativo)" className="form-field--span-2"><input className="form-control" maxLength={500} value={form.enderecoClinico} onChange={e=>update("enderecoClinico",e.target.value)} placeholder={empresa.enderecoCadastrado||"Logradouro, número, bairro, cidade, UF e CEP"} disabled={busy}/></FormField>
+   <FormField label="Telefone da clínica (alternativo)"><input className="form-control" type="tel" maxLength={40} value={form.telefoneClinico} onChange={e=>update("telefoneClinico",e.target.value)} placeholder={empresa.telefoneCadastrado||"(00) 90000-0000"} disabled={busy}/></FormField>
+   <FormField label="Endereço da clínica (alternativo)" className="form-field--span-2"><input className="form-control" maxLength={500} value={form.enderecoClinico} onChange={e=>update("enderecoClinico",e.target.value)} placeholder={empresa.enderecoCadastrado||"Logradouro, número, bairro, cidade, UF e CEP"} disabled={busy}/></FormField>
   </div>
-  <p className="muted">Se os campos alternativos estiverem vazios, serão utilizados os dados existentes do profissional ou do CNPJ, quando completos. Esta configuração não altera os dados fiscais.</p>
+  <FormField label="E-mail institucional do CNPJ"><input className="form-control" value={empresa.emailCadastrado||""} disabled placeholder="Cadastrar e-mail no cadastro da empresa"/></FormField>
+  <p className="muted">Nas receitas, os contatos devem ser os canais profissionais da clínica. Se endereço ou telefone alternativos estiverem vazios, serão usados os dados do CNPJ. O e-mail institucional é obtido no cadastro da empresa. Não é usado o contato pessoal do veterinário. Esta configuração não altera os dados fiscais.</p>
   <div className="form-actions"><button type="submit" className="primary-button" disabled={busy}><Save size={16}/> Salvar dados do estabelecimento</button></div>
  </form>;
 }

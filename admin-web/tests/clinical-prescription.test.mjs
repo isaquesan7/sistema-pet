@@ -35,3 +35,19 @@ test("print markup escapes untrusted identity and logo; logo and watermark only 
  assert.match(render({copy:"2ª via · arquivo clínico"}),/Recebimento pelo responsável/);
  snap.identificacao.empresa.marca.logoUrl="javascript:alert(1)";assert.doesNotMatch(render({}),/<img/);
 });
+
+test("compact prescription header uses only clinic contact; signature reserves stamp space and neutral system credit",()=>{
+ const snap={titulo:"Receituário simples",identificacao:{empresa:{nome:"Clínica",telefone:"71999999999",email:"clinica@example.test",endereco:"Rua da Clínica, 1",registroCrmv:"REG 1"},tutor:{nome:"Tutor"},pet:{nome:"Pet"},profissional:{nome:"Vet",crmv:"CRMV-BA 123",telefone:"71911111111",email:"privado@example.test",endereco:"Endereço privado"}},itens:[serializeMedication(item())]};
+ const opts={recordHtml:()=>"",textOf:()=>"",dateFmt:()=>"Data",dateOnly:x=>x,sex:x=>x};
+ for(const mode of [{draft:true},{copy:"1ª via"},{copy:"2ª via"}]){
+  const html=prescriptionMarkup(snap,{...opts,...mode});
+  assert.match(html,/Telefone:<\/b> 71999999999/);assert.match(html,/clinica@example.test/);assert.match(html,/Rua da Clínica, 1/);assert.doesNotMatch(html,/privado@example.test|71911111111|Endereço privado|℞/);
+  assert.match(html,/<h1>Receituário veterinário<\/h1><span class="rx-title-type">Simples<\/span>/);
+  assert.match(html,/rx-stamp-area[^]*rx-sign-line[^]*<strong>Vet<\/strong><div>CRMV-BA 123<\/div>/);
+  assert.match(html,/rx-credit">Gerado pelo sistema PointVet/);assert.doesNotMatch(html,/assinatura digital|assinado digitalmente/i);
+ }
+ // Historical records may not contain institutional contact. No private fallback in their reprints.
+ snap.identificacao.empresa={nome:"Clínica antiga"};
+ const old=prescriptionMarkup(snap,opts);
+ assert.doesNotMatch(old,/privado@example.test|71911111111|Endereço privado/);
+});
